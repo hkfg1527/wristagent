@@ -100,7 +100,7 @@ for (const s of styles) {
     continue;
   }
   scroll(12, true); // 到顶
-  scroll(14, false); // 到底
+  scroll(28, false); // 到底（25+ 次：关掉吸附后需要更多次才能到末尾，0.0.0.277 实测）
   results.push(measure(s));
 }
 await setStyle(LEGACY['M3_CARD']);
