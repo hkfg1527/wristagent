@@ -3,6 +3,27 @@
 > 用途：S/P 阶段每轮都要有"截图 + 像素/几何数字"。这里按轮次记，避免证据散在对话里。
 > 截图统一放 `docs/device/vNN/`。设备：TicWatch Pro 5，466×466，density 2.0（1dp = 2px）。
 
+## 先说清楚：本文件是**流水账**，不是现状（2026-11-29 加）
+
+下面每条哈希/像素**只对产生它的那次构建有效**。旧条目对应的是已经不存在的代码，
+不要拿它当"现在应该是这样"。要看现状请用：
+
+- **当前五套哈希 + 行距**：`docs/CONTEXT.md` §0.5 的最新条目（每次重拍都会更新）
+- **当前截图**：`docs/device/v2five/circle/*.png`（圆屏裁好的）
+- **当前验收口径**：`docs/SETTINGS-V2-ACCEPTANCE.md`
+
+### 当前有效基线（0.0.0.275 / versionCode 313，2026-11-29 实测）
+
+| 风格 | 哈希（掩掉时钟带，`regionHash` y≥60） | 行距 |
+|---|---|---|
+| M3_CARD | `10c379cbe7da` | 104px / 52.0dp |
+| M3_LIST | `8482bf02bb54` | 104px / 52.0dp |
+| ARC | `8b1e9345be6c` | 132px / 66.0dp |
+| SQUARE | `dfddcfbbd82c` | 149px / 74.5dp |
+| TERMINAL | `1ac97917e558` | 36px / 18.0dp |
+
+生成方式：`node docs/tools/style-shots-v2.mjs`（改任何像素后必须重跑，哈希会变）。
+
 ## 0.0.0.138 · S7 十套取证齐了（10 张互不相同）
 
 `docs/device/s7/`，sha256 前 12 位两两不同（distinct = 10 / 10）：
