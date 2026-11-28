@@ -74,6 +74,34 @@ function scroll(fixedTimes, up) {
   sleep(1200);
 }
 
+/**
+ * 一直往下滑，直到连续两次 dump 的文本完全相同（= 到最大滚动位置）。
+ *
+ * 为什么不能数固定次数：0.0.0.277 实测 14 次、28 次都**没到底** —— 于是量出 ARC「距屏底 287px」的假数字；
+ * 手动多滑几次才真正到底（距屏底 70px，与 M3_CARD 一致）。判据必须看「文本没再变」，不能看次数。
+ */
+function scrollToEnd(maxSwipes = 40) {
+  let prev = '';
+  for (let i = 0; i < maxSwipes; i++) {
+    adb('shell', 'input', 'swipe', '233', '380', '233', '180', '500');
+    sleep(500);
+    const cur = dump();
+    const t = [...cur.matchAll(/text="([^"]+)"/g)].map((m) => m[1]).join('|');
+    if (t === prev) {
+      // 文本稳定 ≠ 到底：末尾只剩 ArcBottomTail 这类**没有文本的留白**在滚动时，文本早就不变了。
+      // 再补 3 次，确保把留白也滚完（0.0.0.277 实测：不补则 ARC 量出 286px 的假留白）。
+      for (let k = 0; k < 3; k++) {
+        adb('shell', 'input', 'swipe', '233', '380', '233', '180', '500');
+        sleep(500);
+      }
+      sleep(800);
+      return i + 1 + 3;
+    }
+    prev = t;
+  }
+  return maxSwipes;
+}
+
 function measure(label) {
   const xml = dump();
   const rows = [...xml.matchAll(/<node[^>]*clickable="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)]
@@ -100,7 +128,8 @@ for (const s of styles) {
     continue;
   }
   scroll(12, true); // 到顶
-  scroll(28, false); // 到底（25+ 次：关掉吸附后需要更多次才能到末尾，0.0.0.277 实测）
+  const swipes = scrollToEnd(); // 一直滑到"文本不再变化"为止
+  console.log(`    （下滑 ${swipes} 次后到底）`);
   results.push(measure(s));
 }
 await setStyle(LEGACY['M3_CARD']);
