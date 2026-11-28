@@ -155,7 +155,7 @@ object SettingsV2SampleData {
                 subtitle = "越高越发散",
                 slider = 0.7f,
                 sliderRange = SettingsValueMath.TemperatureMin..SettingsValueMath.TemperatureMax,
-                sliderSteps = 0,
+                sliderSteps = SettingsValueMath.TemperatureSteps,
                 sliderFormat = { formatTemperature(it) },
             ),
             RowSpec("reply_style", "回复风格", value = "均衡", choice = replyChoice("BALANCED")),
@@ -223,10 +223,12 @@ object SettingsV2SampleData {
                         SettingsValueMath.TemperatureMax,
                     ),
                     sliderRange = SettingsValueMath.TemperatureMin..SettingsValueMath.TemperatureMax,
-                    // steps = 0 → 连续滑块（"进度条那种"）。Wear 的官方 Slider 只要 steps > 0 就画成
-                    // −/+ 分段步进器，标题会被挤没；0.1 的量化在落库前做（quantizeTemperature），
-                    // 所以连续拖动也不会把 0.7000001 写进偏好。
-                    sliderSteps = 0,
+                    // **steps 必须是步进（2026-11-27 真机改）**：连续滑块（steps = 0）在触摸下只认点击、
+                    // 而且点击只会吸到最近一端 —— 实测点 15%/30%/50% 全变 0、点 85% 变 1.5，
+                    // 慢拖 2000ms 完全无效，"设成 0.75"这种事根本做不到。
+                    // 步进滑块（steps = 14 = 0.1 一档）实测点哪就跳到对应档（点阵密度 steps=7 点 75%→20dp、25%→16dp），
+                    // 所以这里改成复用 `SettingsValueMath.TemperatureSteps`。
+                    sliderSteps = SettingsValueMath.TemperatureSteps,
                     sliderFormat = { formatTemperature(it) },
                 ),
                 RowSpec("reply_style", "回复风格", value = replyChoice(p.replyStyle.ifBlank { "BALANCED" }).labelOfSelected(), choice = replyChoice(p.replyStyle.ifBlank { "BALANCED" })),

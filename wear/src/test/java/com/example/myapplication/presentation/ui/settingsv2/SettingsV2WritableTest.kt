@@ -1,6 +1,7 @@
 package com.example.myapplication.presentation.ui.settingsv2
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.example.myapplication.presentation.ui.settings.SettingsValueMath
 import androidx.wear.compose.material3.MaterialTheme
 import com.example.myapplication.agent.AgentPreferences
 import com.example.myapplication.agent.FakeSharedPreferences
@@ -154,9 +155,13 @@ class SettingsV2WritableTest {
         val slider = row.trailing as RowTrailing.Slider
         assertEquals("下界取既有常量", 0f, slider.range.start, 1e-6f)
         assertEquals("上界取既有常量（旧选项表里的 1.6/2.0 超出了应用上限）", 1.5f, slider.range.endInclusive, 1e-6f)
+        // 0.0.0.274 真机改：连续滑块（steps=0）在触摸下只认点击且**吸到最近一端**
+        // （点 15/30/50% 全变 0、点 85% 变 1.5，慢拖 2000ms 无效，"设成 0.75"做不到）；
+        // 步进滑块点哪跳哪（点阵密度 steps=7 实测点 75%→20dp、25%→16dp），
+        // 且两行布局下标题没有被挤没（点阵密度一直如此）。所以温度改成 14 档。
         assertEquals(
-            "必须是连续滑块（steps=0）：steps>0 时官方 Slider 画成 −/+ 步进器，标题会被挤没",
-            0,
+            "温度必须是步进滑块（0.1 一档），连续滑块在触摸下无法选中间值",
+            SettingsValueMath.TemperatureSteps,
             slider.steps,
         )
 
