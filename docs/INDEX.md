@@ -51,3 +51,18 @@
 3. **批量改版本号要复核**：一次 `0.0.0.274 → 275` 的全局替换把"某张截图是在 273 拍的"也改了，已纠正。
 4. **历史文档不追改**：`SESSION-FINAL` / `SESSION-STATE` 是当时的事实记录，跟着升版才是造假。
 5. **删掉跑不通的代码/测试**：探针、`captureToImage` 渲染、逐套选项子页判据 —— 三次尝试失败都删了，只留结论在 `CONTEXT.md`。
+
+## 五、测量工具与可信度（2026-11-29 定）
+
+| 工具 | 量什么 | 可信度 / 边界 |
+|---|---|---|
+| [`tools/visual-gap.py`](tools/visual-gap.py) | 底部留白（像素） | ✅ **最可信**。直接从截图找最后一行非背景像素。留白一律用它 |
+| [`tools/circle-clip-probe.mjs`](tools/circle-clip-probe.mjs) | 文本是否越出圆 | ✅ 可信。圆方程逐点判定，分"可见区/淡出带"，退出码只看可见区 |
+| [`tools/card-density.mjs`](tools/card-density.mjs) | 一屏多少文本在圆内 | ✅ 可信（但**看不见省略号** —— 那要看图） |
+| [`tools/bottom-probe.mjs`](tools/bottom-probe.mjs) | 底部留白（uiautomator bounds） | ⚠️ **仅限不缩放风格**。被等比缩放的风格（ARC 等）bounds 与视觉对不上（实测 286 vs 154） |
+| [`tools/subpage-probe.mjs`](tools/subpage-probe.mjs) | 子页选中是否生效 | ❌ **未跑通**（找行阶段的滚动不可靠），只作协议参考 |
+| [`tools/style-shots-v2.mjs`](tools/style-shots-v2.mjs) | 五套截图 + 哈希 + 行距 | ✅ 可信（哈希已掩掉时钟带） |
+| [`tools/release-check.mjs`](tools/release-check.mjs) | 发布门禁 9 条 | ✅ 退出码 0=全绿 / 1=有红 / 2=不完整（有跳过） |
+
+**顺序原则**：涉及像素/留白 → 先 `visual-gap.py` 看图，再用 dump 交叉验证；**不要反过来**
+（0.0.0.277 因为反过来，同一个"ARC 底部留白"连续撤回了三次结论）。
