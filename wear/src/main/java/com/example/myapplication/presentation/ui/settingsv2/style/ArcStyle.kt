@@ -167,7 +167,9 @@ private fun ArcRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .padding(start = 26.dp, end = 26.dp, top = 8.dp, bottom = 8.dp),
+            // 26dp 在 y≈380 处不够：实测「模型」左下角 (52,388)、「deepseek-v4-pro」右下角 (414,382)
+            // 越出圆外约 7px（该高度圆内可用区从 x=59 起）。加到 30dp（60px）刚好盖住。
+            .padding(start = 30.dp, end = 30.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
