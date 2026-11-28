@@ -133,6 +133,27 @@ ARC `78b80feddd5f` / SQUARE `bf31647f1317` / TERMINAL `f7b6b16a7354`（终端哈
 **已知边界（D8）**：屏幕最底下约 40px 不接收点击（同一行 `y=412` 能开、`y≥425` 无反应），
 所以**列表最后一行有下半截点不动**。修法与代价见 `docs/DECISIONS-PENDING.md` 的 D8。
 
+### 3.7 每个开关都能调（0.0.0.275 真机逐项）
+
+判据：点一下 → `/api/state` 里对应字段翻转 → 再点还原。
+
+| 开关 | 字段 | 实测 |
+|---|---|---|
+| 振动 | `toolVibrateEnabled` | True → False → True ✓ |
+| 设备状态 | `toolDeviceStatusEnabled` | False → True → False ✓ |
+| 天气 | `toolWeatherEnabled` | True → False → True ✓ |
+| 联网搜索 | `toolWebSearchEnabled` | True → False → True ✓ |
+| MCP | `isMcpEnabled` | True → False → True ✓ |
+| 省电模式 | `toolPowerModeEnabled` | True → False → True ✓ |
+
+**6/6 通过，每次都已还原，没留脏数据。**
+
+滑杆（同轮）：
+- 温度（步进 0.1）：点右端 0.7 → **0.8** → **0.9**；点左端 **0.9 → 0.8** ✓
+- 点阵密度（步进 4dp）：点 75% → **20dp**，点 25% → **16dp** ✓
+- **拖动**（连续/步进都一样）：`input swipe` 无论 900ms / 2000ms、无论在不在底部手势带内，**值都不动** ——
+  只能点，不能拖。这是官方 Wear Slider 的实际行为（它以表冠为主），不是布局问题。
+
 ## 4. 真实数据
 | 项 | 判据 | 真机 |
 |---|---|---|
