@@ -70,7 +70,11 @@ class SettingsV2MotionTest {
     @Test
     fun terminalDoesNotScaleAtTheEdgeAndSquareBarelyStaggers() {
         val terminal = SettingsV2Motions.of(SettingsV2Style.TERMINAL)
-        assertEquals("终端不缩（命令行不该缩放）", 1f, terminal.edgeScaleMin, 0.0001f)
+        // 0.0.0.277 改：原来钉"终端不缩放"（1.0），但圆屏实测终端有 6 处文字越界
+        // （banner 左边 x=32、「工具与 MCP」y=[417,450]、「6/7 启用」已贴屏幕最底等），
+        // 所以终端也要靠等比缩小把内容收进圆内。现在钉"要缩、且有下限"，不再钉"不缩"。
+        assertTrue("终端必须缩放（否则文字被圆弧切）", terminal.edgeScaleMin < 1f)
+        assertTrue("终端缩放下限不能小到看不清：${terminal.edgeScaleMin}", terminal.edgeScaleMin >= 0.6f)
         val square = SettingsV2Motions.of(SettingsV2Style.SQUARE)
         assertEquals("方角不做错峰（它就该是最克制的一套）", 0L, square.staggerMs)
     }

@@ -56,13 +56,14 @@ function enterSettings() {
   // 已经在设置页就直接用（0.0.0.276 踩过：无条件先按 BACK 会把已打开的设置页关掉，
   // 而通知栏一弹出，后续上滑就落在通知上 —— 五套全部报"进不去"）。
   if (dumpsSettingText()) return true;
-  adb('shell', 'input', 'keyevent', '4');
-  sleep(900);
-  for (let i = 0; i < 4; i++) {
-    adb('shell', 'input', 'swipe', '233', '420', '233', '140', '1500');
-    sleep(1800);
-    const t = dumpTexts();
-    if (t.some((n) => /连得上|让它能做事/.test(n.text))) return true;
+  // **不要按 BACK**：在聊天页上 BACK 等于退出 app（手表上直接回表盘），之后的上滑全落在表盘上。
+  // 只做"上滑若干次"，起点 y=400（聊天页有「余额不足」错误卡时，420/440/460 都会被那张卡吃掉）。
+  for (let i = 0; i < 6; i++) {
+    adb('shell', 'input', 'swipe', '233', '400', '233', '100', '1600');
+    sleep(2500);
+    if (dumpsSettingText()) return true;
+    adb('shell', 'am', 'start', '-n', 'dev.ghr.wristagent/com.example.myapplication.presentation.MainActivity');
+    sleep(2500);
   }
   return false;
 }
@@ -79,11 +80,21 @@ function outsidePoints(n) {
 function measure(label) {
   const items = dumpTexts().filter((n) => n.text.trim().length > 0);
   const cut = items.map((n) => ({ n, out: outsidePoints(n) })).filter((x) => x.out.length > 0);
-  console.log(`--- ${label} --- 文本 ${items.length} 个，越界 ${cut.length} 个`);
+  // 底部淡出带：28dp = 56px，从 y=410 起。落在这条带里的越界属于"正在淡出的下一项"，
+  // 与"可见内容被切"性质不同，分开计数（0.0.0.276 定）。
+  const FADE_TOP = 410;
+  const outsideFade = cut.filter(({ out }) => out.some(([, y]) => y < FADE_TOP));
+  console.log(
+    `--- ${label} --- 文本 ${items.length} 个，越界 ${cut.length} 个` +
+      `（其中淡出带内 ${cut.length - outsideFade.length} 个、可见区 ${outsideFade.length} 个）`,
+  );
   cut.forEach(({ n, out }) => {
-    console.log(`  CUT "${n.text.slice(0, 18)}" y=[${n.t},${n.b}] 越界点=${JSON.stringify(out)}`);
+    const inFade = out.every(([, y]) => y >= FADE_TOP);
+    console.log(
+      `  ${inFade ? 'FADE' : 'CUT '} "${n.text.slice(0, 18)}" y=[${n.t},${n.b}] 越界点=${JSON.stringify(out)}`,
+    );
   });
-  return { style: label, total: items.length, cut: cut.length };
+  return { style: label, total: items.length, cut: cut.length, outsideFade: outsideFade.length };
 }
 
 const STYLES = [['BALLOON', 'M3_CARD'], ['M3_LIST', 'M3_LIST'], ['ARC', 'ARC'], ['SQUARE', 'SQUARE'], ['TERMINAL', 'TERMINAL']];
@@ -106,7 +117,8 @@ for (const [legacy, name] of all ? STYLES : [['BALLOON', 'BALLOON']]) {
 }
 if (all && original) await setStyle(original);
 
-const bad = results.filter((r) => r.cut !== 0);
+// 退出码只看**可见区**越界：淡出带里的越界属于"下一项正在淡出"，是设计如此（0.0.0.276 定）。
+const bad = results.filter((r) => (r.outsideFade ?? 0) !== 0);
 const out = path.join(ROOT, 'build-logs/circle-clip.json');
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, JSON.stringify(results, null, 2));
