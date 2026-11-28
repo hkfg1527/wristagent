@@ -1,0 +1,53 @@
+# 文档索引（docs/）
+
+> 目的：47 份 md 里，哪些**现在还有效**、哪些是**历史记录**、哪些已被取代。
+> 判断依据：最后修改时间、是否被守卫测试引用、内容是否与当前代码一致。
+> **不确定的一律标"历史记录"，不硬猜**。
+
+## 一、先看这几份（新会话/接手时按顺序）
+
+| 顺序 | 文件 | 作用 | 何时更新 |
+|---|---|---|---|
+| 1 | [`HANDOFF.md`](HANDOFF.md) | 三十秒版现状 + 环境配方（JAVA_HOME/GRADLE_USER_HOME/adb 路径）+ 七个坑 | 环境或基线变化时 |
+| 2 | [`SESSION-2026-11-26.md`](SESSION-2026-11-26.md) | 最近一周目的一页纸交接：已验/未验、待拍板、下一步 | 每轮更新"已验/未验"；升版本时必须改（有守卫） |
+| 3 | [`CONTEXT.md`](CONTEXT.md) | **唯一记忆源**：§0.0 接续卡 → §0.5 运行中状态 → 逐版本条目 | 每轮追加；升版本必须同步 §0.0/§0.5（有守卫） |
+| 4 | [`DECISIONS-PENDING.md`](DECISIONS-PENDING.md) | 等用户拍板的项（D1–D9），每项带代价 | 拍板后划掉并写结论 |
+| 5 | [`SELF.md`](SELF.md) | 人设与行事准则 | 用户改要求时 |
+| 6 | `../CHANGELOG.md` | 功能变化（不含内部构建过程） | 每个可见变更 |
+
+## 二、当前有效、随代码维护
+
+| 文件 | 内容 | 判据/守卫 |
+|---|---|---|
+| [`SETTINGS-V2-ACCEPTANCE.md`](SETTINGS-V2-ACCEPTANCE.md) | 设置页 V2 验收：每条能力对应自动化判据 + 真机证据（含 §3.5 巡检、§3.6 底部边距、§3.7 开关逐项） | 各节标注了自己实测的版本 |
+| [`SETTINGS-IA.md`](SETTINGS-IA.md) | 设置页信息架构（页面名必须等于界面文案） | `SettingsV2IaGuardTest`、`SettingsIaDocNamingGuardTest` |
+| [`UI-EVIDENCE.md`](UI-EVIDENCE.md) | 证据账本：每版截图/像素/哈希的实测记录 | 追加式；`card-density.mjs`、`png-region.mjs` 产出的数字进这里 |
+| [`ACCEPTANCE-MATRIX.md`](ACCEPTANCE-MATRIX.md) | 早期真机验收矩阵（表冠/触摸/网页三档皮肤） | 部分条目仍适用；表冠相关已被 0.0.0.261 的结论推翻（见 CONTEXT） |
+
+## 三、历史记录（**别当成现状**，只用于追溯"当时为什么这么定"）
+
+| 文件 | 时代 | 备注 |
+|---|---|---|
+| `HANDOFF-0.04*.md`（3 份）、`HANDOFF-0.05.md`、`HANDOFF-1.0.md`、`HANDOFF-K3.md` | 11-09 ~ 11-14 | 早期交接，已被 `HANDOFF.md` 取代 |
+| `SESSION-FINAL.md`、`SESSION-STATE.md` | 11-12 / 11-22 | 早期会话存档 |
+| `STATUS-2026-11-09.md` | 11-09 | 一次性状态快照 |
+| `REVIEW-0.0.0.90.md`、`REVIEW-0.0.0.100.md`、`REVIEW-0.0.0.113.md` | 11-19 | 整十版本的五路审查记录 |
+| `ARCH-AUDIT-0.0.0.49.md` | 11-17 | 架构审计快照 |
+| `P-ROUNDS.md` | 11-20 | 早期逐轮记录（含大量截图哈希） |
+| `P5-UI-REDESIGN.md`、`UI-REBUILD-PLAN.md`、`UI-STYLE-PLAN.md`、`UI-STYLES.md` | 11-09 ~ 11-20 | 早期 UI 重构计划与十套风格说明；V2 已收敛到五套 |
+| `SETTINGS-REBUILD-V2.md` | 11-21 | V2 的**设计**文档（R0–R6 计划）；实现已远超其中条目 |
+| `SETTINGS-AUDIT.md`、`SETTINGS-SWEEP.md`、`SETTINGS-PAGEWALK.md`、`SETTINGS-FUNCTIONAL-TEST.md` | 11-11 ~ 11-20 | 旧设置页的审计/巡检记录 |
+| `eta-settings-audit.md`、`eta-settings-summary.md` | 11-05 | 最早期设置页调研（体量很大，参考价值低） |
+| `DESIGN-GOOGLE-HEALTH.md`、`DESIGN-SETTINGS-STYLES.md`、`DESIGN-SPEC.md` | 11-12 ~ 11-15 | 设计参考；`DESIGN-SPEC.md` 里"行高倍数审计"一节仍未做（对应 ⑥） |
+| `PERF-0.05.md`、`PREP-LONGTERM.md` | 11-14 | 性能与长期准备笔记 |
+| `ISSUES.md` | 11-11 | 问题清单（多数已修，未逐条复核） |
+| `SOFTWARE-OVERVIEW.md` | 11-12 | 软件总览（功能面，仍可读但非现状） |
+| `UI-DOTMATRIX.md` | 11-12 | 点阵效果说明 |
+
+## 四、文档卫生规则（本会话踩过的教训）
+
+1. **改文档不会触发单测** —— 读文件的守卫要 `--rerun-tasks` 才真跑。
+2. **升版本必须同时改**：`build.gradle.kts`、`CONTEXT.md` §0.0 + §0.5、`SESSION-*.md`（三处都有守卫）。
+3. **批量改版本号要复核**：一次 `0.0.0.274 → 275` 的全局替换把"某张截图是在 273 拍的"也改了，已纠正。
+4. **历史文档不追改**：`SESSION-FINAL` / `SESSION-STATE` 是当时的事实记录，跟着升版才是造假。
+5. **删掉跑不通的代码/测试**：探针、`captureToImage` 渲染、逐套选项子页判据 —— 三次尝试失败都删了，只留结论在 `CONTEXT.md`。
