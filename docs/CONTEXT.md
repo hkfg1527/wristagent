@@ -155,6 +155,24 @@
 - 从此"留白"一律用 `visual-gap.py` 量，不再拿 uiautomator 的数字。
   需要更可靠的定位手段（比如先滚到顶部再数固定次数的同向滑动），本次未取得。
 - 旧数据（0.0.0.221）**明确作废**：它早于 24dp 边距与等比缩小两次改动。
+**0.0.0.278 巡检追加 · P2-1 六开关真机重跑（6/6）+ 挖出三个缺陷（本轮只改文档与工具，不动 App 代码，版本号不涨）**
+- 六个开关逐个真机点击：振动 / 设备状态 / 天气 / 联网搜索 / MCP / 省电模式，**每个都在 `/api/state` 上看到翻转**，
+  收尾全部还原（dev=False、其余 True、animations=True、temp=0.7、reply=BALANCED、style=TERMINAL）。
+- **还原为什么走 API 不走第二次点击**：TERMINAL 每翻一次开关就在末尾追加动作日志（`# 振动 -> OFF`）并**自动滚到底**，
+  列表位置随即变，同一坐标的第二下会落到别的行（实测第二下毫无反应）。所以"点得动"用真机点证明、"还原"用 `POST /api/settings`。
+- **缺陷①（中）TERMINAL 下半部"看到的行点不到"**：同一静止帧，天气画在 y≈376，而可点矩形是 y=[314,350]（中心 332）。
+  点 328 → 翻转**天气**；点 376（画面位置）不动。即点击跟可点矩形、画面偏下一行 ≈44px。
+  对照 M3_CARD 无偏差（温度 dump 中心 340 = 画面 340）→ **TERMINAL 特有**（唯一"每行各自 CircleFit + 18dp 硬裁剪"）。
+- **缺陷②（高）控制台写开关，手表页不刷新**：`POST {"isMcpEnabled":true}` 后 `/api/state`=True，TERMINAL 里仍是 `[ OFF ]`；
+  退出重进才变。三个字段各复现一次。疑因 `toggles[row.key]` 本地 Map 只由本页点击更新。
+- **缺陷③（低）M3_CARD 模型名截断**：`deepseek-v4-pro` 显示为 `deepsee…`。
+- 新增三个巡检脚本（都写进 `docs/PLAN` §6 与 `INDEX`）：`p2-top.ps1`（回固定页，⚠️无 snap 会漂）、
+  `p2-shot.ps1`（`adb exec-out` 取字节精确 PNG，绕开 PowerShell 把 PNG 写坏）、`p2-tap.ps1`（连拍判静止→点→读→存前后帧）。
+- 踩坑记录：`adb exec-out screencap -p > x.png` 在 PowerShell 里会得到 UTF-16 垃圾（60236 字节的"PNG"）；
+  脚本化时参数块里放中文注释会被解析成"意外的标记 )"（文件编码按 ANSI 读），脚本一律写 ASCII。
+- **推送仍未成功**：`6ec0686` / `346f2ab` 留在本地，报 `schannel: server closed abruptly (missing close_notify)`，
+  轮换 140.82.112–121.4 全失败；TCP 443 可通，属 TLS 中断。
+
 **0.0.0.278 · P1 落实全权决策（删 ARC 尾巴 / 副标题缩短 / 决策 B 试后回退）**
 - **决策 A 落地**：删掉 ARC 的 `ArcBottomTail` item（华为 8.1.1 遗留）。像素实测（`visual-gap.py`）：
   到底留白 **154px → 76px**，与 M3_CARD 的 76px 一致；圆图确认最后一张卡完整、没被手势带吃。

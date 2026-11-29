@@ -64,6 +64,13 @@
 | [`tools/subpage-probe.mjs`](tools/subpage-probe.mjs) | 子页选中是否生效 | ❌ **未跑通**（找行阶段的滚动不可靠），只作协议参考 |
 | [`tools/style-shots-v2.mjs`](tools/style-shots-v2.mjs) | 五套截图 + 哈希 + 行距 | ✅ 可信（哈希已掩掉时钟带） |
 | [`tools/release-check.mjs`](tools/release-check.mjs) | 发布门禁 9 条 | ✅ 退出码 0=全绿 / 1=有红 / 2=不完整（有跳过） |
+| [`tools/p2-top.ps1`](tools/p2-top.ps1) | 把 TERMINAL 列表滚回固定页 | ⚠️ TERMINAL **没有 snap**，落点每次漂一点，只能粗定位 |
+| [`tools/p2-shot.ps1`](tools/p2-shot.ps1) | 取字节精确截图 PNG | ✅ 用 `adb exec-out`，绕开 PowerShell 文本重定向把 PNG 写成 UTF-16 |
+| [`tools/p2-tap.ps1`](tools/p2-tap.ps1) | 判静止 → 点 → 读字段 → 存前后帧 | ✅ 有表盘的风格两帧天然不同，`at_rest=false` 是正常现象 |
+
+**点哪里 = 看哪里？不一定。** TERMINAL 屏幕下半部实测"画面比可点矩形低约一行（44px）"：
+画面天气在 y≈376，可点矩形是 [314,350]，点 328 才翻得动它。**缩放风格下 `input tap` 跟的是可点矩形**，
+所以要点某一行时以 `android_ui_dump` 的行 bounds 为中心，画面只用来确认是哪一行（M3_CARD 两者一致，可任选）。
 
 **顺序原则**：涉及像素/留白 → 先 `visual-gap.py` 看图，再用 dump 交叉验证；**不要反过来**
 （0.0.0.277 因为反过来，同一个"ARC 底部留白"连续撤回了三次结论）。

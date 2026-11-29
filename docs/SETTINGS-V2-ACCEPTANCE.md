@@ -133,26 +133,50 @@ ARC `78b80feddd5f` / SQUARE `bf31647f1317` / TERMINAL `f7b6b16a7354`（终端哈
 **已知边界（D8）**：屏幕最底下约 40px 不接收点击（同一行 `y=412` 能开、`y≥425` 无反应），
 所以**列表最后一行有下半截点不动**。修法与代价见 `docs/DECISIONS-PENDING.md` 的 D8。
 
-### 3.7 每个开关都能调（0.0.0.275 真机逐项）
+### 3.7 每个开关都能调（0.0.0.275 首测 · 0.0.0.278 真机重跑）
 
 判据：点一下 → `/api/state` 里对应字段翻转 → 再点还原。
 
-| 开关 | 字段 | 实测 |
-|---|---|---|
-| 振动 | `toolVibrateEnabled` | True → False → True ✓ |
-| 设备状态 | `toolDeviceStatusEnabled` | False → True → False ✓ |
-| 天气 | `toolWeatherEnabled` | True → False → True ✓ |
-| 联网搜索 | `toolWebSearchEnabled` | True → False → True ✓ |
-| MCP | `isMcpEnabled` | True → False → True ✓ |
-| 省电模式 | `toolPowerModeEnabled` | True → False → True ✓ |
+| 开关 | 字段 | 0.0.0.275 | 0.0.0.278 重跑 |
+|---|---|---|---|
+| 振动 | `toolVibrateEnabled` | True → False → True ✓ | True → **False** ✓（还原走 API） |
+| 设备状态 | `toolDeviceStatusEnabled` | False → True → False ✓ | False → **True** ✓ |
+| 天气 | `toolWeatherEnabled` | True → False → True ✓ | True → **False** ✓ |
+| 联网搜索 | `toolWebSearchEnabled` | True → False → True ✓ | True → **False** ✓ |
+| MCP | `isMcpEnabled` | True → False → True ✓ | True → **False** ✓ |
+| 省电模式 | `toolPowerModeEnabled` | True → False → True ✓ | True → **False** ✓ |
 
-**6/6 通过，每次都已还原，没留脏数据。**
+**6/6 通过。** 每个字段都在 `/api/state` 上看到翻转；收尾已全部还原（dev=False，其余 True，`animationsEnabled=True`，`temperature=0.7`，`replyStyle=BALANCED`，`settingsStyle=TERMINAL`），没留脏数据。
+
+**为什么这一轮"还原"走 API 而不是再点一次**：TERMINAL 每次翻转都会在列表末尾追加一行动作日志（`# 振动 -> OFF`）并自动滚到底，列表位置随即变化 —— 同一坐标的第二次点击会落到别的行上（实测第二次点击无声无息）。所以本轮的判定拆成两步：**"点得动"用真机点击证明，"还原"用 `POST /api/settings` 完成**，两步各自都有读数。
 
 滑杆（同轮）：
 - 温度（步进 0.1）：点右端 0.7 → **0.8** → **0.9**；点左端 **0.9 → 0.8** ✓
 - 点阵密度（步进 4dp）：点 75% → **20dp**，点 25% → **16dp** ✓
 - **拖动**（连续/步进都一样）：`input swipe` 无论 900ms / 2000ms、无论在不在底部手势带内，**值都不动** ——
   只能点，不能拖。这是官方 Wear Slider 的实际行为（它以表冠为主），不是布局问题。
+
+### 3.7.1 重跑时量出的两个 TERMINAL 缺陷（0.0.0.278 真机，数字）
+
+**(1) 看到的行 ≠ 点得到的行，屏幕下半部差一行 ≈44px**
+
+同一静止帧内的两个测量：
+
+| 量 | 天气这一行 |
+|---|---|
+| 画面（像素，圆图同帧） | 文字中心 **y≈376** |
+| uiautomator 可点矩形 | **y=[314,350]**，中心 **332** |
+
+行为验证：点 `y=328`（在可点矩形内、画面上是"省电模式"那一行）→ 翻转的是**天气**（`toolWeatherEnabled: True → False`），画面里天气那一行随即变成 `[ OFF ]`；点画面上天气所在的 376 反而不动。
+即：`input tap` 跟的是**可点矩形**，画面在下半部整体往下偏了约一行。
+
+对照组：M3_CARD 同一位置两次复测都**无偏差**（"温度"文字 dump 矩形中心 340 = 画面 340），所以这是 **TERMINAL 特有**（它是唯一"每行各自 `CircleFit` + 18dp 固定网格裁剪"的风格）。
+
+**(2) 控制台写开关，手表页不刷新**
+
+`POST /api/settings {"isMcpEnabled": true}` → 返回 `ok/true`、`/api/state` = `True`，但 TERMINAL 列表里 MCP 行**一直是 `[ OFF ]`**；退出设置页再进来才显示 `[ ON ]`。同轮对 `toolPowerModeEnabled` / `toolWebSearchEnabled` 各复现一次，现象一致。
+疑似根因：`TerminalStyle.kt` 用 `toggles[row.key]` 本地 Map 缓存开关显示值，只在本页点击时更新，不跟偏好回流。
+
 
 ### 3.8 选项子页"选中即生效"（0.0.0.277 真机）
 

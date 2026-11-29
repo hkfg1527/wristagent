@@ -38,12 +38,16 @@
 
 **共性原因**：都是"先归因、后验证"。现在规矩是——涉及像素/位置，**先看图再下结论**。
 
-## 当前基线（0.0.0.277 / versionCode 315，2026-11-29 05:14 完整门禁复跑 9/9 认证）
+## 当前基线（0.0.0.278 / versionCode 316，2026-11-29 完整门禁复跑 9/9 认证）
 
 ```
 单测        1420 条 / 220 套件 / 0 失败
 完整门禁    9/9（设备在线时）
-五套截图    M3_CARD 10c379cb / M3_LIST 86ba025b / ARC 6c5aa303 / SQUARE 8d78e0a1 / TERMINAL e11967f9
+五套截图    M3_CARD 136b6c46 / M3_LIST 86acfe10 / ARC 6c5aa303 / SQUARE 8d78e0a1 / TERMINAL fc03d9b0
 圆屏越界    可见区 0（circle-clip-probe --all，exit=0）
-底部留白    M3_CARD 76px / ARC 154px（visual-gap.py，像素）
+底部留白    M3_CARD 76px / ARC 76px（visual-gap.py，像素；ARC 原 154px，删末尾尾巴后一致）
 ```
+
+**0.0.0.278 巡检追加（只改文档与工具，App 代码未动，版本号不涨）**：P2-1 六开关真机重跑 **6/6**；
+同轮挖出三个缺陷（TERMINAL 下半部可点区比画面低一行 44px、控制台写开关手表页不刷新、M3_CARD 模型名截断成 `deepsee…`），
+已写进 `PLAN` P2-5/P2-6/P2-7。详情见 `CONTEXT.md` 同名条目。
