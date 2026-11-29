@@ -29,6 +29,10 @@ const args = process.argv.slice(2);
 const FULL = args.includes('--full');
 const WITH_SLIDERS = args.includes('--sliders') || args.includes('--all');
 const SLIDERS_ONLY = args.includes('--sliders-only');
+// 子页线：复用已跑通的 subpage-probe.mjs（4 个 /api/state 可见字段）
+const WITH_SUBPAGES = args.includes('--subpages') || args.includes('--all');
+const SUBPAGES = ['回复风格', '安全策略', '特权执行', '模型'];
+const SUBPAGES_ONLY = args.includes('--subpages-only');
 const stylesArg = (() => {
   const i = args.indexOf('--styles');
   return i >= 0 && args[i + 1] ? args[i + 1].split(',').map((s) => s.trim()).filter(Boolean) : null;
@@ -267,8 +271,27 @@ const main = async () => {
       process.exit(2);
     }
     const use = FULL || style === 'TERMINAL' ? labels : ['设备状态'];
-    if (!SLIDERS_ONLY) for (const label of use) await sweepToggle(style, label);
-    if (WITH_SLIDERS || SLIDERS_ONLY) await sweepSlider(style);
+    if (!SLIDERS_ONLY && !SUBPAGES_ONLY) for (const label of use) await sweepToggle(style, label);
+    if (!SUBPAGES_ONLY && (WITH_SLIDERS || SLIDERS_ONLY)) await sweepSlider(style);
+  }
+
+  // ---- 子页线：直接复用 subpage-probe.mjs（已跑通过 4 个 API 可见字段）----
+  // 每个子页都要"进设置→找行→进子页→点选项→校验→还原"，一条 60–90 秒；默认只跑 TERMINAL
+  // （`--styles` 指定别的风格时会按顺序都跑，跑之前请确认时间预算）。
+  if (WITH_SUBPAGES) {
+    for (const style of targets) {
+      await write({ settingsStyle: style });
+      sleep(1500);
+      for (const target of SUBPAGES) {
+        const r = spawnSync(process.execPath, ['docs/tools/subpage-probe.mjs', target], {
+          cwd: ROOT,
+          encoding: 'utf8',
+          timeout: 300000,
+        });
+        const out = (r.stdout || '').trim().split(/\r?\n/).filter(Boolean);
+        record(style, `子页·${target}`, r.status === 0, out[out.length - 1] || `exit=${r.status}`);
+      }
+    }
   }
 
   await write({ settingsStyle: original });
