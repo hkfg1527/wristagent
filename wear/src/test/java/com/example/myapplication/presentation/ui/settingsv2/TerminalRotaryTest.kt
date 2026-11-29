@@ -68,7 +68,18 @@ class TerminalRotaryTest {
         )
         assertTrue("行必须可点（真终端的行是可执行对象）", src.contains(".clickable("))
         assertTrue("点击结果必须回显到列表末尾", src.contains("pushEcho("))
-        assertTrue("开关状态必须有本地态（点一下翻一次）", src.contains("mutableStateMapOf"))
+        // 旧断言错在哪：原来钉"开关状态必须有本地态（mutableStateMapOf）"，依据是"点一下翻一次"的即时反白。
+        // 真机 0.0.0.278 推翻了这个前提 —— 本地 Map 只由本页点击更新，控制台 POST /api/settings 改了开关，
+        // /api/state 已是新值、屏幕上永远显示旧值（MCP 写 True、屏上一直 [ OFF ]），退出重进才变。
+        // 现在开关值直接读 RowTrailing.Toggle.checked（= 偏好），点一下交给宿主写偏好后重组。
+        assertFalse(
+            "开关值不许再留本地副本（会和控制台/其它入口的写入打架）",
+            src.contains("mutableStateMapOf")
+        )
+        assertTrue(
+            "开关显示值必须来自偏好（RowTrailing.Toggle.checked）",
+            src.contains("RowTrailing.Toggle)?.checked")
+        )
     }
 
     /**
@@ -134,9 +145,17 @@ class TerminalRotaryTest {
             "前缀必须按类型分流（可交互 `> ` / 只读两空格）",
             src.contains("if (actionable) TerminalPrompt else \"  \"")
         )
+        // 旧断言错在哪：原来钉"可交互行的判定必须只看 Toggle/Chevron"。
+        // 真机 0.0.0.278 打脸：选项行（`Value` + `choice`）因此既点不动、也没有 `>`，
+        // 六个选项（供应商/模型/回复风格/安全策略/特权执行/识别语言）在终端风格里全是死胡同。
+        // 现在统一用共享判据 `isActionable()`（含 onClick / choice / Toggle / Chevron）。
         assertTrue(
-            "可交互行的判定必须只看 Toggle/Chevron",
-            src.contains("val actionable = row.trailing is RowTrailing.Toggle || row.trailing is RowTrailing.Chevron")
+            "可交互行的判定必须用共享判据 isActionable()（含选项行）",
+            src.contains("val actionable = row.isActionable()")
+        )
+        assertFalse(
+            "不许再自己列举 Toggle/Chevron（漏掉选项行就是死胡同）",
+            src.contains("row.trailing is RowTrailing.Toggle || row.trailing is RowTrailing.Chevron")
         )
         assertTrue(
             "只读值必须降成暗绿（与可交互行分开层级）",

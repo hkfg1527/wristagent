@@ -22,7 +22,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +55,7 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import com.example.myapplication.presentation.ui.settingsv2.RowTrailing
+import com.example.myapplication.presentation.ui.settingsv2.isActionable
 import com.example.myapplication.presentation.ui.settingsv2.SettingsV2Row
 import com.example.myapplication.presentation.ui.settingsv2.SettingsV2Section
 import com.example.myapplication.presentation.ui.settingsv2.StyleEntryTag
@@ -132,10 +132,13 @@ fun TerminalSettings(
     sections: List<SettingsV2Section>,
     modifier: Modifier = Modifier,
     onStylePicker: (() -> Unit)? = null,
-    /** 选项行：点它或按 Enter 时交给宿主的选项列表。 */
-    onChoice: ((SettingsV2Row) -> Unit)? = null,
-    /** 开关行：把"拨了哪个开关"交给宿主写回偏好（本地 toggles 只负责即时反白）。 */
-    onToggle: ((SettingsV2Row) -> Unit)? = null,
+    /**
+     * 行被点/被 Enter 时交给宿主 —— 与其余四套同一个入口（`handleRowClick`）。
+     *
+     * 开关写偏好、选项进子页、子页里选中写回、返回关子页、页面风格开选择器，全在宿主那一处。
+     * 开关值与选中值都**只读传进来的 sections**（= 偏好），本地不再留副本。
+     */
+    onRowClick: ((SettingsV2Row) -> Unit)? = null,
 ) {
     val identity = SettingsV2Style.TERMINAL.identity
     val state = rememberTransformingLazyColumnState()
@@ -179,8 +182,12 @@ fun TerminalSettings(
     val scope = rememberCoroutineScope()
     val linePx = with(LocalDensity.current) { TerminalLineHeight.toPx() }
     var rotaryRemainder by remember { mutableStateOf(0f) }
-    // 真终端的行是"可执行对象"：点一下就有输出。这里做本地态 + 末尾回显（最多留 3 行）。
-    val toggles = remember { mutableStateMapOf<String, Boolean>() }
+    // 真终端的行是"可执行对象"：点一下就有输出。回显最多留 3 行。
+    //
+    // **开关值不在这里缓存**：旧写法有 `toggles[row.key]` 本地 Map，只由本页点击更新，
+    // 于是控制台 `POST /api/settings` 改了开关、`/api/state` 已是新值，列表里永远显示旧值
+    // （真机 0.0.0.278：MCP 写入 True、屏上一直 `[ OFF ]`，退出重进才变）。
+    // 现在值一律读 `RowTrailing.Toggle.checked`（= 偏好），点一下由宿主写偏好后自然重组。
     val echoes = remember { mutableStateListOf<EchoLine>() }
     var echoSeq by remember { mutableStateOf(0L) }
     fun pushEcho(line: String) {
@@ -188,22 +195,25 @@ fun TerminalSettings(
         appendCappedEcho(echoes, EchoLine(echoSeq, line))
     }
     // 执行一行：点它、或按 Enter 执行当前焦点行，走的是同一条逻辑。
-    // 选项行优先交给宿主的选项列表（否则只会打印一行 # open，什么都改不了）。
+    //
+    // **所有可操作行都交给宿主**（`onRowClick` = 宿主的 handleRowClick），和其余四套走同一条路：
+    // 宿主管"开关写偏好 / 选项进子页 / 子页里选中写回 / 返回关子页 / 页面风格开选择器"。
+    // 旧写法把两种回调拆成 onToggle 与 onChoice 两条分支，结果选项行只 `activeChoice = row`，
+    // 而 TERMINAL 拿的是完整列表（不是 `shownSections`），子页永远不显示 ——
+    // 真机 0.0.0.278 表现为"点「回复风格」毫无反应"，六行选项全成死胡同。
+    // 本地只保留"回显 + 开关反白"这类终端自己的表现层状态。
     fun activate(row: SettingsV2Row) {
-        if (row.choice != null) {
-            onChoice?.invoke(row)
-            return
-        }
-        val checked = toggles[row.key] ?: (row.trailing as? RowTrailing.Toggle)?.checked ?: false
         when (row.trailing) {
+            // 开关值不改本地副本：先交给宿主写偏好，再由偏好重组出新值（否则又会和控制台打架）
             is RowTrailing.Toggle -> {
-                toggles[row.key] = !checked
-                onToggle?.invoke(row)
-                pushEcho("# ${row.title} -> ${if (!checked) "ON" else "OFF"}")
+                val on = row.trailing
+                pushEcho("# ${row.title} -> ${if (on.checked) "OFF" else "ON"}")
             }
             is RowTrailing.Chevron -> pushEcho("# open ${row.title}")
-            else -> Unit
+            // 选项行：进子页/在子页里选中，都是宿主的活；这里只留一行回显
+            else -> if (row.choice != null) pushEcho("# ${row.title}: ${(row.trailing as? RowTrailing.Value)?.text.orEmpty()}")
         }
+        onRowClick?.invoke(row)
     }
 
     // Activity 层的 Enter 兜底（不依赖焦点）：Compose 的 onKeyEvent 在焦点丢失时收不到键事件。
@@ -327,9 +337,8 @@ fun TerminalSettings(
                     val edge = rememberEdgeDistance()
                     // 真终端的行**不淡入**：它是被"打印"出来的，不是从下往上浮进来的。
                     // 只保留边缘反馈（滚动到屏幕边时压暗），入场动画交给"回显追加"来表达。
-                    val checked = toggles[row.key]
-                        ?: (row.trailing as? RowTrailing.Toggle)?.checked
-                        ?: false
+                    // 开关显示值 = 偏好里的值（不再有本地副本，见上面的说明）
+                    val checked = (row.trailing as? RowTrailing.Toggle)?.checked ?: false
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -338,7 +347,12 @@ fun TerminalSettings(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                enabled = row.trailing is RowTrailing.Toggle || row.trailing is RowTrailing.Chevron,
+                                // 用共享判据 `isActionable()`，**不要**再自己列举 Toggle/Chevron：
+                                // 旧写法漏了选项行（`Value` + `choice`），于是「回复风格 / 安全策略 /
+                                // 特权执行 / 识别语言 / 供应商 / 模型」六行在终端风格里**点不动** ——
+                                // 真机 0.0.0.278 实测：点「回复风格」可点矩形正中 y=326 毫无反应，
+                                // 只有把焦点滚到它身上再按 Enter 才进得去（Enter 走 activate()，绕过 clickable）。
+                                enabled = row.isActionable(),
                             ) {
                                 activate(row)
                             }
@@ -349,7 +363,11 @@ fun TerminalSettings(
                                 when (row.trailing) {
                                     is RowTrailing.Chevron -> contentDescription = "${row.title}，打开"
                                     is RowTrailing.Toggle -> contentDescription = "${row.title}，${if (checked) "开" else "关"}"
-                                    else -> Unit
+                                    // 选项行：报出当前选中项，否则读屏用户不知道点进去会是哪一档
+                                    else -> if (row.choice != null) {
+                                        val current = (row.trailing as? RowTrailing.Value)?.text.orEmpty()
+                                        contentDescription = "${row.title}，$current，打开"
+                                    }
                                 }
                             },
                     ) {
@@ -464,7 +482,9 @@ internal fun firstActionableAfter(sections: List<SettingsV2Section>, anchorItemI
     sections.forEach { section ->
         index += 2 // 规则线 + 分区头
         section.rows.forEach { row ->
-            val actionable = row.trailing is RowTrailing.Toggle || row.trailing is RowTrailing.Chevron
+            // 用共享判据：旧写法只认 Toggle/Chevron，于是**选项行永远拿不到焦点** ——
+            // 真机 0.0.0.278 复现过：滚到「回复风格」附近按 Enter，激活的总是它下面那行开关。
+            val actionable = row.isActionable()
             if (actionable && index >= anchorItemIndex) return row
             index++
         }
@@ -531,8 +551,9 @@ private fun TerminalLine(
         // 真机上把 deepseek-v4-pro 截成了 `deepseek-`、BALANCED 截成了 `BALANCE`。
         //
         // `> ` 是**可交互行的提示符**，不是每条输出都加的前缀：只读信息（模型/温度）只是缩进两格，
-        // 可执行行（开关/跳转）才有 `>` —— TUI 里就是这么区分"这行能不能按"的。
-        val actionable = row.trailing is RowTrailing.Toggle || row.trailing is RowTrailing.Chevron
+        // 可执行行（开关 / 跳转 / 选项 / 子页里的返回与选项）才有 `>` —— TUI 里就是这么区分"这行能不能按"的。
+        // 判据统一用 `isActionable()`：选项行（`值 + choice`）以前既点不动也没有 `>`，看上去就像只读输出。
+        val actionable = row.isActionable()
         BasicText(
             text = (if (actionable) TerminalPrompt else "  ") + row.title,
             style = lineStyle.copy(color = fg),

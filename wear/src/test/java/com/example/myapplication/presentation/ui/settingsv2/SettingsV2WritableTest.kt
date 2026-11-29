@@ -190,8 +190,7 @@ class SettingsV2WritableTest {
 
     /** 假跳转行必须消失：只剩「页面风格」一个 Chevron，且它在 Screen 层已分流到选择器。 */
     @Test
-    fun noDeadChevronRowsRemain() {
-        val chevrons = SettingsV2SampleData.root().flatMap { it.rows }
+    fun noDeadChevronRowsRemain() {        val chevrons = SettingsV2SampleData.root().flatMap { it.rows }
             .filter { it.trailing is RowTrailing.Chevron }
             .map { it.key }
         assertEquals(listOf("style"), chevrons)
@@ -200,6 +199,28 @@ class SettingsV2WritableTest {
             SettingsV2SampleData.root().flatMap { it.rows }
                 .first { it.key == "tools" }.trailing is RowTrailing.Chevron
         )
+    }
+
+    /**
+     * 六个选项行必须都算"可点行"。
+     *
+     * 旧前提错在哪：TERMINAL 的 `clickable(enabled = ...)` 自己列举了 `Toggle` / `Chevron`，**漏了选项行**，
+     * 于是真机上点「回复风格」（当时 dump 给的可点矩形 278..374，取正中 y=326）毫无反应 ——
+     * 只有把焦点滚到它身上再按 Enter 才进得去（Enter 走 `activate()`，绕开了 clickable 的 enabled）。
+     * 0.0.0.278 实测；0.0.0.279 改为统一用 `isActionable()`，并由这条测试钉住"选项行在判据里可点"。
+     */
+    @Test
+    fun everyChoiceRowIsActionable() {
+        val rows = SettingsV2SampleData.fromPreferences(prefs()).flatMap { it.rows }
+        val choiceRows = rows.filter { it.choice != null }
+        assertEquals(
+            "选项行增删了就先确认再改这条断言",
+            listOf("provider", "model", "reply_style", "security", "root", "asr_lang"),
+            choiceRows.map { it.key },
+        )
+        choiceRows.forEach { row ->
+            assertTrue("选项行「${row.title}」必须可点，否则终端风格里点不动", row.isActionable())
+        }
     }
 
     private fun toggleOf(sections: List<SettingsV2Section>, key: String): Boolean =

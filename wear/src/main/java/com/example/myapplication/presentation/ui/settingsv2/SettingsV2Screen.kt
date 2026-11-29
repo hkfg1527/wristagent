@@ -230,12 +230,16 @@ fun SettingsV2Screen(
                 SettingsV2Style.SQUARE -> SquareSettings(sections = shownSections, modifier = contentModifier, onRowClick = handleRowClick, onSlider = onSliderChange, scrollToKey = restoreKey, onScrollConsumed = { restoreKey = null })
                 // TERMINAL 把"换风格"收进它自己的底栏（`[ 风格 ]` 与状态段同一行），
                 // 不再浮在屏幕右下角当独立控件 —— 真终端的底栏是一整行。
+                //
+                // `sections = shownSections`：子页就是"把选项摊成同样的行交给同一个渲染器"，
+                // TERMINAL 以前收的是完整列表，于是选项行点了只会 `activeChoice = row`、
+                // 子页永远不显示（真机 0.0.0.278：点「回复风格」毫无反应）。
+                // 行激活也统一走 `handleRowClick`，与其余四套同一条路。
                 SettingsV2Style.TERMINAL -> TerminalSettings(
-                    sections = sections,
+                    sections = shownSections,
                     modifier = contentModifier,
                     onStylePicker = { pickerOpen = true },
-                    onChoice = { row -> activeChoice = row },
-                    onToggle = { row -> onRowClick?.invoke(row) },
+                    onRowClick = handleRowClick,
                 )
             }
         }

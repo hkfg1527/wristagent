@@ -162,21 +162,31 @@ class TerminalInteractionTest {
 
     @Test
     fun tappingAToggleFlipsItAndAppendsAnEchoLine() {        // 自包含数据：只放一条 OFF 开关 + 一条 /open，不依赖示例数据里恰好有什么
-        val sections = listOf(
-            SettingsV2Section(
-                title = "测试区",
-                rows = listOf(
-                    SettingsV2Row(
-                        key = "t1",
-                        title = "开关项",
-                        trailing = RowTrailing.Toggle(checked = false) {},
-                    ),
-                    SettingsV2Row(key = "t2", title = "跳转项", trailing = RowTrailing.Chevron),
-                ),
-            )
-        )
+        // 旧断言错在哪：这条测试原来只渲染 SettingsV2Screen 而不给 onRowClick，靠
+        // TerminalStyle 里的本地 `toggles` Map 把行翻成 [ ON ]。真机 0.0.0.278 证明那个本地副本有害 ——
+        // 控制台写偏好后屏幕永远是旧值。现在开关值读偏好，所以这里必须像真宿主那样
+        // 提供一个 onRowClick 去改状态，测的是"点一下 → 宿主写值 → 行跟着变"的完整回路。
+        val checked = androidx.compose.runtime.mutableStateOf(false)
         compose.setContent {
-            MaterialTheme { SettingsV2Screen(style = SettingsV2Style.TERMINAL, sections = sections) }
+            MaterialTheme {
+                SettingsV2Screen(
+                    style = SettingsV2Style.TERMINAL,
+                    sections = listOf(
+                        SettingsV2Section(
+                            title = "测试区",
+                            rows = listOf(
+                                SettingsV2Row(
+                                    key = "t1",
+                                    title = "开关项",
+                                    trailing = RowTrailing.Toggle(checked = checked.value) {},
+                                ),
+                                SettingsV2Row(key = "t2", title = "跳转项", trailing = RowTrailing.Chevron),
+                            ),
+                        )
+                    ),
+                    onRowClick = { row -> if (row.key == "t1") checked.value = !checked.value },
+                )
+            }
         }
         compose.waitForIdle()
 

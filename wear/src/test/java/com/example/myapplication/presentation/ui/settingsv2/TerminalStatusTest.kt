@@ -65,6 +65,33 @@ class TerminalStatusTest {
         assertEquals("分区3 第一行", 11, map["三-1"])
     }
 
+    /**
+     * 选项行也必须能拿到焦点。
+     *
+     * 旧前提错在哪：`firstActionableAfter` 只认 `Toggle` / `Chevron`，选项行（`值 + choice`）被当成只读输出 ——
+     * 真机 0.0.0.278 实测：滚到「回复风格」附近按 Enter，激活的永远是它下面那行开关，
+     * 六个选项行既点不动（clickable 被判成不可用）也拿不到焦点。改成统一用 `isActionable()`。
+     */
+    @Test
+    fun choiceRowTakesFocus() {
+        val sections = listOf(
+            SettingsV2Section(
+                title = "一",
+                rows = listOf(
+                    SettingsV2Row("a1", "只读1", trailing = RowTrailing.Value("v")),
+                    SettingsV2Row(
+                        key = "a2",
+                        title = "选项行",
+                        trailing = RowTrailing.Value("均衡"),
+                        choice = RowChoice(listOf(ChoiceOption("BALANCED", "均衡")), "BALANCED"),
+                    ),
+                ),
+            ),
+        )
+        // 布局：banner0 | 规则1 头2 只读3 选项4
+        assertEquals("选项行必须成为焦点行", 4, focusItemIndex(sections, 0))
+    }
+
     @Test
     fun focusIsTheFirstActionableRowAfterTheAnchor() {
         val mixed = listOf(

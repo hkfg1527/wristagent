@@ -11,7 +11,7 @@
 **报告必须和事实一致**——说修好了就是真机上修好了，说没验证就不假装验证过。
 
 **现在在哪**（截至 2026-11-20 03:20）：
-- 内部版 `0.0.0.278` / versionCode = 316；发布点 `v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
+- 内部版 `0.0.0.279` / versionCode = 317；发布点 `v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
 - 单测基线 **1413 条 / 219 套件全绿**（2026-11-26 22:19 实测）。
 - **S1 已跨过拦路石**：官方滑杆的标签与区间现在挂在同一个可调节节点上（`OfficialSliderAccessibilityTest` 钉住），
   BALLOON 已切到官方 `SwitchButton` / `Slider(segmented)` / `RadioButton`。
@@ -53,7 +53,7 @@
 ## 0.5 运行中状态（每轮覆盖这一段，别追加）· 最后更新 2026-11-25 00:55
 
 **版本与基线**
-- 内部版 `0.0.0.278`（versionCode = 316）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
+- 内部版 `0.0.0.279`（versionCode = 317）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
 - 单测基线 **1413** 条 / **219** 套件全绿（2026-11-26 22:19 实测 `:wear:testDebugUnitTest`；此前文档写过 1416/220、1408/219、1382/215，都是过期数，已按实测改写）。
 - 发布自检 `node docs/tools/release-check.mjs` = **4 段 9 条判据**；控制台页面 E2E **72 条**断言。
 
@@ -155,6 +155,34 @@
 - 从此"留白"一律用 `visual-gap.py` 量，不再拿 uiautomator 的数字。
   需要更可靠的定位手段（比如先滚到顶部再数固定次数的同向滑动），本次未取得。
 - 旧数据（0.0.0.221）**明确作废**：它早于 24dp 边距与等比缩小两次改动。
+**0.0.0.279 · TERMINAL 六个选项行"点不动"修好（子页真的会显示）+ 开关值改为读偏好**
+- **缺陷 A（选项行死胡同）**：两个原因叠在一起 —— ①`TerminalStyle` 的 `clickable(enabled=…)` 只认
+  `Toggle`/`Chevron`，选项行（`Value`+`choice`）被判成不可点；②`TerminalSettings` 收的是**完整 sections**
+  而不是 `shownSections`，所以即使点中了也只会 `activeChoice = row`、子页永远不显示。
+  `firstActionableAfter`（Enter 焦点）也用同一套窄判据，选项行连焦点都拿不到。
+  修法：`enabled = row.isActionable()`、焦点判据同样用 `isActionable()`、`sections = shownSections`、
+  行激活统一走宿主 `handleRowClick`、可交互行（含选项行）显示 `>` 提示符、选项行读屏补"当前值，打开"。
+  **真机验证**：点「回复风格」→ 子页出现（`# 回复风格 / > ‹ 返回 / > 简洁 / > 均衡 ✓ / > 详细`，1/1·4L）；
+  点「简洁」→ `replyStyle: BALANCED → CONCISE`、子页关闭、列表显示「简洁」✓。
+- **缺陷 B（开关不跟偏好）**：删掉 `toggles[row.key]` 本地 Map，开关显示值直接读 `RowTrailing.Toggle.checked`。
+  **真机验证**：`POST {"replyStyle":"BALANCED"}` 后屏幕自己从「简洁」变回「均衡」，
+  且与改动前那张帧**逐字节相同**（`7e727d29f0643647…`），即无需退出重进。
+- **撤回 0.0.0.278 的一条错误结论**：「TERMINAL 下半部可点区比画面低一行 44px」是**错的**。
+  真相是 TERMINAL 自己会滚：每次动作追加回显后 `scrollToItem(底)`、子页关闭后 `restoreKey` 回滚父行，
+  这一跳发生在我"截图"和"点击"两次工具调用之间（隔几秒），所以我点的其实是跳完后的位置。
+  **静止时画面即命中**（子页 225→普通话、主列表 326→回复风格 都对）。
+  正确姿势：连拍两帧比哈希确认静止再点（`docs/tools/p2-tap.ps1`）。
+- **P2-2 覆盖率**：回复风格 ✓ / 安全策略 ✓（STANDARD→NOVICE→还原）/ 识别语言 ✓（普通话↔英语，子页 ✓ 跟得上）/
+  供应商 ✓（只有 1 个配置）；模型、特权执行**未验**（点开时命中隔壁行，属上面那条"动的时候别点"）。
+- 单测 **1422 条 / 220 套件 / 0 失败**（新增 `everyChoiceRowIsActionable`、`choiceRowTakesFocus`；
+  改写两条旧断言：`promptMarksOnlyActionableRows` 原来钉"只看 Toggle/Chevron"、
+  `terminalRowsArePrintedNotFadedInAndAreExecutable` 原来钉"必须有本地 mutableStateMapOf" ——
+  两条的前提都被真机推翻，注释里写清了旧前提错在哪）。
+- 版本 0.0.0.279 / versionCode 317。五套截图 distinct **5/5**：M3_CARD `136b6c46` / M3_LIST `86acfe10` /
+  ARC `6c5aa303` / SQUARE `8d78e0a1` / TERMINAL `fb05f203`（只有 TERMINAL 的哈希变了 —— 选项行多了 `>`，
+  另外四套与 0.0.0.278 逐字节相同，说明这次改动只碰了终端风格）。完整门禁 **9/9**（退出码 0），
+  而且门禁的"子页证据"这一项**第一次取到**（`docs/device/subpages/subpage.png`），正是这条缺陷修好的副作用。
+
 **0.0.0.278 巡检追加 · P2-1 六开关真机重跑（6/6）+ 挖出三个缺陷（本轮只改文档与工具，不动 App 代码，版本号不涨）**
 - 六个开关逐个真机点击：振动 / 设备状态 / 天气 / 联网搜索 / MCP / 省电模式，**每个都在 `/api/state` 上看到翻转**，
   收尾全部还原（dev=False、其余 True、animations=True、temp=0.7、reply=BALANCED、style=TERMINAL）。
