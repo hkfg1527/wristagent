@@ -38,15 +38,19 @@
 
 **共性原因**：都是"先归因、后验证"。现在规矩是——涉及像素/位置，**先看图再下结论**。
 
-## 当前基线（0.0.0.281 / versionCode 319，2026-11-29 完整门禁复跑 9/9 认证）
+## 当前基线（0.0.0.282 / versionCode 320，2026-11-29 完整门禁复跑 9/9 认证）
 
 ```
 单测        1427 条 / 220 套件 / 0 失败
 完整门禁    9/9（设备在线时，退出码 0）
-五套截图    M3_CARD a74b605f / M3_LIST 86acfe10 / ARC 6c5aa303 / SQUARE 8d78e0a1 / TERMINAL d5cbbd50
+五套截图    M3_CARD a74b605f / M3_LIST 0512cb85 / ARC 7c3245af / SQUARE 2027ecaf / TERMINAL 28f37e2d
 圆屏越界    可见区 0（circle-clip-probe --all，exit=0）
 底部留白    M3_CARD 76px / ARC 76px（visual-gap.py，像素；ARC 原 154px，删末尾尾巴后一致）
 ```
+
+**0.0.0.282**：值列优先拿宽度的改法推广到 M3_LIST / ARC / SQUARE（`deepseek-v4-pro` 四套全完整显示，
+M3_LIST 值节点 319px）；插件的"滑块拖不动"**结案** —— `SliderKt.class` 里没有任何拖动/指针代码，
+官方 Wear M3 Slider 是步进器，tap 轨道/± 生效（16→20→24 实测）。
 
 **0.0.0.281**：TERMINAL 字符进度条 5 格 → **10 格 + 四舍五入**（0.7→5 格、0.9→6 格，真机像素），
 跟上 0.1 一档的步进滑杆；P3-1 密度试验（卡内边距 2dp）**试了并回退**（只上移 4px、密度不涨），

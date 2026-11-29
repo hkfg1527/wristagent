@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -177,7 +179,11 @@ private fun M3ListRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        // 标题不进权重体系（0.0.0.282，与 M3_CARD 同一处理）：权重是按比例**预留**空间的，
+        // 标题+值各 weight(1f) 等于把行宽劈成两半，15 字符的 `deepseek-v4-pro` 会被截成 `deepseek-v4…`
+        // （0.0.0.281 真机截图实测）。这里让标题按固有宽度量（上限 120dp），剩余全给值列；
+        // 子页选项行的"标题"就是值本身，不设上限。
+        Column(modifier = Modifier.wrapContentWidth().then(if (row.choiceOption) Modifier else Modifier.widthIn(max = 120.dp))) {
             Text(
                 text = row.title,
                 color = identity.titleColor,

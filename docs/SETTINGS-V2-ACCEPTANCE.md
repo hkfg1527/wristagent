@@ -264,6 +264,28 @@ ARC `78b80feddd5f` / SQUARE `bf31647f1317` / TERMINAL `f7b6b16a7354`（终端哈
 > 不会把静止状态的最后一行往上挪。这条要重新用"点卡片中心"的方法复测后才能定性。
 ## 3.10 P3 观感三件事（0.0.0.281 真机 + 像素）
 
+### 3.10.0 值列优先拿宽度（0.0.0.280 M3_CARD → 0.0.0.282 四套）
+
+标题列**退出权重体系**（`wrapContentWidth()`，上限 120dp；子页选项行不限），值列吃剩余宽度。
+
+| 风格 | 改前 | 改后 | 证据 |
+|---|---|---|---|
+| M3_CARD | `deepsee…`（值列 141px） | 完整 `deepseek-v4-pro`（值列 **232px**） | 0.0.0.280 圆图 + dump |
+| M3_LIST | `deepseek-v4…` | 完整（值节点 **319×33px**） | 0.0.0.282 真机 |
+| ARC | 同左 | 完整、圆内不越界 | 0.0.0.282 圆图 |
+| SQUARE | 同左 | 完整、圆内不越界 | 0.0.0.282 圆图 |
+
+**为什么第一版（`weight(1f, fill = false)`）不行**：权重是按比例**预留**空间的，`fill=false` 只是不许撑满自己那份，
+剩余不会转给别的子项 —— 真机值列仍是 141px。必须让标题彻底退出权重体系。
+
+### 3.10.0b 滑块只能点、不能拖 —— 不是 bug（库级证据）
+
+`compose-material3-1.7.1.aar` → `androidx/wear/compose/material3/SliderKt.class` 常量池里
+**没有** `draggable` / `detectDragGestures` / `detectTapGestures` / `pointerInput`，只有 `decreaseIcon` / `increaseIcon`。
+官方 Wear M3 `Slider` 是**步进器**（两侧按钮 + 表冠），没有可拖轨道。
+真机复测：`input swipe` 拖不动；tap 轨道 16→20、tap `+` 20→24 均生效。
+
+
 ### 3.10.1 卡片密度：试了 2dp，回退到 4dp
 
 | 档 | 卡片内边距 | 「温度」标题 y | 滑块行高 | 一屏卡片数 |
