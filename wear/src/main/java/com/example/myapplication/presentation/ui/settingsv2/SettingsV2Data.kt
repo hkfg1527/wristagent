@@ -152,7 +152,7 @@ object SettingsV2SampleData {
             // 数值项在示例里也是滑块（不是选项表），与实值路径保持同一形状
             RowSpec(
                 "temperature", "温度",
-                subtitle = "越高越发散",
+                subtitle = "越高越散",
                 slider = 0.7f,
                 sliderRange = SettingsValueMath.TemperatureMin..SettingsValueMath.TemperatureMax,
                 sliderSteps = SettingsValueMath.TemperatureSteps,
@@ -217,7 +217,7 @@ object SettingsV2SampleData {
                 // 顺带消灭旧选项表里 1.6 / 2.0 两个**超出应用上限**的档位（控制台阈值就是 0..1.5）。
                 RowSpec(
                     "temperature", "温度",
-                    subtitle = "越高越发散",
+                    subtitle = "越高越散",
                     slider = p.temperature.coerceIn(
                         SettingsValueMath.TemperatureMin,
                         SettingsValueMath.TemperatureMax,

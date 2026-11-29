@@ -137,12 +137,14 @@ fun ArcSettings(
                     ArcRow(row = row, titleColor = identity.titleColor, valueColor = identity.subtitleColor, onSlider = onSlider)
                 }
             }
-            if (sectionIndex == sections.lastIndex) {
-                item(key = "tail") {
-                    // 华为 8.1.1：长列表滚到底部留 40vp
-                    Spacer(Modifier.heightIn(min = ArcBottomTail))
-                }
-            }
+            // 2026-11-29 决策 A：删掉这条 40dp 的尾巴。
+            // 理由：图上量 ARC 到底留白 154px、M3_CARD 76px，差 78px 正是它；
+            // 而官方 TransformingLazyColumn 自己已为"末项居中"预留了尾部空间，
+            // 这条是华为 8.1.1 时期的遗留，属于重复留白。
+            // 回退：把下面四行恢复即可（ArcBottomTail 常量仍保留，供回退用）。
+            // if (sectionIndex == sections.lastIndex) {
+            //     item(key = "tail") { Spacer(Modifier.heightIn(min = ArcBottomTail)) }
+            // }
         }
     }
         // 右缘位置指示器：官方 `ScrollIndicator` 的 `TransformingLazyColumnState` 重载。

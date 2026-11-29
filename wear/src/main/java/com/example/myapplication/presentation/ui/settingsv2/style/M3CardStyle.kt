@@ -116,6 +116,10 @@ fun M3CardSettings(
             val enter = rememberEnterProgress(items.indexOf(item), motion)
             // 每一项都过 CircleFit：中间吃满圆屏弦长，滚到上下两端自动收边，
             // 不再被圆弧切掉（真机截图里 banner/底栏被切就是这个原因）。
+            // 2026-11-29 决策 B **已试并回退**：去掉 CircleFit 后，分区标题「连得上」在 y=[68,107]
+            // 越出圆外（可见区越界 1 处，x=32）—— 官方 `SurfaceTransformation` 只做等比缩放，
+            // 不会按弦长收窄，所以头部这种靠边的文字仍会被圆弧切。宽度比虽从 0.849 改善到 0.959，
+            // 但代价是切字，不划算 → 恢复 CircleFit（两套叠加保留）。
             CircleFit(modifier = Modifier.fillMaxWidth(), minScale = motion.edgeScaleMin) {
                 if (item.header != null) {
                     Text(
