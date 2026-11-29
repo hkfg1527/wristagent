@@ -90,6 +90,8 @@ internal const val TerminalBannerPrefix = "wristagent v"
 
 /** 提示符：真的终端就是 `> `。 */
 internal const val TerminalPrompt = "> "
+/** 字符进度条的格子数（见 `RowTrailing.Slider` 分支的注释：5 格跟不上 14 档滑杆，15 格又太宽）。 */
+internal const val TerminalBarCells = 10
 
 /** 块光标字符（真终端的实心光标，不是 UI 下划线）。 */
 internal const val TerminalCursorBlock = "█"
@@ -576,11 +578,17 @@ private fun TerminalLine(
             is RowTrailing.Toggle -> (if (toggleChecked) "[ ON  ]" else "[ OFF ]") to false
             is RowTrailing.Chevron -> "/open" to true
             // 连续量在终端里画成字符进度条（真终端没有滑杆控件），值仍可调。
+            //
+            // 格子数 5 → 10（0.0.0.281）：温度是 0..1.5 的 14 档步进滑杆，5 格时每格 0.3，
+            // 按三次 + 才动一格（0.7/0.8 都是 2 格）——数值条跟不上滑杆。10 格时每格 0.15，
+            // 并且用四舍五入：0.7→5 格、0.8→5 格、0.9→6 格、1.0→7 格，每按一次基本都能看到变化。
+            // 再细就到 15 格（= 0.1/格，完全 1:1），但 `[■■■■■■■□□□□□□□□] 0.7` 是 17 字符 ≈245px，
+            // 会把标题列挤没 —— 宽度换来的精度不划算。
             is RowTrailing.Slider -> {
                 val span = trailing.range.endInclusive - trailing.range.start
                 val frac = if (span <= 0f) 0f else ((trailing.value - trailing.range.start) / span).coerceIn(0f, 1f)
-                val filled = (frac * 5).toInt().coerceIn(0, 5)
-                ("[" + "■".repeat(filled) + "□".repeat(5 - filled) + "] " +
+                val filled = kotlin.math.round(frac * TerminalBarCells).toInt().coerceIn(0, TerminalBarCells)
+                ("[" + "■".repeat(filled) + "□".repeat(TerminalBarCells - filled) + "] " +
                     (row.sliderText ?: trailing.value.toInt().toString())) to false
             }
             RowTrailing.None -> null

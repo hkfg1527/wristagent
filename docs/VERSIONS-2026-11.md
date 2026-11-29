@@ -38,15 +38,20 @@
 
 **共性原因**：都是"先归因、后验证"。现在规矩是——涉及像素/位置，**先看图再下结论**。
 
-## 当前基线（0.0.0.280 / versionCode 318，2026-11-29 完整门禁复跑 9/9 认证）
+## 当前基线（0.0.0.281 / versionCode 319，2026-11-29 完整门禁复跑 9/9 认证）
 
 ```
-单测        1423 条 / 220 套件 / 0 失败
+单测        1427 条 / 220 套件 / 0 失败
 完整门禁    9/9（设备在线时，退出码 0）
-五套截图    M3_CARD a74b605f / M3_LIST 86acfe10 / ARC 6c5aa303 / SQUARE 8d78e0a1 / TERMINAL 5d512ea7
+五套截图    M3_CARD a74b605f / M3_LIST 86acfe10 / ARC 6c5aa303 / SQUARE 8d78e0a1 / TERMINAL d5cbbd50
 圆屏越界    可见区 0（circle-clip-probe --all，exit=0）
 底部留白    M3_CARD 76px / ARC 76px（visual-gap.py，像素；ARC 原 154px，删末尾尾巴后一致）
 ```
+
+**0.0.0.281**：TERMINAL 字符进度条 5 格 → **10 格 + 四舍五入**（0.7→5 格、0.9→6 格，真机像素），
+跟上 0.1 一档的步进滑杆；P3-1 密度试验（卡内边距 2dp）**试了并回退**（只上移 4px、密度不涨），
+三处 Card padding 收成常量 `M3CardInnerPadding`；P3-2 渐隐带与首末行量完（首卡 top 124、末行底边 389、留白 76px）。
+M3_CARD 截图哈希与 0.0.0.280 **逐字节相同**（`a74b605f`），说明 2dp 试验没留残留。
 
 **0.0.0.280**：M3_CARD 标题列退出权重体系，值列 141px → 232px，`deepseek-v4-pro` 完整显示；
 子页选项行不再被 120dp 截断；`activate()` 加 `activation row=<key>` 取证日志。

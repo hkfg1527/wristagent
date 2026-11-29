@@ -67,12 +67,22 @@ import com.example.myapplication.presentation.ui.settingsv2.isActionable
  * - 分区标题降为 12px 眉标，不再与设置项争夺视觉焦点；
  * - 「页面风格」行本身就是换风格入口，底部不再挂按钮。
  */
+/**
+ * 卡片内边距（密度旋钮，三处 Card 共用这一个常量）。
+ *
+ * 实测（0.0.0.280 → B 试验后回退，见 `SETTINGS-V2-ACCEPTANCE.md` §3.10）：
+ * 垂直方向 4dp → 2dp 只让「温度」标题上移 **4px**、滑块行矮 **1dp**，
+ * 一屏卡片数不变（都还是 3 整卡 + 1 半卡）—— 因为每张卡被 `heightIn(min = 40.dp)` 撑住，
+ * 内边距在 2~4dp 区间里不影响行距。**结论：保持 4dp**，不值得为 4px 牺牲滑块卡的内边距。
+ * 卡间距是官方 `Arrangement.spacedBy(4.dp)`（0.0.0.272 起与官方默认对齐），不再改。
+ */
+private val M3CardInnerPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+
 @Composable
 fun M3CardSettings(
     sections: List<SettingsV2Section>,
     modifier: Modifier = Modifier,
-    onRowClick: ((SettingsV2Row) -> Unit)? = null,
-    /** 滑块连续回调：key + 新值（写回偏好后重组）。 */
+    onRowClick: ((SettingsV2Row) -> Unit)? = null,    /** 滑块连续回调：key + 新值（写回偏好后重组）。 */
     onSlider: ((String, Float) -> Unit)? = null,
     /** 从选项子页返回时要滚回的行 key（null = 不用滚）。 */
     scrollToKey: String? = null,
@@ -163,7 +173,7 @@ fun M3CardSettings(
                                 modifier = cardModifier,
                                 shape = shape,
                                 colors = CardDefaults.cardColors(containerColor = identity.surface),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                contentPadding = M3CardInnerPadding,
                                 transformation = SurfaceTransformation(transformationSpec),
                             ) { content() }
                         } else if (row.choiceOption) {
@@ -178,7 +188,7 @@ fun M3CardSettings(
                                 ),
                                 shape = shape,
                                 colors = CardDefaults.cardColors(containerColor = identity.surface),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                contentPadding = M3CardInnerPadding,
                                 transformation = SurfaceTransformation(transformationSpec),
                             ) { content() }
                         } else {
@@ -187,7 +197,7 @@ fun M3CardSettings(
                                 modifier = cardModifier,
                                 shape = shape,
                                 colors = CardDefaults.cardColors(containerColor = identity.surface),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                contentPadding = M3CardInnerPadding,
                                 transformation = SurfaceTransformation(transformationSpec),
                             ) { content() }
                         }
