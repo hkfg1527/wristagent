@@ -244,6 +244,8 @@ fun SettingsV2Screen(
                     // 之前这里漏传，选完一项回来会直接弹到第 1 页。
                     scrollToKey = restoreKey,
                     onScrollConsumed = { restoreKey = null },
+                    // 终端没有 ± 按钮：点一下滑杆行走一档（0.0.0.286）
+                    onSlider = onSliderChange,
                 )
             }
         }

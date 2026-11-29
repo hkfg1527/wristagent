@@ -38,15 +38,18 @@
 
 **共性原因**：都是"先归因、后验证"。现在规矩是——涉及像素/位置，**先看图再下结论**。
 
-## 当前基线（0.0.0.285 / versionCode 323，2026-11-29 完整门禁复跑 9/9 认证）
+## 当前基线（0.0.0.286 / versionCode 324，2026-11-29 完整门禁复跑 9/9 认证）
 
 ```
-单测        1437 条 / 220 套件 / 0 失败
+单测        1442 条 / 220 套件 / 0 失败
 完整门禁    9/9（设备在线时，退出码 0）
-五套截图    M3_CARD a74b605f / M3_LIST 0512cb85 / ARC 7c3245af / SQUARE 2027ecaf / TERMINAL b57cf165
+五套截图    M3_CARD a74b605f / M3_LIST 0512cb85 / ARC 7c3245af / SQUARE 2027ecaf / TERMINAL 7e79c59c
 圆屏越界    可见区 0（circle-clip-probe --all，exit=0）
 底部留白    M3_CARD 76px / ARC 76px（visual-gap.py，像素；ARC 原 154px，删末尾尾巴后一致）
 ```
+
+**0.0.0.286**：TERMINAL 的滑杆**终于能调**——滑杆行改为可点、点一下走一档（纯函数 `nextSliderValue`，
+一档 = span/(steps+1)；1.5→0 回绕）。真机 0.7→0.8→0.9→1.0。踩坑：滑杆步进**不能打回显**（回显会滚走刚点的行）。
 
 **0.0.0.285**：TERMINAL 从子页选完回来会**弹回第 1 页**（页脚 3/4 → 1/4）—— 补上 `scrollToKey` / `onScrollConsumed`，
 现在回到 3/4 且父行在屏上。守卫 `SettingsV2ScrollRestoreTest`（2 条）。

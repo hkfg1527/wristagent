@@ -27,6 +27,8 @@ const TOKEN = process.env.CONSOLE_TOKEN || '4659';
 
 const args = process.argv.slice(2);
 const FULL = args.includes('--full');
+const WITH_SLIDERS = args.includes('--sliders') || args.includes('--all');
+const SLIDERS_ONLY = args.includes('--sliders-only');
 const stylesArg = (() => {
   const i = args.indexOf('--styles');
   return i >= 0 && args[i + 1] ? args[i + 1].split(',').map((s) => s.trim()).filter(Boolean) : null;
@@ -143,6 +145,60 @@ function scrollTop() {
   }
 }
 
+/**
+ * 滑杆：找到「点阵密度」那一行的滑杆，在**拇指右侧**点一下 = +1 档（官方 Slider 是步进器，见 ACCEPTANCE §3.10.0c）。
+ * 定位顺序：先找 `content-desc` 命中的节点（四套都传了 label），找不到就在标题下方 160px 内
+ * 找最宽的 clickable 节点兜底（ARC/SQUARE 的卡片会把语义合并，desc 不一定单独成节点）。
+ */
+function findSlider(title) {
+  const xml = settle();
+  const desc = xml.match(
+    new RegExp(`content-desc="[^"]*${title}[^"]*"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`),
+  );
+  if (desc) {
+    return { l: +desc[1], t: +desc[2], r: +desc[3], b: +desc[4] };
+  }
+  const txt = xml.match(
+    new RegExp(`text="[^"]*${title}[^"]*"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`),
+  );
+  if (!txt) return null;
+  const titleBottom = +txt[4];
+  let best = null;
+  for (const m of xml.matchAll(/<node[^>]*clickable="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)) {
+    const l = +m[1], tt = +m[2], r = +m[3], b = +m[4];
+    const w = r - l;
+    if (b < titleBottom || tt > titleBottom + 170 || w < 200) continue;
+    if (!best || w > best.r - best.l) best = { l, t: tt, r, b };
+  }
+  return best;
+}
+
+/** 在一套风格里点 +（右）与 −（左）各两次，校验 16→20→24→20→16。 */
+async function sweepSlider(style, title = '点阵密度', field = 'matrixSpacingDp') {
+  const before = (await state())[field];
+  let sl = findSlider(title);
+  if (!sl) return record(style, title + '(滑杆)', false, '找不到滑杆');
+  const cy = Math.round((sl.t + sl.b) / 2);
+  const plusX = Math.round(sl.r - Math.max(12, (sl.r - sl.l) * 0.12));
+  const minusX = Math.round(sl.l + Math.max(12, (sl.r - sl.l) * 0.12));
+
+  adb('shell', 'input', 'tap', String(plusX), String(cy));
+  sleep(900);
+  const a1 = (await state())[field];
+  if (a1 === before) return record(style, title + '(滑杆)', false, `点 + 没变（x=${plusX}, y=${cy}）`);
+
+  adb('shell', 'input', 'tap', String(plusX), String(cy));
+  sleep(900);
+  const a2 = (await state())[field];
+  adb('shell', 'input', 'tap', String(minusX), String(cy));
+  sleep(900);
+  const a3 = (await state())[field];
+
+  await write({ [field]: before });
+  const back = (await state())[field];
+  const ok = a2 > a1 && a3 < a2 && back === before;
+  record(style, title + '(滑杆)', ok, `${before} → ${a1} → ${a2} → ${a3} → 还原 ${back}`);
+}
 const rows = []; // 结果矩阵
 
 function record(style, label, ok, detail) {
@@ -195,7 +251,8 @@ const main = async () => {
       process.exit(2);
     }
     const use = FULL || style === 'TERMINAL' ? labels : ['设备状态'];
-    for (const label of use) await sweepToggle(style, label);
+    if (!SLIDERS_ONLY) for (const label of use) await sweepToggle(style, label);
+    if (WITH_SLIDERS || SLIDERS_ONLY) await sweepSlider(style);
   }
 
   await write({ settingsStyle: original });

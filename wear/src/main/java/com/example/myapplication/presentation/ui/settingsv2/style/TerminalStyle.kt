@@ -90,6 +90,26 @@ internal const val TerminalBannerPrefix = "wristagent v"
 
 /** 提示符：真的终端就是 `> `。 */
 internal const val TerminalPrompt = "> "
+/**
+ * 终端里点一下滑杆走**一档**，到顶后从下界重新开始（真终端的"循环取值"习惯）。
+ *
+ * 为什么需要它：TERMINAL 的行里没有 ± 按钮（那是 Material 风格的），字符条只能显示不能调 ——
+ * 0.0.0.285 之前，终端风格下的「温度 / 点阵密度」**根本调不了**，只能切到别的风格或用控制台。
+ *
+ * 档位换算按 Compose `Slider` 的定义：可停靠点数 = `steps + 2`（含两端），所以
+ * 一档 = `span / (steps + 1)`。温度 0..1.5/14 档 → 0.1；点阵密度 0..32/7 档 → 4dp，与真机一致。
+ */
+internal fun nextSliderValue(trailing: RowTrailing.Slider): Float {
+    val start = trailing.range.start
+    val end = trailing.range.endInclusive
+    val span = end - start
+    if (span <= 0f) return trailing.value
+    val stops = (if (trailing.steps > 0) trailing.steps else 10) + 1
+    val step = span / stops
+    val index = kotlin.math.round((trailing.value - start) / step).toInt().coerceIn(0, stops)
+    val next = if (index >= stops) 0 else index + 1
+    return (start + next * step).coerceIn(start, end)
+}
 /** 字符进度条的格子数（见 `RowTrailing.Slider` 分支的注释：5 格跟不上 14 档滑杆，15 格又太宽）。 */
 internal const val TerminalBarCells = 10
 
@@ -156,6 +176,8 @@ fun TerminalSettings(
      * 开关值与选中值都**只读传进来的 sections**（= 偏好），本地不再留副本。
      */
     onRowClick: ((SettingsV2Row) -> Unit)? = null,
+    /** 滑杆行：终端里没有 ± 按钮，点一下就走一档（0.0.0.286）。 */
+    onSlider: ((String, Float) -> Unit)? = null,
     /**
      * 子页关闭后要滚回的那一行（key）。**这是 0.0.0.285 修的缺陷**：
      * 此前只有四套 Material 风格收这个参数，TERMINAL 不收 ——
@@ -240,6 +262,13 @@ fun TerminalSettings(
             is RowTrailing.Toggle -> {
                 val on = row.trailing
                 pushEcho("# ${row.title} -> ${if (on.checked) "OFF" else "ON"}")
+            }
+            // 滑杆行：终端没有 ± 按钮，点一下走一档（到顶再从底开始，真终端的"循环取值"习惯）
+            is RowTrailing.Slider -> {
+                // **不打回显**：回显会让列表"跟随到底"，刚点的那一行立刻被滚走，
+                // 连点两下就会点到别的行（0.0.0.286 真机踩到：第二次点击值不变）。
+                // 值本身就在行尾变，反馈已经够了。
+                onSlider?.invoke(row.key, nextSliderValue(row.trailing))
             }
             is RowTrailing.Chevron -> pushEcho("# open ${row.title}")
             // 选项行：进子页/在子页里选中，都是宿主的活；这里只留一行回显
@@ -394,7 +423,9 @@ fun TerminalSettings(
                                 // 特权执行 / 识别语言 / 供应商 / 模型」六行在终端风格里**点不动** ——
                                 // 真机 0.0.0.278 实测：点「回复风格」可点矩形正中 y=326 毫无反应，
                                 // 只有把焦点滚到它身上再按 Enter 才进得去（Enter 走 activate()，绕过 clickable）。
-                                enabled = row.isActionable(),
+                                // 滑杆行在终端里也**必须可点**：字符条没有 ± 按钮，不点就根本调不了
+                            // （0.0.0.285 实测：TERMINAL 的温度/点阵密度只能靠别的风格或控制台调）。
+                            enabled = row.isActionable() || row.trailing is RowTrailing.Slider,
                             ) {
                                 activate(row)
                             }
@@ -526,7 +557,8 @@ internal fun firstActionableAfter(sections: List<SettingsV2Section>, anchorItemI
         section.rows.forEach { row ->
             // 用共享判据：旧写法只认 Toggle/Chevron，于是**选项行永远拿不到焦点** ——
             // 真机 0.0.0.278 复现过：滚到「回复风格」附近按 Enter，激活的总是它下面那行开关。
-            val actionable = row.isActionable()
+            // 滑杆行在终端里也能点了（0.0.0.286：点一下走一档），所以也给 `> ` 提示符
+        val actionable = row.isActionable() || row.trailing is RowTrailing.Slider
             if (actionable && index >= anchorItemIndex) return row
             index++
         }
@@ -595,7 +627,8 @@ private fun TerminalLine(
         // `> ` 是**可交互行的提示符**，不是每条输出都加的前缀：只读信息（模型/温度）只是缩进两格，
         // 可执行行（开关 / 跳转 / 选项 / 子页里的返回与选项）才有 `>` —— TUI 里就是这么区分"这行能不能按"的。
         // 判据统一用 `isActionable()`：选项行（`值 + choice`）以前既点不动也没有 `>`，看上去就像只读输出。
-        val actionable = row.isActionable()
+        // 滑杆行在终端里也能点了（0.0.0.286：点一下走一档），所以也给 `> ` 提示符
+        val actionable = row.isActionable() || row.trailing is RowTrailing.Slider
         BasicText(
             text = (if (actionable) TerminalPrompt else "  ") + row.title,
             style = lineStyle.copy(color = fg),
