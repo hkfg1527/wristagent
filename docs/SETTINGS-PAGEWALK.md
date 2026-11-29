@@ -1,5 +1,9 @@
 # 设置页巡检表（判据：能打开 + 能返回根页 + 页内至少有 3 条文本）
 
+> **历史文档（0.0.0.281 归档）**：设置页的验收结论已并入 [`SETTINGS-V2-ACCEPTANCE.md`](SETTINGS-V2-ACCEPTANCE.md)。
+> 本文只作**追溯**（记录了当时的判据与踩过的坑），**不再更新**；现状以主文档为准。
+
+
 巡检脚本：`build-logs/pagewalk.ps1`（ASCII，标题读 `pagewalk-targets.json`，UTF-8 显式读取）。
 判据三条同时成立才记 ok：
 

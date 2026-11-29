@@ -11,7 +11,8 @@
 | 1 | [`HANDOFF.md`](HANDOFF.md) | 三十秒版现状 + 环境配方（JAVA_HOME/GRADLE_USER_HOME/adb 路径）+ 七个坑 | 环境或基线变化时 |
 | 2 | [`SESSION-2026-11-26.md`](SESSION-2026-11-26.md) | 最近一周目的一页纸交接：已验/未验、待拍板、下一步 | 每轮更新"已验/未验"；升版本时必须改（有守卫） |
 | 3 | [`CONTEXT.md`](CONTEXT.md) | **唯一记忆源**：§0.0 接续卡 → §0.5 运行中状态 → 逐版本条目 | 每轮追加；升版本必须同步 §0.0/§0.5（有守卫） |
-| 3.5 | [`VERSIONS-2026-11.md`](VERSIONS-2026-11.md) | 0.0.0.261→.277 每版一行（改了什么/判据/还算不算）+「提了又撤回」六条 | 每新增版本追加一行 |
+| 3.5 | [`VERSIONS-2026-11.md`](VERSIONS-2026-11.md) | 0.0.0.261→.281 每版一行（改了什么/判据/还算不算）+「提了又撤回」清单 | 每新增版本追加一行 |
+| 3.6 | [`SETTINGS-V2-ACCEPTANCE.md`](SETTINGS-V2-ACCEPTANCE.md) | **设置页验收唯一主文档**（§3.5–§3.10 是真机逐项证据）。四份旧验收文档已归档、只作追溯 | 每次真机巡检后追加 |
 | 4 | [`DECISIONS-PENDING.md`](DECISIONS-PENDING.md) | 等用户拍板的项（D1–D9），每项带代价 | 拍板后划掉并写结论 |
 | 5 | [`SELF.md`](SELF.md) | 人设与行事准则 | 用户改要求时 |
 | 6 | `../CHANGELOG.md` | 功能变化（不含内部构建过程） | 每个可见变更 |
@@ -60,8 +61,8 @@
 | [`tools/visual-gap.py`](tools/visual-gap.py) | 底部留白（像素） | ✅ **最可信**。直接从截图找最后一行非背景像素。留白一律用它 |
 | [`tools/circle-clip-probe.mjs`](tools/circle-clip-probe.mjs) | 文本是否越出圆 | ✅ 可信。圆方程逐点判定，分"可见区/淡出带"，退出码只看可见区 |
 | [`tools/card-density.mjs`](tools/card-density.mjs) | 一屏多少文本在圆内 | ✅ 可信（但**看不见省略号** —— 那要看图） |
-| [`tools/bottom-probe.mjs`](tools/bottom-probe.mjs) | 底部留白（uiautomator bounds） | ⚠️ **仅限不缩放风格**。被等比缩放的风格（ARC 等）bounds 与视觉对不上（实测 286 vs 154） |
-| [`tools/subpage-probe.mjs`](tools/subpage-probe.mjs) | 子页选中是否生效 | ❌ **未跑通**（找行阶段的滚动不可靠），只作协议参考 |
+| [`tools/bottom-probe.mjs`](tools/bottom-probe.mjs) | ~~底部留白（uiautomator bounds）~~ | **已删（0.0.0.281）**：它量的是 bounds 不是画面，被等比缩放的风格会给出错数字（实测 286 vs 154），`visual-gap.py` 同一个问题解得更好 —— 留两份只会让下一个人用错 |
+| [`tools/subpage-probe.mjs`](tools/subpage-probe.mjs) | 选项子页"选中即生效" | ✅ **0.0.0.281 重写并跑通**（`回复风格 → CONCISE`、`安全策略 → NOVICE`、`特权执行 → READ_ONLY`、`模型 → deepseek-flash`、`识别语言 → 英语`）。协议：等静止 → 按行标题找行 → 进子页 → 按**选项标签文字**点 → `/api/state` 校验 → POST 还原。退出码 0=变了/1=没变/2=环境问题 |
 | [`tools/style-shots-v2.mjs`](tools/style-shots-v2.mjs) | 五套截图 + 哈希 + 行距 | ✅ 可信（哈希已掩掉时钟带） |
 | [`tools/release-check.mjs`](tools/release-check.mjs) | 发布门禁 9 条 | ✅ 退出码 0=全绿 / 1=有红 / 2=不完整（有跳过） |
 | [`tools/p2-top.ps1`](tools/p2-top.ps1) | 把 TERMINAL 列表滚回固定页 | ⚠️ TERMINAL **没有 snap**，落点每次漂一点，只能粗定位 |

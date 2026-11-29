@@ -1,12 +1,18 @@
-# 设置页 V2 · 验收清单
+# 设置页 V2 · 验收清单（**唯一验收主文档**）
 
 > 每条能力都对应：**自动化判据**（能跑的就跑）+ **真机证据**（截图/像素/哈希）。
 > 只写本会话实测到的；没验过的写「未验证」。
 > 设备 TicWatch Pro 5，466×466，density 2.0。
 >
-> **版本说明（2026-11-26 校对）**：本文档是**跨版本累积**的，每一节都标注了自己实测时的版本
-> （§1–§4 多为 0.0.0.188–0.0.0.221，§2.5/§2.6 是 0.0.0.261/0.0.0.262）。
-> **最新整体基线：`0.0.0.270`（versionCode 308）**，单测 1408 条 / 219 套件 / 0 失败，`release-check` 9/9。
+> **本文档是设置页验收的唯一主文档**（0.0.0.281 归并）。被它取代的四份历史文档只作追溯、不再更新：
+> [`SETTINGS-AUDIT.md`](SETTINGS-AUDIT.md)（字段级审计）、
+> [`SETTINGS-FUNCTIONAL-TEST.md`](SETTINGS-FUNCTIONAL-TEST.md)（0.0.0.45 功能实测）、
+> [`SETTINGS-SWEEP.md`](SETTINGS-SWEEP.md)（0.0.0.47 全量巡检）、
+> [`SETTINGS-PAGEWALK.md`](SETTINGS-PAGEWALK.md)（页面巡检表）；
+> 设计定稿 [`SETTINGS-REBUILD-V2.md`](SETTINGS-REBUILD-V2.md) 同样已归档。
+>
+> **最新整体基线：`0.0.0.281`（versionCode 319）**，单测 **1427 条 / 220 套件 / 0 失败**、
+> `release-check` **9/9**、五套截图 distinct 5/5、`circle-clip-probe --all` 可见区 0（exit=0）。
 
 ## 1. 五套风格都能渲染，且互不相同
 

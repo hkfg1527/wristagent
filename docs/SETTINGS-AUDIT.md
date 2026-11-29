@@ -1,5 +1,9 @@
 # 设置系统审计（SETTINGS-AUDIT）
 
+> **历史文档（0.0.0.281 归档）**：设置页的验收结论已并入 [`SETTINGS-V2-ACCEPTANCE.md`](SETTINGS-V2-ACCEPTANCE.md)。
+> 本文只作**追溯**（记录了当时的判据与踩过的坑），**不再更新**；现状以主文档为准。
+
+
 > 生成方式：逐字段读 `agent/AgentPreferences.kt` 源码 + 对 `wear/src/main` 全量 grep 真实消费点。
 > 所有"消费点"列都是从源码里读出来的文件:行，不是推测。审计时间点即本次改动前的 HEAD。
 >
