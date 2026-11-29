@@ -176,6 +176,22 @@ function findSlider(title) {
 /** 在一套风格里点 +（右）与 −（左）各两次，校验 16→20→24→20→16。 */
 async function sweepSlider(style, title = '点阵密度', field = 'matrixSpacingDp') {
   const before = (await state())[field];
+  // 先把这一行滚进视口（findRow 会滚动），再拿几何
+  const row0 = findRow(title);
+  if (!row0) return record(style, title + '(滑杆)', false, '找不到该行');
+  // TERMINAL 没有 Slider 控件：滑杆行本身就是可点行，点一下走一档（0.0.0.286）
+  if (style === 'TERMINAL') {
+    adb('shell', 'input', 'tap', String(row0.cx), String(row0.cy));
+    sleep(1100);
+    const b1 = (await state())[field];
+    adb('shell', 'input', 'tap', String(row0.cx), String(row0.cy));
+    sleep(1100);
+    const b2 = (await state())[field];
+    await write({ [field]: before });
+    const bb = (await state())[field];
+    const ok = b1 !== before && b2 !== b1 && bb === before;
+    return record(style, title + '(行内步进)', ok, `${before} → ${b1} → ${b2} → 还原 ${bb}`);
+  }
   let sl = findSlider(title);
   if (!sl) return record(style, title + '(滑杆)', false, '找不到滑杆');
   const cy = Math.round((sl.t + sl.b) / 2);
