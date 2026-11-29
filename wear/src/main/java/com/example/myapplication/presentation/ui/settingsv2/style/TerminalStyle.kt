@@ -156,6 +156,14 @@ fun TerminalSettings(
      * 开关值与选中值都**只读传进来的 sections**（= 偏好），本地不再留副本。
      */
     onRowClick: ((SettingsV2Row) -> Unit)? = null,
+    /**
+     * 子页关闭后要滚回的那一行（key）。**这是 0.0.0.285 修的缺陷**：
+     * 此前只有四套 Material 风格收这个参数，TERMINAL 不收 ——
+     * 于是从子页选完一项回来，列表直接回到**第 1 页**（真机实测：页脚从 3/4 变 1/4，用户丢了位置）。
+     */
+    scrollToKey: String? = null,
+    /** 滚完通知宿主清掉 `restoreKey`，避免下次进入又跳一次。 */
+    onScrollConsumed: (() -> Unit)? = null,
 ) {
     val identity = SettingsV2Style.TERMINAL.identity
     val state = rememberTransformingLazyColumnState()
@@ -266,8 +274,18 @@ fun TerminalSettings(
             programmaticScroll = false
         }
     }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
-    // 窗口重新获得焦点时必须**重新申请**：从后台切回（或从别的页面回来）后 Compose 焦点会丢，
+    // 子页关闭后滚回父行（0.0.0.285）。之前 TERMINAL 不收 `scrollToKey`，
+    // 从子页选完一项回来会直接弹到第 1 页（真机实测页脚 3/4 → 1/4）。
+    LaunchedEffect(scrollToKey) {
+        val key = scrollToKey ?: return@LaunchedEffect
+        val index = absoluteItemIndex(sections)[key] ?: return@LaunchedEffect
+        // 同样是程序化滚动：不许改焦点行
+        programmaticScroll = true
+        state.scrollToItem(index)
+        programmaticScroll = false
+        onScrollConsumed?.invoke()
+    }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }    // 窗口重新获得焦点时必须**重新申请**：从后台切回（或从别的页面回来）后 Compose 焦点会丢，
     // 此时 Enter 会漏给系统、被系统当成"回桌面"处理 —— 真机实测按 ENTER 直接把 App 送到后台。
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(windowFocused) {

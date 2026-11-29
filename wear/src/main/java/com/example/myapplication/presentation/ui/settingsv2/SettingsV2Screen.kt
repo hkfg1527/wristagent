@@ -240,6 +240,10 @@ fun SettingsV2Screen(
                     modifier = contentModifier,
                     onStylePicker = { pickerOpen = true },
                     onRowClick = handleRowClick,
+                    // 与四套 Material 同样的"子页关闭后滚回父行"（0.0.0.285）：
+                    // 之前这里漏传，选完一项回来会直接弹到第 1 页。
+                    scrollToKey = restoreKey,
+                    onScrollConsumed = { restoreKey = null },
                 )
             }
         }
