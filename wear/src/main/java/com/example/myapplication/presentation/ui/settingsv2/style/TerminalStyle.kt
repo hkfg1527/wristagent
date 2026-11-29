@@ -93,6 +93,21 @@ internal const val TerminalPrompt = "> "
 /** 字符进度条的格子数（见 `RowTrailing.Slider` 分支的注释：5 格跟不上 14 档滑杆，15 格又太宽）。 */
 internal const val TerminalBarCells = 10
 
+/**
+ * TERMINAL 的滑杆显示值：`[■■■■■□□□□□] 0.7`。
+ *
+ * 抽成纯函数是为了能**跟四套 Material 风格对账**（`SettingsSliderConsistencyTest`）：
+ * 两边都从同一个 `RowTrailing.Slider` + `row.sliderText` 取值，数值文本必须**逐字符相同**，
+ * 格子数只按四舍五入的比例算 —— 这样"终端风格里看到的数和卡片风格里看到的数"永远不会漂。
+ */
+internal fun terminalSliderBar(trailing: RowTrailing.Slider, sliderText: String?): String {
+    val span = trailing.range.endInclusive - trailing.range.start
+    val frac = if (span <= 0f) 0f else ((trailing.value - trailing.range.start) / span).coerceIn(0f, 1f)
+    val filled = kotlin.math.round(frac * TerminalBarCells).toInt().coerceIn(0, TerminalBarCells)
+    val number = sliderText ?: trailing.value.toInt().toString()
+    return "[" + "■".repeat(filled) + "□".repeat(TerminalBarCells - filled) + "] " + number
+}
+
 /** 块光标字符（真终端的实心光标，不是 UI 下划线）。 */
 internal const val TerminalCursorBlock = "█"
 
@@ -584,13 +599,7 @@ private fun TerminalLine(
             // 并且用四舍五入：0.7→5 格、0.8→5 格、0.9→6 格、1.0→7 格，每按一次基本都能看到变化。
             // 再细就到 15 格（= 0.1/格，完全 1:1），但 `[■■■■■■■□□□□□□□□] 0.7` 是 17 字符 ≈245px，
             // 会把标题列挤没 —— 宽度换来的精度不划算。
-            is RowTrailing.Slider -> {
-                val span = trailing.range.endInclusive - trailing.range.start
-                val frac = if (span <= 0f) 0f else ((trailing.value - trailing.range.start) / span).coerceIn(0f, 1f)
-                val filled = kotlin.math.round(frac * TerminalBarCells).toInt().coerceIn(0, TerminalBarCells)
-                ("[" + "■".repeat(filled) + "□".repeat(TerminalBarCells - filled) + "] " +
-                    (row.sliderText ?: trailing.value.toInt().toString())) to false
-            }
+            is RowTrailing.Slider -> (terminalSliderBar(trailing, row.sliderText)) to false
             RowTrailing.None -> null
         }
         if (right != null) {

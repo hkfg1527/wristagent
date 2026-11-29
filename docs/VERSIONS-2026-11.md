@@ -38,15 +38,20 @@
 
 **共性原因**：都是"先归因、后验证"。现在规矩是——涉及像素/位置，**先看图再下结论**。
 
-## 当前基线（0.0.0.283 / versionCode 321，2026-11-29 完整门禁复跑 9/9 认证）
+## 当前基线（0.0.0.284 / versionCode 322，2026-11-29 完整门禁复跑 9/9 认证）
 
 ```
-单测        1430 条 / 220 套件 / 0 失败
+单测        1435 条 / 220 套件 / 0 失败
 完整门禁    9/9（设备在线时，退出码 0）
-五套截图    M3_CARD a74b605f / M3_LIST 0512cb85 / ARC 7c3245af / SQUARE 2027ecaf / TERMINAL 4a49f6c3
+五套截图    M3_CARD a74b605f / M3_LIST 0512cb85 / ARC 7c3245af / SQUARE 2027ecaf / TERMINAL 7bdaf57b
 圆屏越界    可见区 0（circle-clip-probe --all，exit=0）
 底部留白    M3_CARD 76px / ARC 76px（visual-gap.py，像素；ARC 原 154px，删末尾尾巴后一致）
 ```
+
+**0.0.0.284**：TERMINAL 的字符进度条抽成纯函数 `terminalSliderBar()`，数值文本一律取数据层 `sliderText`，
+格子数 `round(frac×10)`；新增 `SettingsSliderConsistencyTest`（5 条）。真机同源：`temperature=0.9` 时
+TERMINAL 显示 `[■■■■■■□□□□] 0.9`（6/10 = 60%），M3_CARD 显示 `0.9` 且滑块在轨道 60% 处。
+四套 Material 截图哈希与上一版逐字节相同。
 
 **0.0.0.283**：四套 Material 风格接上**表冠**（官方 `rotaryScrollable` + snap 行为 + FocusRequester；
 之前只有 TERMINAL 接）。四套截图哈希与 0.0.0.282 **逐字节相同** → 没动布局。
