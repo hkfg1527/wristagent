@@ -63,6 +63,7 @@
 | [`tools/card-density.mjs`](tools/card-density.mjs) | 一屏多少文本在圆内 | ✅ 可信（但**看不见省略号** —— 那要看图） |
 | [`tools/bottom-probe.mjs`](tools/bottom-probe.mjs) | ~~底部留白（uiautomator bounds）~~ | **已删（0.0.0.281）**：它量的是 bounds 不是画面，被等比缩放的风格会给出错数字（实测 286 vs 154），`visual-gap.py` 同一个问题解得更好 —— 留两份只会让下一个人用错 |
 | [`tools/subpage-probe.mjs`](tools/subpage-probe.mjs) | 选项子页"选中即生效" | ✅ **0.0.0.281 重写并跑通**（`回复风格 → CONCISE`、`安全策略 → NOVICE`、`特权执行 → READ_ONLY`、`模型 → deepseek-flash`、`识别语言 → 英语`）。协议：等静止 → 按行标题找行 → 进子页 → 按**选项标签文字**点 → `/api/state` 校验 → POST 还原。退出码 0=变了/1=没变/2=环境问题 |
+| [`tools/settings-sweep.mjs`](tools/settings-sweep.mjs) | 设置页**开关**巡检（五套风格） | ✅ 0.0.0.286 新增并跑通：默认 TERMINAL 跑全 6 个开关、另外四套各跑 1 个冒烟（10/10）；`--full` 全跑。判定只读 `/api/state`，还原走接口（TERMINAL 翻转后会因回显自动滚走，第二次点击坐标必失效） |
 | [`tools/style-shots-v2.mjs`](tools/style-shots-v2.mjs) | 五套截图 + 哈希 + 行距 | ✅ 可信（哈希已掩掉时钟带） |
 | [`tools/release-check.mjs`](tools/release-check.mjs) | 发布门禁 9 条 | ✅ 退出码 0=全绿 / 1=有红 / 2=不完整（有跳过） |
 | [`tools/p2-top.ps1`](tools/p2-top.ps1) | 把 TERMINAL 列表滚回固定页 | ⚠️ TERMINAL **没有 snap**，落点每次漂一点，只能粗定位 |
