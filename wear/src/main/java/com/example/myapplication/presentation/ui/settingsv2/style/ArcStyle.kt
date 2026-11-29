@@ -43,6 +43,7 @@ import com.example.myapplication.presentation.ui.settingsv2.SettingsV2Section
 import com.example.myapplication.presentation.ui.settingsv2.flatRowIndex
 import com.example.myapplication.presentation.ui.settingsv2.SettingsV2Style
 import com.example.myapplication.presentation.ui.settingsv2.common.SettingsV2Motions
+import com.example.myapplication.presentation.ui.settingsv2.common.settingsRotaryScrollable
 import com.example.myapplication.presentation.ui.settingsv2.common.rememberStyleMotion
 import com.example.myapplication.presentation.ui.settingsv2.common.enterAppearance
 import com.example.myapplication.presentation.ui.settingsv2.common.edgeAppearance
@@ -98,7 +99,7 @@ fun ArcSettings(
         flingBehavior = TransformingLazyColumnDefaults.snapFlingBehavior(state = state),
         // 页边距照华为：顶部 20dp；水平方向不留给卡片（卡片贴边），底部 6dp + 长列表底部 40dp
         contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 20.dp, bottom = 6.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().settingsRotaryScrollable(state),
     ) {
         sections.forEachIndexed { sectionIndex, section ->
             item(key = "h-" + section.title) {

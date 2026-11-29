@@ -43,6 +43,7 @@ import com.example.myapplication.presentation.ui.settingsv2.SettingsV2Section
 import com.example.myapplication.presentation.ui.settingsv2.flatRowIndex
 import com.example.myapplication.presentation.ui.settingsv2.SettingsV2Style
 import com.example.myapplication.presentation.ui.settingsv2.common.SettingsV2Motions
+import com.example.myapplication.presentation.ui.settingsv2.common.settingsRotaryScrollable
 import com.example.myapplication.presentation.ui.settingsv2.common.rememberStyleMotion
 import com.example.myapplication.presentation.ui.settingsv2.common.CircleFit
 import com.example.myapplication.presentation.ui.settingsv2.common.enterAppearance
@@ -88,6 +89,8 @@ fun M3ListSettings(
         val motion = rememberStyleMotion(SettingsV2Style.M3_LIST)
         TransformingLazyColumn(
             state = state,
+            // 表冠：官方 rotaryScrollable（snap 行为）+ FocusRequester，见 SettingsRotary.kt
+            modifier = Modifier.fillMaxSize().settingsRotaryScrollable(state),
             // 磁滑：官方吸附惯性（松手吸附到某项居中），不自己算 snapOffset
             flingBehavior = TransformingLazyColumnDefaults.snapFlingBehavior(state = state),
             // 右缘留 20dp 而不是 12dp：给官方指示器让车道（实测指示器占 x=445..459，

@@ -278,7 +278,24 @@ ARC `78b80feddd5f` / SQUARE `bf31647f1317` / TERMINAL `f7b6b16a7354`（终端哈
 **为什么第一版（`weight(1f, fill = false)`）不行**：权重是按比例**预留**空间的，`fill=false` 只是不许撑满自己那份，
 剩余不会转给别的子项 —— 真机值列仍是 141px。必须让标题彻底退出权重体系。
 
-### 3.10.0b 滑块只能点、不能拖 —— 不是 bug（库级证据）
+### 3.10.0b 表冠（crown）能滚五套列表 —— 代码已接，真机效果待用户确认（0.0.0.283）
+
+官方 `TransformingLazyColumn` **不会自动接表冠**，必须自己挂 `Modifier.rotaryScrollable` +
+`FocusRequester`。0.0.0.282 之前只有 TERMINAL 接了（`RotaryBus` 按行滚），另外四套 `grep rotary` 为空。
+
+| 风格 | 表冠实现 | 判定 |
+|---|---|---|
+| M3_CARD / M3_LIST / ARC / SQUARE | `Modifier.settingsRotaryScrollable(state)`（官方 `snapBehavior`） | 代码已接 + 守卫测试；**真机未验** |
+| TERMINAL | `RotaryBus` → `rotaryLinesToScroll` 按行滚 | 早前已验（本次未复测） |
+
+**为什么真机没验**：两条注入路径都拿不到事件 ——
+①`su -c "sendevent /dev/input/event0 2 8 1; …"`：`getevent` 无回显、logcat 无 `TerminalRotary: delta=`、画面不动（sendevent 返回 0）；
+②`input roll 0 3`：同样无反应。**已知接通的 TERMINAL 作对照也没反应** → 是注入通道不通，不是新代码。
+→ 需要用户亲手转一次表冠。**副作用检查**：四套截图哈希与 0.0.0.282 逐字节相同，说明这次没动布局/像素。
+
+
+
+### 3.10.0c 滑块只能点、不能拖 —— 不是 bug（库级证据）
 
 `compose-material3-1.7.1.aar` → `androidx/wear/compose/material3/SliderKt.class` 常量池里
 **没有** `draggable` / `detectDragGestures` / `detectTapGestures` / `pointerInput`，只有 `decreaseIcon` / `increaseIcon`。

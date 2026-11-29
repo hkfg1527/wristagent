@@ -11,7 +11,7 @@
 **报告必须和事实一致**——说修好了就是真机上修好了，说没验证就不假装验证过。
 
 **现在在哪**（截至 2026-11-20 03:20）：
-- 内部版 `0.0.0.282` / versionCode = 320；发布点 `v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
+- 内部版 `0.0.0.283` / versionCode = 321；发布点 `v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
 - 单测基线 **1413 条 / 219 套件全绿**（2026-11-26 22:19 实测）。
 - **S1 已跨过拦路石**：官方滑杆的标签与区间现在挂在同一个可调节节点上（`OfficialSliderAccessibilityTest` 钉住），
   BALLOON 已切到官方 `SwitchButton` / `Slider(segmented)` / `RadioButton`。
@@ -53,7 +53,7 @@
 ## 0.5 运行中状态（每轮覆盖这一段，别追加）· 最后更新 2026-11-25 00:55
 
 **版本与基线**
-- 内部版 `0.0.0.282`（versionCode = 320）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
+- 内部版 `0.0.0.283`（versionCode = 321）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
 - 单测基线 **1413** 条 / **219** 套件全绿（2026-11-26 22:19 实测 `:wear:testDebugUnitTest`；此前文档写过 1416/220、1408/219、1382/215，都是过期数，已按实测改写）。
 - 发布自检 `node docs/tools/release-check.mjs` = **4 段 9 条判据**；控制台页面 E2E **72 条**断言。
 
@@ -163,6 +163,24 @@
 - 从此"留白"一律用 `visual-gap.py` 量，不再拿 uiautomator 的数字。
   需要更可靠的定位手段（比如先滚到顶部再数固定次数的同向滑动），本次未取得。
 - 旧数据（0.0.0.221）**明确作废**：它早于 24dp 边距与等比缩小两次改动。
+**0.0.0.283 · 四套 Material 风格接上表冠（官方 rotaryScrollable）**
+- **缺陷（代码级确定）**：官方 `TransformingLazyColumn` **不会自动接表冠** —— 它只管触摸滚动。
+  0.0.0.282 之前只有 TERMINAL 接了表冠（走自己的 `RotaryBus` 按行滚），
+  M3_CARD / M3_LIST / ARC / SQUARE **一行都没接**（`grep rotary` 结果为空）。
+- **修法**：新增 `common/SettingsRotary.kt` 的 `Modifier.settingsRotaryScrollable(state)`，
+  内部用官方 `RotaryScrollableDefaults.snapBehavior(scrollableState = state)` + `FocusRequester` + `focusable()`，
+  四套的列表 modifier 都挂上。TERMINAL 保持自己的按行逻辑（两套会打架，故意不挂）。
+  踩坑：`TransformingLazyColumnRotarySnapLayoutInfoProvider` 在 1.7.1 里是 **internal**（编译报 "it is internal in file"），
+  必须用 `snapBehavior(TransformingLazyColumnState)` 这个重载。
+- **真机验证：未取得**（如实记）。两条注入路径都死了：
+  ①`su -c "sendevent /dev/input/event0 2 8 1; …"`：`getevent` 无回显、logcat 无 `TerminalRotary: delta=`、画面不动（sendevent 返回 0）；
+  ②`input roll 0 3`：同样无任何反应。TERMINAL（已知接通的对照组）也一样没反应 —— 说明**注入通道本身不通**，
+  不是新代码的问题。真机效果需要**用户亲手转一下表冠**才能确认。
+- **间接证据**：四套截图哈希与 0.0.0.282 **逐字节相同**（M3_CARD `a74b605f` / M3_LIST `0512cb85` / ARC `7c3245af` / SQUARE `2027ecaf`），
+  只有 TERMINAL 变了（banner 版本号）→ 这次改动没有动任何布局/像素。
+- 守卫测试 `SettingsRotaryWiringTest`（3 条：四套都挂 helper、TERMINAL 保持自己的按行逻辑、helper 用官方 snap 行为且不带 internal 类）。
+- 版本 0.0.0.283 / versionCode 321。
+
 **0.0.0.282 · 值列优先拿宽度推广到 M3_LIST / ARC / SQUARE（模型名不再截断）+ 滑块"拖不动"结案**
 - **值列修复推广**：0.0.0.280 只在 M3_CARD 做了"标题退出权重体系"，另外三套还是标题/值各 `weight(1f)`，
   于是 `deepseek-v4-pro` 在 M3_LIST 上被截成 `deepseek-v4…`（0.0.0.281 真机截图）。同一条改法套到

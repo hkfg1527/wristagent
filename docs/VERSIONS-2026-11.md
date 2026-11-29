@@ -38,15 +38,20 @@
 
 **共性原因**：都是"先归因、后验证"。现在规矩是——涉及像素/位置，**先看图再下结论**。
 
-## 当前基线（0.0.0.282 / versionCode 320，2026-11-29 完整门禁复跑 9/9 认证）
+## 当前基线（0.0.0.283 / versionCode 321，2026-11-29 完整门禁复跑 9/9 认证）
 
 ```
-单测        1427 条 / 220 套件 / 0 失败
+单测        1430 条 / 220 套件 / 0 失败
 完整门禁    9/9（设备在线时，退出码 0）
-五套截图    M3_CARD a74b605f / M3_LIST 0512cb85 / ARC 7c3245af / SQUARE 2027ecaf / TERMINAL 28f37e2d
+五套截图    M3_CARD a74b605f / M3_LIST 0512cb85 / ARC 7c3245af / SQUARE 2027ecaf / TERMINAL 4a49f6c3
 圆屏越界    可见区 0（circle-clip-probe --all，exit=0）
 底部留白    M3_CARD 76px / ARC 76px（visual-gap.py，像素；ARC 原 154px，删末尾尾巴后一致）
 ```
+
+**0.0.0.283**：四套 Material 风格接上**表冠**（官方 `rotaryScrollable` + snap 行为 + FocusRequester；
+之前只有 TERMINAL 接）。四套截图哈希与 0.0.0.282 **逐字节相同** → 没动布局。
+**真机效果未验证**：`sendevent` 与 `input roll` 两条注入路径在本机都拿不到事件（连已知接通的 TERMINAL 也没反应），
+需要用户亲手转一下表冠确认。
 
 **0.0.0.282**：值列优先拿宽度的改法推广到 M3_LIST / ARC / SQUARE（`deepseek-v4-pro` 四套全完整显示，
 M3_LIST 值节点 319px）；插件的"滑块拖不动"**结案** —— `SliderKt.class` 里没有任何拖动/指针代码，

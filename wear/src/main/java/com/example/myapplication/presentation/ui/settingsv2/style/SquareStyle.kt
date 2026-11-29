@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -45,6 +46,7 @@ import com.example.myapplication.presentation.ui.settingsv2.SettingsV2Section
 import com.example.myapplication.presentation.ui.settingsv2.flatRowIndex
 import com.example.myapplication.presentation.ui.settingsv2.SettingsV2Style
 import com.example.myapplication.presentation.ui.settingsv2.common.SettingsV2Motions
+import com.example.myapplication.presentation.ui.settingsv2.common.settingsRotaryScrollable
 import com.example.myapplication.presentation.ui.settingsv2.common.rememberStyleMotion
 import com.example.myapplication.presentation.ui.settingsv2.common.enterAppearance
 import com.example.myapplication.presentation.ui.settingsv2.common.rememberEnterProgress
@@ -128,6 +130,8 @@ fun SquareSettings(
         val motion = rememberStyleMotion(SettingsV2Style.SQUARE)
         TransformingLazyColumn(
             state = state,
+            // 表冠：官方 rotaryScrollable（snap 行为）+ FocusRequester，见 SettingsRotary.kt
+            modifier = Modifier.fillMaxSize().settingsRotaryScrollable(state),
             flingBehavior = TransformingLazyColumnDefaults.snapFlingBehavior(state = state),
             // 右缘留 20dp 而不是 12dp：官方指示器占 x=445..459（466px 屏实测），
             // 12dp 时行值右沿到 x=440，两者只差 5px，读起来像粘在一起。20dp 让出 16px 车道。

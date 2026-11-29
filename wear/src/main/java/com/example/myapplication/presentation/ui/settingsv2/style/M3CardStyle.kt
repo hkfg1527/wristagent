@@ -2,6 +2,7 @@ package com.example.myapplication.presentation.ui.settingsv2.style
 
 import androidx.compose.foundation.clickable
 import com.example.myapplication.presentation.ui.settingsv2.common.CircleFit
+import com.example.myapplication.presentation.ui.settingsv2.common.settingsRotaryScrollable
 import androidx.wear.compose.material3.Slider
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
@@ -114,7 +115,7 @@ fun M3CardSettings(
     // Box 只为给「右缘位置指示器」一个对齐容器：列表本身仍占满全屏。
     Box(modifier = modifier.fillMaxSize()) {
     TransformingLazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().settingsRotaryScrollable(state),
         state = state,
         // 磁滑吸附（守卫 SettingsV2ArchitectureGuardTest 会检查这条）
         flingBehavior = TransformingLazyColumnDefaults.snapFlingBehavior(state = state),
