@@ -320,11 +320,14 @@ fun BottomInteractiveBlock(
                         }
                         val deltaX = change.position.x - startX
                         val deltaY = change.position.y - startY
-                        // 只消费横向位移：纵向仍按原样交给上层，避免系统把横向拖动判成"右滑返回"
-                        if (abs(deltaX) >= abs(deltaY)) change.consume()
+                        // 只有**真的成为横向拖动**（> 22dp 且横向占优）才消费指针。
+                        // 旧写法是"只要 |dx| >= |dy| 就 consume"，于是真手指在副键上按一下、
+                        // 带 2~4px 抖动也会被这里吃掉 → 副键的 clickable 被取消 → **点不开**
+                        // （0.0.0.288 实测：合成完美点击 6/6 成功，带 4px 抖动 0/4 成功）。
                         if (abs(deltaX) > 22.dp.toPx() && abs(deltaX) > abs(deltaY) * 1.4f) {
                             isHorizontalDrag = true
                         }
+                        if (isHorizontalDrag) change.consume()
                     }
                 }
             },
@@ -343,14 +346,12 @@ fun BottomInteractiveBlock(
                     // 纯图标副键：没有可见文字，无障碍名称只能由 contentDescription 提供
                     val leftWingDescription = stringResource(R.string.ui_bottom_open_keyboard)
                     Box(
+                        // 外层只负责**位置与点击判定**：命中区始终是完整 Touch 大小。
+                        // 旧写法把 scale 挂在外层，副键弹出动画进行到一半时（scale≈0.4）
+                        // 命中区只有 40% 大 —— 手指落上去就像"点不开"（0.0.0.288 真机）。
                         modifier = Modifier
                             .offset(x = leftOffsetDp)
-                            .scale(wingScale)
-                            .alpha(wingAlpha)
                             .size(Wear.Size.Touch)
-                            .clip(CircleShape)
-                            .background(Wear.Palette.SurfaceAlt)
-                            .border(1.dp, Wear.Palette.Border, CircleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -366,7 +367,18 @@ fun BottomInteractiveBlock(
                             .semantics { contentDescription = leftWingDescription },
                         contentAlignment = Alignment.Center
                     ) {
-                        MinimalistKeyboardIcon(tint = Wear.Palette.TextSecondary)
+                        // 内层只负责**视觉**（缩放/透明度），不参与命中判定
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { scaleX = wingScale; scaleY = wingScale; this.alpha = wingAlpha }
+                                .clip(CircleShape)
+                                .background(Wear.Palette.SurfaceAlt)
+                                .border(1.dp, Wear.Palette.Border, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MinimalistKeyboardIcon(tint = Wear.Palette.TextSecondary)
+                        }
                     }
                 }
 
@@ -377,12 +389,7 @@ fun BottomInteractiveBlock(
                     Box(
                         modifier = Modifier
                             .offset(x = rightOffsetDp)
-                            .scale(wingScale)
-                            .alpha(wingAlpha)
                             .size(Wear.Size.Touch)
-                            .clip(CircleShape)
-                            .background(Wear.Palette.SurfaceAlt)
-                            .border(1.dp, Wear.Palette.Border, CircleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -398,7 +405,18 @@ fun BottomInteractiveBlock(
                             .semantics { contentDescription = rightWingDescription },
                         contentAlignment = Alignment.Center
                     ) {
-                        MinimalistLayersIcon(tint = Wear.Accent)
+                        Box(
+                            // 视觉层：缩放/透明度只影响画面，命中区仍是完整 Touch（见左翼注释）
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { scaleX = wingScale; scaleY = wingScale; this.alpha = wingAlpha }
+                                .clip(CircleShape)
+                                .background(Wear.Palette.SurfaceAlt)
+                                .border(1.dp, Wear.Palette.Border, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MinimalistLayersIcon(tint = Wear.Accent)
+                        }
                     }
                 }
             }
