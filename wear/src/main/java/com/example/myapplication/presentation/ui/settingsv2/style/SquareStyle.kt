@@ -77,7 +77,7 @@ internal val SquareHairlineInset = 12.dp
  * 曾经这里硬写 48dp、identity 里也写 48dp，改成 60dp 时只改了一处，
  * `squareIsLooserThanM3ListByAtLeastTwelveDp` 立刻红灯（identity 仍是 48dp）。
  */
-internal val SquareRowMinHeight = SettingsV2Style.SQUARE.identity.rowMinHeight
+internal val SquareRowMinHeight = SettingsV2Style.SQUARE.identity.rowMinHeight - 8.dp
 
 /**
  * `SQUARE`：方角档 —— 0 圆角 + **1px 发丝线**，无卡面。
