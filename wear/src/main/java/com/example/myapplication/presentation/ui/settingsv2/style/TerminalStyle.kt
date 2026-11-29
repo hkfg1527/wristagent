@@ -203,6 +203,13 @@ fun TerminalSettings(
     // 真机 0.0.0.278 表现为"点「回复风格」毫无反应"，六行选项全成死胡同。
     // 本地只保留"回显 + 开关反白"这类终端自己的表现层状态。
     fun activate(row: SettingsV2Row) {
+        // 取证用：真机上"我点的那一下到底命中了哪一行"只能靠这条日志回答。
+        // 0.0.0.279 之前是靠猜坐标（为此写错过一条"下半部偏一行 44px"的结论）；
+        // 有了 `activation row=<key>`，点击/Enter/表冠三条路径都能在 logcat 里直接对账。
+        android.util.Log.i(
+            TerminalRotaryTag,
+            "activation row=${row.key} actionable=${row.isActionable()} via=tap-or-enter",
+        )
         when (row.trailing) {
             // 开关值不改本地副本：先交给宿主写偏好，再由偏好重组出新值（否则又会和控制台打架）
             is RowTrailing.Toggle -> {

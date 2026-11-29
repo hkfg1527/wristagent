@@ -114,4 +114,26 @@ class SettingsV2CardWidthTest {
         }
     }
 
+    /**
+     * M3_CARD 的**值列必须优先拿宽度**。
+     *
+     * 旧前提错在哪：标题列和值列各 `weight(1f)`，等于把卡内宽劈成两半。
+     * 真机 0.0.278 圆图上 `deepseek-v4-pro` 被截成 `deepsee…`（15 个字符的模型名 vs 最多 5 个汉字的标题）。
+     * 现在标题列 `weight(1f, fill = false)`（取固有宽度），剩下的全给值列。
+     */
+    @Test
+    fun valueColumnGetsTheRemainingWidth() {
+        val src = File("wear/src/main/java/com/example/myapplication/presentation/ui/settingsv2/style/M3CardStyle.kt")
+            .let { if (it.exists()) it else File("../wear/src/main/java/com/example/myapplication/presentation/ui/settingsv2/style/M3CardStyle.kt") }
+            .readText()
+        assertTrue(
+            "标题列不进权重体系（wrapContentWidth），否则值列只剩一半；选项行不再被 120dp 截断",
+            src.contains("Modifier.wrapContentWidth().then(if (row.choiceOption) Modifier else Modifier.widthIn(max = 120.dp))")
+        )
+        assertTrue(
+            "值列必须吃掉剩余宽度（Modifier.weight(1f)）",
+            src.contains("modifier = Modifier.weight(1f).padding(start = 6.dp)")
+        )
+    }
+
 }

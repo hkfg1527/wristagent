@@ -6,6 +6,8 @@ import androidx.wear.compose.material3.Slider
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
@@ -251,7 +253,11 @@ private fun M3CardRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        // 标题不进权重体系（wrapContentWidth + 120dp 上限），剩余宽度全给值列 —— 撤回第一版 weight(fill=false)。
+        // 旧写法标题和值各 `weight(1f)`，把 466px 的卡内宽劈成两半，于是 `deepseek-v4-pro`
+        // 在真机上被截成 `deepsee…`（0.0.0.278 圆图实测）。标题最长也就 5 个汉字（自动播报回答），
+        // 而值可能是 15 个字符的模型名 —— 两列等分在这份数据里天然不合理。
+        Column(modifier = Modifier.wrapContentWidth().then(if (row.choiceOption) Modifier else Modifier.widthIn(max = 120.dp))) {
             Text(
                 text = row.title,
                 color = titleColor,
