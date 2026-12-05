@@ -53,10 +53,5 @@ class HapticAmplitudeTest {
             haptics.contains("VibrationEffect.startComposition()") &&
                 haptics.contains("addPrimitive(")
         )
-        assertFalse(
-            "触觉实现不该再散落在 SettingsShared.kt 里",
-            readProjectFile("src/main/java/com/example/myapplication/presentation/ui/settings/SettingsShared.kt")
-                .contains("fun Context.vibrateTick()")
-        )
     }
 }

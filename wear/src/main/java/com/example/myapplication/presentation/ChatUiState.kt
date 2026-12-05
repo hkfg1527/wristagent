@@ -9,7 +9,7 @@ import com.example.myapplication.agent.contract.ConversationBlock
 import com.example.myapplication.agent.contract.RiskAssessment
 import com.example.myapplication.presentation.ui.BottomBlockMode
 import com.example.myapplication.presentation.ui.chat.CapsuleExpansion
-import com.example.myapplication.presentation.ui.settings.SettingsSpacingMath
+
 
 /** 默认会话首条欢迎语：新建会话与首个会话共用同一条文案。 */
 const val DEFAULT_SESSION_PROMPT = "主人，今天有什么需要解决的技术或生活问题？"
@@ -161,14 +161,17 @@ data class BodyTextGeometry(
  * 紧凑模式行高 22→20sp、块间距 5→1dp（减 4dp）。
  *
  * 只做两组定点减法，不按比例缩放：按比例压行高会把中文行间墨距压到 3dp 以下、整段读成一堵灰墙
- * （行距令牌 [SettingsSpacingMath.BodyLineHeightSp] 的来历就是这个），而字号本身保持不变。
+ * （行距令牌 [ChatBodyGeometry.BodyLineHeightSp] 的来历就是这个），而字号本身保持不变。
  */
 object ChatBodyGeometry {
+
+    /** 正文行高（sp）：14sp 正文配 22sp 行高，中文行间墨距的来源。 */
+    const val BodyLineHeightSp = 22f
     /** 常规行高：直接引用设置页的中文行距令牌（20sp），不另立第二个数值。 */
-    const val RegularLineHeightSp = SettingsSpacingMath.BodyLineHeightSp
+    const val RegularLineHeightSp = BodyLineHeightSp
 
     /** 紧凑行高：只压 2sp，从常规行高派生 —— 行距令牌改一次这里自动跟，不会再漂。 */
-    const val CompactLineHeightSp = SettingsSpacingMath.BodyLineHeightSp - 2f
+    const val CompactLineHeightSp = BodyLineHeightSp - 2f
 
     /** 常规正文块间距（dp）：助手回合内多段正文之间。 */
     const val RegularBlockSpacingDp = 5f

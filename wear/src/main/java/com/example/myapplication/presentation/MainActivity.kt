@@ -13,7 +13,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
-import com.example.myapplication.presentation.ui.settingsv2.common.RotaryBus
+import com.example.myapplication.presentation.RotaryBus
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels

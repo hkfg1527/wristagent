@@ -29,12 +29,17 @@ import com.example.myapplication.presentation.ChatViewModel
 import com.example.myapplication.presentation.ExternalPrompt
 import com.example.myapplication.presentation.ui.OnboardingScreen
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
-import com.example.myapplication.presentation.ui.settings.SettingsScreenVeilMs
+import com.example.myapplication.presentation.ui.SettingsRebuildingScreen
+
+/** 页面切换的淡入淡出时长（与设置页原先的遮罩节奏一致）。 */
 import androidx.compose.runtime.CompositionLocalProvider
 import com.example.myapplication.presentation.ui.theme.Wear
 import com.example.myapplication.voice.AudioRecordWavCapture
 import com.example.myapplication.voice.VoiceAsrGateway
 import com.example.myapplication.voice.VoiceInputManager
+
+/** 页面切换的淡入淡出时长。 */
+private const val SettingsScreenVeilMs = 100
 
 enum class AppScreen {
     ONBOARDING,
@@ -146,8 +151,7 @@ fun WearAgentApp(
                             preferences.animationsEnabled
                         }
                     ) {
-    com.example.myapplication.presentation.ui.settingsv2.SettingsV2Host(
-                            preferences = preferences,
+    SettingsRebuildingScreen(
                             onBack = {
                                 liveSpacingDp = preferences.matrixSpacingDp
                                 currentScreen = AppScreen.MAIN

@@ -1,9 +1,6 @@
 <resources>
     <!-- 设置页入口标题、子页标题与状态文案（SettingsScreen 与 settings/ 各分区）。 -->
     <!-- 徽章宽度封顶 40dp：文案必须能在 32dp 文本区内放下，不能靠省略号收场。 -->
-    <string name="settings_badge_configured">已设</string>
-    <string name="settings_badge_unconfigured">未设</string>
-    <string name="settings_card_meta_privilege_root">Root %1$s</string>
 
     <!-- 推理参数。 -->
     <!-- 自定义入口：与阶梯滑轨并列，说明这一行是"自己填"任意值。 -->
@@ -23,27 +20,14 @@
     <!-- 语音转写分区。 -->
 
     <!-- 特权执行（Root / Shizuku）分区。 -->
-    <string name="settings_privilege_title">特权执行</string>
-    <string name="settings_privilege_backend">当前后端：%1$s</string>
-    <string name="settings_privilege_root_label">Root</string>
     <string name="settings_privilege_root_available">可用</string>
     <string name="settings_privilege_root_unavailable">不可用</string>
-    <string name="settings_privilege_shizuku_label">Shizuku</string>
     <string name="settings_privilege_shizuku_installed">已安装</string>
     <string name="settings_privilege_shizuku_not_installed">未安装</string>
-    <string name="settings_privilege_shizuku_permission_label">Shizuku 授权</string>
     <string name="settings_privilege_shizuku_granted">已授权</string>
     <string name="settings_privilege_shizuku_not_granted">未授权</string>
-    <string name="settings_privilege_request_shizuku">请求 Shizuku 权限</string>
-    <string name="settings_privilege_probe">运行探针</string>
-    <string name="settings_privilege_probe_running">探测中...</string>
-    <string name="settings_privilege_probe_empty">暂无输出</string>
 
     <!-- 设置页骨架：返回键、输入对话框与文本入口取值。 -->
-    <string name="settings_back">返回</string>
-    <string name="settings_dialog_cancel">取消</string>
-    <string name="settings_dialog_confirm">完成</string>
-    <string name="settings_value_empty">未设置</string>
     <!-- 没在跑 = 没有端口可报：这一行只显示"未运行"，不给假端口。 -->
     <!-- 根页取值只放端口号本身：「端口」两字会把 15sp 的「网页控制台」挤成两行；
          报的仍是真实监听端口，「端口」语义由子页 running 文案承担。 -->

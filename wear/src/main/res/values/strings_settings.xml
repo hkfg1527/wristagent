@@ -1,9 +1,6 @@
 <resources>
     <!-- Settings entry titles, sub-page titles and status text (SettingsScreen + settings/ sections). -->
     <!-- 徽章宽度封顶 40dp：文案必须能在 32dp 文本区内放下，不能靠省略号收场。 -->
-    <string name="settings_badge_configured">Set</string>
-    <string name="settings_badge_unconfigured">None</string>
-    <string name="settings_card_meta_privilege_root">Root %1$s</string>
 
     <!-- Hyper parameters. -->
     <!-- 自定义入口：与阶梯滑轨并列，说明这一行是"自己填"任意值。 -->
@@ -29,27 +26,14 @@
     <!-- Voice and ASR section. -->
 
     <!-- Privileged execution (Root / Shizuku) section. -->
-    <string name="settings_privilege_title">Privileged Execution</string>
-    <string name="settings_privilege_backend">Backend: %1$s</string>
-    <string name="settings_privilege_root_label">Root</string>
     <string name="settings_privilege_root_available">Available</string>
     <string name="settings_privilege_root_unavailable">Unavailable</string>
-    <string name="settings_privilege_shizuku_label">Shizuku</string>
     <string name="settings_privilege_shizuku_installed">Installed</string>
     <string name="settings_privilege_shizuku_not_installed">Not installed</string>
-    <string name="settings_privilege_shizuku_permission_label">Shizuku access</string>
     <string name="settings_privilege_shizuku_granted">Granted</string>
     <string name="settings_privilege_shizuku_not_granted">Not granted</string>
-    <string name="settings_privilege_request_shizuku">Request Shizuku permission</string>
-    <string name="settings_privilege_probe">Run probe</string>
-    <string name="settings_privilege_probe_running">Probing...</string>
-    <string name="settings_privilege_probe_empty">No output yet</string>
 
     <!-- 设置页骨架：返回键、输入对话框与文本入口取值。 -->
-    <string name="settings_back">Back</string>
-    <string name="settings_dialog_cancel">Cancel</string>
-    <string name="settings_dialog_confirm">Done</string>
-    <string name="settings_value_empty">Not set</string>
     <!-- 没在跑 = 没有端口可报：这一行只显示"未运行"，不给假端口。 -->
     <!-- 根页取值只放端口号本身：「Port」会把 15sp 的「Web Console」挤成两行；
          报的仍是真实监听端口，「端口」语义由子页 running 文案承担。 -->
