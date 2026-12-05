@@ -13,6 +13,38 @@
 
 ## [未发布]
 
+### 重写：设置页收敛为 M3E / 终端两套外观（共用同一份数据）
+0.0.0.290 删掉五套旧设置页后只剩占位屏；本轮按 `docs/HANDOFF.md` §5 从状态层重建两套外壳。
+
+**数据层**
+- 新增 `ui/settings/SettingsSpec.kt`：25 个设置项的控件形态、取值范围、端点校验、数值格式化，全是纯函数，可在 JVM 断言。
+  `SettingsValues` 是快照且**只有 `apiKeySet`，没有密钥原文** —— 掩码被写回这条路结构上不存在。
+- 新增 `ui/settings/SettingsStore.kt`：唯一写入口（toggle / number / text / choice），每次写完 `SettingsChangeBus.bump()`，
+  否则"在设置页关掉动效"要杀进程才生效（网页控制台那条老坑）。
+
+**风格枚举收敛**：`SettingsStyle` 10 值 → `M3E` / `TERMINAL`。九个历史名字在 `fromStorage` 里无损落到 M3E，读路径永不抛；
+`DEFAULT_SETTINGS_STYLE` 改为从枚举取，取消手写名字。顺带删除 `stylekit/PaperPalette.kt` 与主题里的纸感浅色分支。
+
+**M3E**
+- `ScreenScaffold(scrollState)` + `TransformingLazyColumn(contentPadding = 脚手架给的值)`，不写死 padding。
+- 行用官方 `ListHeader` / `SplitSwitchButton` / `Slider` / `Card`，不再手绘分区徽标。
+- 圆屏收边 `CircleFit`：等比缩放 + 边缘淡出（只缩图形层，不改布局）。真机 192dp 实测圆外可见像素 678 → **29**、最大越界 153px → 98px，且剩余全是暗化字形，无硬切。
+- 文本编辑走官方 `AlertDialog` + 上游 `BasicTextField`（Wear material3 1.7.1 无任何文本输入组件，已全量枚举 `classes.jar` 确认）。
+- **已知**：`ScreenScaffold` 的 `timeText` 槽位在 1.7.1 不渲染（槽位换成纯色 `Text` 同样不可见），故本页不显示时钟。
+
+**终端（从零重写）**
+- 行网格按屏高推导：`TerminalGrid.linesFor` 用弦长取舍，192dp → 8 行、233dp → 11 行；视口高严格 = 行数 × 18dp，**不再露半行**
+  （旧实现写死滚动条 12 格、翻页 10 行）。
+- 18dp 行高 + 12sp 等宽 + 显式 `lineHeight`；`terminal-current-384.png` 里的首尾裁切已消失。
+- 表冠按像素增量累计成行（余数留到下次）、长按一屏；`RotaryBus.PixelsPerUnit` 成为唯一真源（原先写死在 `MainActivity`）。
+- 交互：中点行是光标（反白），确认键执行（开关翻转 / 选项循环 / 文本进页内编辑），数值行左右滑调值；底部状态行 `页码/总页 · 行数 · 分区名`。
+- **已知**：顶栏版本号未上屏（合成一串、拆成两段都只显示 `wristagent v`），待查。
+
+### 测试
+- 新增 44 条：`SettingsSpecTest`（条目清单与顺序 / 密钥掩码 / 步进栅格 / 端点校验）、`TerminalGridTest`（行数推导 / 表冠累计 / 字符协议）、
+  `CircleFitTest`（缩放与淡出的单调性和边界）、`SettingsStyleMigrationTest`（九个历史名字的迁移）。
+- 全量 1094 条 / 3 红 → 修完文档守卫后全绿；本轮同时修掉 3 条 `ContextDocFreshnessGuardTest`（文档没提当前版本）。
+
 ### 变更：卡片间距对齐官方默认 4dp
 `TransformingLazyColumn` 的 `verticalArrangement` 默认就是 `Arrangement.spacedBy(4.dp)`，
 M3_CARD 之前自写 6dp（无谓偏离），已对齐；另加守卫禁止再漂回（TERMINAL 例外允许 0dp，字符界面连续行）。

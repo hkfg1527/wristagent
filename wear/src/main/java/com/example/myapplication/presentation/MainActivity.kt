@@ -322,7 +322,7 @@ class MainActivity : ComponentActivity() {
         if (RotaryBus.enabled && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
             // 音量下 = 往下翻（内容上移），音量上 = 往回翻；
             // 单按一行、长按一屏（真终端里按住方向键会加速）
-            val magnitude = RotaryBus.deltaForKeyRepeat(event.repeatCount, ROTARY_PIXELS_PER_UNIT)
+            val magnitude = RotaryBus.deltaForKeyRepeat(event.repeatCount, RotaryBus.PixelsPerUnit)
             val delta = if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) magnitude else -magnitude
             Log.i("TerminalRotary", "key delta=$delta repeat=${event.repeatCount} code=$keyCode")
             RotaryBus.emit(delta)
@@ -346,7 +346,7 @@ class MainActivity : ComponentActivity() {
             if (delta != 0f) {
                 Log.i("TerminalRotary", "activity delta=$delta src=${event.source}")
                 // 系统语义：正向 VSCROLL = 向上滚；终端的行位移与之反向
-                RotaryBus.emit(-delta * ROTARY_PIXELS_PER_UNIT)
+                RotaryBus.emit(-delta * RotaryBus.PixelsPerUnit)
                 return true
             }
         }
@@ -501,4 +501,3 @@ class MainActivity : ComponentActivity() {
  *
  * 36px = TERMINAL 的行高：一格恰好一行，量化后不会出现"半行"。
  */
-private const val ROTARY_PIXELS_PER_UNIT = 36f

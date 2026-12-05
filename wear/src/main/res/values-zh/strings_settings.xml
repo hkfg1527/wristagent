@@ -172,12 +172,9 @@
 
 
     <!-- 审批放行清单：条数必须可见（满额后新的"记住"会被静默拒绝），撤销必须二次确认 -->
-    <string name="settings_style_balloon">气泡</string>
-    <string name="settings_style_balloon_summary">整页一个气球，宽度随圆屏收缩</string>
-    <string name="settings_style_square">方角</string>
-    <string name="settings_style_square_summary">文字居中，横线分隔，方形按键</string>
-    <string name="settings_style_card">大卡片</string>
-    <string name="settings_style_card_summary">官方 M3E 卡片：一行一张，滚到边缘会缩小</string>
+    <!-- 外观只剩两套；历史风格名只活在 SettingsStyle.fromStorage 的迁移表里，不再有文案 -->
+    <string name="settings_style_m3e">M3E</string>
+    <string name="settings_style_m3e_summary">官方 M3E：卡片、开关与滑杆，按圆屏收缩排版</string>
     <string name="settings_style_terminal">终端</string>
     <string name="settings_style_terminal_summary">等宽字体、无底色、按键像控制台</string>
     <string name="settings_haptic_light">轻</string>
@@ -185,18 +182,55 @@
     <string name="settings_haptic_strong">强</string>
     <string name="settings_tts_queue_interrupt">打断上一句</string>
     <string name="settings_tts_queue_append">排在上一句之后</string>
-    <string name="settings_style_m3_list">官方列表</string>
-    <string name="settings_style_m3_list_summary">官方 M3E 列表：一行一个胶囊控件，全程官方件</string>
-    <string name="settings_style_m3_transform">官方转场</string>
-    <string name="settings_style_m3_transform_summary">同官方列表，滚动时边缘行按官方曲线缩小淡出</string>
-    <string name="settings_style_neon">霓虹</string>
-    <string name="settings_style_neon_summary">近黑底、发光描边、高对比配色，夜里最抓眼</string>
-    <string name="settings_style_paper">手帐</string>
-    <string name="settings_style_paper_summary">纸色底、不用卡片、下划线分隔，安静耐看</string>
-    <string name="settings_style_glass">磨砂玻璃</string>
-    <string name="settings_style_glass_summary">半透明卡片 + 极细白描边 + 背景光斑</string>
-    <string name="settings_style_arc">弧列</string>
-    <string name="settings_style_arc_summary">每一行都沿圆弧排布，最贴合圆表盘</string>
+
+    <!-- ===== 设置页条目：M3E 与终端两套外观共用同一份数据（SettingsSpec.kt），只是外壳不同 ===== -->
+    <string name="settings_section_connection">连接</string>
+    <string name="settings_section_generation">生成</string>
+    <string name="settings_section_device">设备与交互</string>
+
+    <string name="settings_row_base_url">接口地址</string>
+    <string name="settings_row_api_key">API Key</string>
+    <string name="settings_row_model">模型</string>
+    <string name="settings_row_timeout">请求超时</string>
+    <string name="settings_row_wifi_only">仅 Wi-Fi</string>
+    <string name="settings_row_mcp_endpoint">MCP 地址</string>
+    <string name="settings_row_mcp_enabled">MCP</string>
+
+    <string name="settings_row_temperature">温度</string>
+    <string name="settings_row_max_output">最大输出</string>
+    <string name="settings_row_context_turns">上下文轮数</string>
+    <string name="settings_row_stream">流式输出</string>
+    <string name="settings_row_thought_chain">显示思维链</string>
+    <string name="settings_row_auto_compress">自动压缩</string>
+
+    <string name="settings_row_tool_device_status">设备状态</string>
+    <string name="settings_row_tool_vibrate">振动</string>
+    <string name="settings_row_tool_weather">天气</string>
+    <string name="settings_row_tool_web_search">联网搜索</string>
+    <string name="settings_row_haptics">触觉反馈</string>
+    <string name="settings_row_haptic_strength">力度</string>
+    <string name="settings_row_animations">动效</string>
+    <string name="settings_row_compact">紧凑模式</string>
+    <string name="settings_row_asr">语音输入</string>
+    <string name="settings_row_auto_speak">自动播报</string>
+    <string name="settings_row_rotary_gain">表冠灵敏度</string>
+    <string name="settings_row_style">外观风格</string>
+
+    <string name="settings_summary_base_url">http(s)://主机名，不带路径</string>
+    <string name="settings_summary_api_key">永不回填原文</string>
+    <string name="settings_summary_timeout">秒，10–180</string>
+    <string name="settings_summary_rotary_gain">每格，0.5–3.0×</string>
+
+    <string name="settings_value_secret_set">已设置</string>
+    <string name="settings_value_secret_unset">未设置</string>
+    <string name="settings_unit_seconds">%1$s 秒</string>
+    <string name="settings_unit_gain">%1$s×</string>
+
+    <string name="settings_text_error_empty">不能为空</string>
+    <string name="settings_text_error_scheme">必须以 http:// 或 https:// 开头</string>
+    <string name="settings_text_error_host">缺少主机名</string>
+    <string name="settings_action_save">保存</string>
+    <string name="settings_terminal_hint_save">Enter 保存 · 返回 取消</string>
 </resources>
 
 

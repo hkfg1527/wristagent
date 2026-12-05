@@ -29,7 +29,7 @@ import com.example.myapplication.presentation.ChatViewModel
 import com.example.myapplication.presentation.ExternalPrompt
 import com.example.myapplication.presentation.ui.OnboardingScreen
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
-import com.example.myapplication.presentation.ui.SettingsRebuildingScreen
+import com.example.myapplication.presentation.ui.settings.SettingsHost
 
 /** 页面切换的淡入淡出时长（与设置页原先的遮罩节奏一致）。 */
 import androidx.compose.runtime.CompositionLocalProvider
@@ -144,14 +144,14 @@ fun WearAgentApp(
                         liveSpacingDp = preferences.matrixSpacingDp
                         currentScreen = AppScreen.MAIN
                     }
-                    // V2 设置页（五套风格，见 docs/SETTINGS-REBUILD-V2.md）。
-                    // 旧的 `SettingsScreen` 保留在仓库里但不再被引用，等 R6 真机验收后删除。
+                    // 设置页两套外观（M3E / 终端），见 docs/HANDOFF.md §5。
+                    // 数据与写回都在 ui/settings/SettingsSpec.kt + SettingsStore.kt，两套外壳只负责画。
                     CompositionLocalProvider(
                         LocalAnimationsEnabled provides remember(settingsRevision) {
                             preferences.animationsEnabled
                         }
                     ) {
-    SettingsRebuildingScreen(
+                        SettingsHost(
                             onBack = {
                                 liveSpacingDp = preferences.matrixSpacingDp
                                 currentScreen = AppScreen.MAIN

@@ -172,12 +172,9 @@
 
 
     <!-- 审批放行清单：条数必须可见（满额后新的"记住"会被静默拒绝），撤销必须二次确认 -->
-    <string name="settings_style_balloon">Balloon</string>
-    <string name="settings_style_balloon_summary">One balloon per page, width follows the round screen</string>
-    <string name="settings_style_square">Square</string>
-    <string name="settings_style_square_summary">Centered text, hairline dividers, square keys</string>
-    <string name="settings_style_card">Big cards</string>
-    <string name="settings_style_card_summary">Official M3E cards, one per row, shrinking at the edges</string>
+    <!-- 外观只剩两套；历史风格名只活在 SettingsStyle.fromStorage 的迁移表里，不再有文案 -->
+    <string name="settings_style_m3e">M3E</string>
+    <string name="settings_style_m3e_summary">Official M3E cards, switches and sliders, laid out for the round screen</string>
     <string name="settings_style_terminal">Terminal</string>
     <string name="settings_style_terminal_summary">Monospace list, no surfaces, keys read like a console</string>
     <string name="settings_haptic_light">Light</string>
@@ -185,16 +182,53 @@
     <string name="settings_haptic_strong">Strong</string>
     <string name="settings_tts_queue_interrupt">Interrupt the previous reply</string>
     <string name="settings_tts_queue_append">Queue after the previous reply</string>
-    <string name="settings_style_m3_list">Official list</string>
-    <string name="settings_style_m3_list_summary">Official M3E list: one pill per row, official components only</string>
-    <string name="settings_style_m3_transform">Official transform</string>
-    <string name="settings_style_m3_transform_summary">Same list, rows scale and fade at the edges with the official curve</string>
-    <string name="settings_style_neon">Neon</string>
-    <string name="settings_style_neon_summary">Near-black background, glowing outlines, high-contrast accent</string>
-    <string name="settings_style_paper">Notebook</string>
-    <string name="settings_style_paper_summary">Paper tone, no cards, underlined rows, quiet typography</string>
-    <string name="settings_style_glass">Frosted glass</string>
-    <string name="settings_style_glass_summary">Translucent cards with hairline white borders and soft glow</string>
-    <string name="settings_style_arc">Arc</string>
-    <string name="settings_style_arc_summary">Every row follows the circle — the roundest possible layout</string>
+
+    <!-- ===== 设置页条目：M3E 与终端两套外观共用同一份数据（SettingsSpec.kt），只是外壳不同 ===== -->
+    <string name="settings_section_connection">Connection</string>
+    <string name="settings_section_generation">Generation</string>
+    <string name="settings_section_device">Device &amp; interaction</string>
+
+    <string name="settings_row_base_url">API endpoint</string>
+    <string name="settings_row_api_key">API key</string>
+    <string name="settings_row_model">Model</string>
+    <string name="settings_row_timeout">Request timeout</string>
+    <string name="settings_row_wifi_only">Wi-Fi only</string>
+    <string name="settings_row_mcp_endpoint">MCP endpoint</string>
+    <string name="settings_row_mcp_enabled">MCP</string>
+
+    <string name="settings_row_temperature">Temperature</string>
+    <string name="settings_row_max_output">Max output</string>
+    <string name="settings_row_context_turns">Context turns</string>
+    <string name="settings_row_stream">Streaming</string>
+    <string name="settings_row_thought_chain">Show reasoning</string>
+    <string name="settings_row_auto_compress">Auto compress</string>
+
+    <string name="settings_row_tool_device_status">Device status</string>
+    <string name="settings_row_tool_vibrate">Vibration</string>
+    <string name="settings_row_tool_weather">Weather</string>
+    <string name="settings_row_tool_web_search">Web search</string>
+    <string name="settings_row_haptics">Haptics</string>
+    <string name="settings_row_haptic_strength">Strength</string>
+    <string name="settings_row_animations">Animations</string>
+    <string name="settings_row_compact">Compact mode</string>
+    <string name="settings_row_asr">Voice input</string>
+    <string name="settings_row_auto_speak">Read replies aloud</string>
+    <string name="settings_row_rotary_gain">Crown speed</string>
+    <string name="settings_row_style">Appearance</string>
+
+    <string name="settings_summary_base_url">http(s)://host — no trailing path</string>
+    <string name="settings_summary_api_key">Never read back in plain text</string>
+    <string name="settings_summary_timeout">Seconds, 10–180</string>
+    <string name="settings_summary_rotary_gain">Per notch, 0.5–3.0×</string>
+
+    <string name="settings_value_secret_set">Set</string>
+    <string name="settings_value_secret_unset">Not set</string>
+    <string name="settings_unit_seconds">%1$s s</string>
+    <string name="settings_unit_gain">%1$s×</string>
+
+    <string name="settings_text_error_empty">Cannot be empty</string>
+    <string name="settings_text_error_scheme">Must start with http:// or https://</string>
+    <string name="settings_text_error_host">Missing host name</string>
+    <string name="settings_action_save">Save</string>
+    <string name="settings_terminal_hint_save">Enter saves · back cancels</string>
 </resources>

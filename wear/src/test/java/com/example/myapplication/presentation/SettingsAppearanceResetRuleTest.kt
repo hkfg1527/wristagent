@@ -31,7 +31,7 @@ class SettingsAppearanceResetRuleTest {
         var accentInside: Color? = Color.Red
 
         // 先把单例弄脏，再包一层语句
-        WearAppearance.style = SettingsStyle.M3_TRANSFORM
+        WearAppearance.style = SettingsStyle.TERMINAL
         WearAppearance.fontScale = 1.3f
         WearAppearance.accentOverride = Color.Red
 
@@ -59,7 +59,7 @@ class SettingsAppearanceResetRuleTest {
             object : Statement() {
                 override fun evaluate() {
                     // 模拟"某个用例中途把风格点了过去"
-                    WearAppearance.style = SettingsStyle.M3_LIST
+                    WearAppearance.style = SettingsStyle.TERMINAL
                     WearAppearance.fontScale = 1.15f
                     WearAppearance.accentOverride = Color.Green
                 }

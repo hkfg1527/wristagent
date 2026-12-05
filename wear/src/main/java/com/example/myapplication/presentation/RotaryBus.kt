@@ -18,6 +18,15 @@ object RotaryBus {
     /** 一次按键该滚多少像素：**单按一行，长按一屏**。 */
     const val PageLines = 10
 
+    /**
+     * 物理键 / 表冠的"一个刻度"折算成多少像素。
+     *
+     * 唯一真源在这里：Activity 用它换算按键增量，页面用它把增量还原成"走了几行/几张卡"。
+     * 以前这个数写在 `MainActivity` 私有常量里，页面只能靠猜，两边一旦不同步，
+     * 同一格表冠在两种外观下走的距离就不一样。
+     */
+    const val PixelsPerUnit = 36f
+
     fun deltaForKeyRepeat(repeatCount: Int, linePx: Float, pageLines: Int = PageLines): Float =
         linePx * if (repeatCount <= 0) 1 else pageLines.coerceAtLeast(1)
 

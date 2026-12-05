@@ -692,7 +692,8 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
         internal const val KEY_CALLED_TOOLS = "called_tool_names"
         internal const val KEY_REGISTERED_TOOLS = "registered_tool_count"
         internal const val KEY_SETTINGS_STYLE = "settings_style"
-        internal const val DEFAULT_SETTINGS_STYLE = "BALLOON"
+        /** 默认档只从枚举取，不再手写名字：收敛枚举时少一处会漏改的真源。 */
+        internal val DEFAULT_SETTINGS_STYLE = SettingsStyle.Default.name
 
         /** 网络与触觉四件套：键、默认值、上下限都具名，避免四处散落字面量。 */
         const val KEY_REQUEST_TIMEOUT = "requestTimeoutSeconds"

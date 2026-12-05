@@ -8,7 +8,7 @@ import org.junit.rules.ExternalResource
  * 外观单例的用例隔离。
  *
  * `WearAppearance` 是 Kotlin `object`（全进程一份），而 Robolectric 在同一个 sandbox 里
- * 跨测试类复用它 —— 一个用例把风格切到 `M3_LIST`，下一个用例渲染出来的就是官方件版本：
+ * 跨测试类复用它 —— 一个用例把风格切到 `TERMINAL`，下一个用例渲染出来的就是终端版：
  * 行外壳、开关、滑杆全换了一套。断言的失败表现往往是"找不到节点"，看起来像控件坏了，
  * 实际是环境被上一个用例改过。0.0.0.90 的测试有效性审查点名了这条。
  *
