@@ -2,6 +2,9 @@ package com.example.myapplication.presentation.ui.settings
 
 import androidx.annotation.StringRes
 import com.example.myapplication.R
+import com.example.myapplication.agent.ReasoningEffort
+import com.example.myapplication.agent.ReplyStyle
+import com.example.myapplication.agent.TtsQueueMode
 import com.example.myapplication.appearance.SettingsStyle
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -9,9 +12,9 @@ import kotlin.math.roundToInt
 /**
  * 设置行控件形态。
  *
- * 这层存在的唯一理由：**两套外观共用同一份数据**。M3E 把它渲染成官方卡片（`SwitchButton` /
- * `Slider` / `Card`），终端把它渲染成 `[ ON ]` / 字符条。数据、取值范围、校验、写回点都在这里，
- * 两套外壳只负责画。
+ * 这层存在的唯一理由：**两套外观共用同一份数据**。M3E 把它渲染成官方卡片 + 详情页
+ * （`Slider` / 选项列表 / 输入页），终端把它渲染成 `[ ON ]` / 字符条。数据、取值范围、校验、
+ * 写回点都在这里，两套外壳只负责画。
  */
 sealed interface SettingControl {
 
@@ -19,7 +22,7 @@ sealed interface SettingControl {
     data class Toggle(val on: Boolean) : SettingControl
 
     /**
-     * 数值项（步进，不是可拖滑轨）。
+     * 数值项（步进，不是自由滑轨）。
      *
      * 官方 Wear `Slider` 本身就是步进器（0.0.0.282 拆 aar 定案：类里连 `pointerInput` 都没有），
      * 所以这里直接按"一格 = [step]"定义语义，两套外壳都用同一个步进函数 [stepNumber]。
@@ -33,13 +36,25 @@ sealed interface SettingControl {
         val decimals: Int,
         /** 单位文案（如「秒」）；null = 纯数字。 */
         @StringRes val unitRes: Int? = null,
-    ) : SettingControl
+        /**
+         * 真值是 0..1 的比值、但界面上按百分数显示。
+         *
+         * 压缩阈值与播报音量存的都是比例（0.65 = 65%）：直接拼个 `%` 会显示成「0.65%」，
+         * 量纲差 100 倍。换算只在这里做一次，取值为真值时永远不被 `*100` 污染。
+         */
+        val percent: Boolean = false,
+    ) : SettingControl {
+
+        /** 区间内的档数（两端之间的中间档）：`Slider` 的 `steps` 就是这个数。 */
+        val intervals: Int get() = ((max - min) / step).roundToInt()
+    }
 
     /**
      * 文本项。
      *
      * **没有"原文"字段** —— [display] 只放掩码或占位说明，密钥类内容结构上就不可能出现在这里。
-     * 编辑时弹窗从空值开始（见 `SettingsTextDialog`），因此"掩码回显被写回"这类事故没有入口。
+     * 编辑时输入页从空值开始（见 `M3ETextPage` / `TerminalTextEditor`），因此"掩码回显被写回"
+     * 这类事故没有入口。
      */
     data class Text(val display: String, val secret: Boolean) : SettingControl
 
@@ -53,35 +68,56 @@ data class ChoiceOption(
     @StringRes val labelRes: Int? = null,
 )
 
-/** 一行的存储键。名字与 `AgentPreferences` 的字段一一对应，终端要按行显示键名。 */
+/**
+ * 一行的存储键。名字与 `AgentPreferences` 的字段一一对应，终端要按行显示键名。
+ *
+ * 顺序即界面顺序（按分区连续），两套外壳都不许重排 —— 同一块表盘上换了外观就换位置，
+ * 是最难适应的那种改动。
+ */
 enum class SettingsKey {
     BASE_URL,
     API_KEY,
     MODEL,
     TIMEOUT,
+    REQUEST_RETRIES,
     WIFI_ONLY,
-    MCP_ENDPOINT,
+
     MCP_ENABLED,
+    MCP_ENDPOINT,
 
     TEMPERATURE,
+    TOP_P,
     MAX_OUTPUT,
+    REASONING_EFFORT,
+    REPLY_STYLE,
+    DEFAULT_THINKING,
+    THOUGHT_CHAIN,
+
     CONTEXT_TURNS,
     STREAM,
-    THOUGHT_CHAIN,
     AUTO_COMPRESS,
+    COMPRESS_THRESHOLD,
 
     TOOL_DEVICE_STATUS,
     TOOL_VIBRATE,
     TOOL_WEATHER,
     TOOL_WEB_SEARCH,
+
+    ASR,
+    AUTO_SPEAK,
+    TTS_RATE,
+    TTS_VOLUME,
+    TTS_QUEUE,
+
+    STYLE,
+    ROTARY_GAIN,
     HAPTICS,
     HAPTIC_STRENGTH,
     ANIMATIONS,
     COMPACT,
-    ASR,
-    AUTO_SPEAK,
-    ROTARY_GAIN,
-    STYLE,
+
+    MEMORY_ENABLED,
+    SYSTEM_PROMPT,
 }
 
 /**
@@ -98,11 +134,26 @@ data class SettingItem(
     val enabled: Boolean = true,
 )
 
-/** 一个分区。整页 = 三张卡 / 三块终端段落。 */
+/** 分区标识：子页路由用它，不用下标（下标会随分区增减而错位）。 */
+enum class SettingsSectionId(@StringRes val titleRes: Int) {
+    CONNECTION(R.string.settings_section_connection),
+    MCP(R.string.settings_section_mcp),
+    GENERATION(R.string.settings_section_generation),
+    CONTEXT(R.string.settings_section_context),
+    TOOLS(R.string.settings_section_tools),
+    VOICE(R.string.settings_section_voice),
+    APPEARANCE(R.string.settings_section_appearance),
+    MEMORY(R.string.settings_section_memory),
+}
+
+/** 一个分区。整页 = 一张分区卡；子页 = 该分区的行。 */
 data class SettingSection(
-    @StringRes val titleRes: Int,
+    val id: SettingsSectionId,
     val items: List<SettingItem>,
-)
+) {
+    @get:StringRes
+    val titleRes: Int get() = id.titleRes
+}
 
 /**
  * 设置页的全部取值（**快照**，不含任何存储句柄）。
@@ -118,27 +169,38 @@ data class SettingsValues(
     val modelName: String,
     val modelOptions: List<String>,
     val requestTimeoutSeconds: Int,
+    val requestRetries: Int,
     val wifiOnly: Boolean,
     val mcpEndpoint: String,
     val mcpEnabled: Boolean,
     val temperature: Float,
+    val samplingTopP: Float,
     val maxOutputTokens: Int,
+    val reasoningEffort: ReasoningEffort,
+    val replyStyle: ReplyStyle,
+    val defaultThinking: Boolean,
+    val showThoughtChain: Boolean,
     val maxContextTurns: Int,
     val stream: Boolean,
-    val showThoughtChain: Boolean,
     val autoCompress: Boolean,
+    val compressThreshold: Float,
     val toolDeviceStatus: Boolean,
     val toolVibrate: Boolean,
     val toolWeather: Boolean,
     val toolWebSearch: Boolean,
+    val asr: Boolean,
+    val autoSpeak: Boolean,
+    val ttsSpeechRate: Float,
+    val ttsVolume: Float,
+    val ttsQueue: TtsQueueMode,
+    val style: SettingsStyle,
+    val rotaryGain: Float,
     val haptics: Boolean,
     val hapticAmplitude: HapticAmplitude,
     val animations: Boolean,
     val compact: Boolean,
-    val asr: Boolean,
-    val autoSpeak: Boolean,
-    val rotaryGain: Float,
-    val style: SettingsStyle,
+    val memoryEnabled: Boolean,
+    val systemPrompt: String,
 )
 
 /** 数值格式化：固定小数位后去掉末尾的 0 与小数点（0.70 → 0.7，1.00 → 1）。 */
@@ -199,18 +261,13 @@ fun validateSettingText(key: SettingsKey, raw: String): EndpointProblem? = when 
 }
 
 /**
- * 把快照展开成三张卡 / 三段终端。
+ * 把快照展开成八张分区卡 / 八段终端。
  *
- * 顺序即 `docs/HANDOFF.md` §7 的顺序，两套外壳都不许重排 —— 同一块表盘上换了外观就换位置，
- * 是最难适应的那种改动。
+ * 顺序即 `docs/HANDOFF.md` §7 的顺序（该节随 0.0.0.292 扩容到 36 项），两套外壳都不许重排。
  */
-fun buildSettingsSections(values: SettingsValues): List<SettingSection> {
-    val styleOptions = SettingsStyle.values().map { ChoiceOption(it.name, it.labelRes) }
-    val hapticOptions = HapticAmplitude.values().map { ChoiceOption(it.name, it.labelRes) }
-    val modelOptions = values.modelOptions.map { ChoiceOption(it) }
-
-    val connection = SettingSection(
-        R.string.settings_section_connection,
+fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf(
+    SettingSection(
+        SettingsSectionId.CONNECTION,
         listOf(
             SettingItem(
                 SettingsKey.BASE_URL,
@@ -223,18 +280,15 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> {
                 R.string.settings_row_api_key,
                 R.string.settings_summary_api_key,
                 SettingControl.Text(
-                    display = if (values.apiKeySet) {
-                        MASKED_SECRET
-                    } else {
-                        UNMASKED_EMPTY
-                    },
+                    display = if (values.apiKeySet) MASKED_SECRET else UNMASKED_EMPTY,
                     secret = true,
                 ),
             ),
             SettingItem(
                 SettingsKey.MODEL,
                 R.string.settings_row_model,
-                control = SettingControl.Choice(values.modelName, modelOptions),
+                R.string.settings_summary_model,
+                SettingControl.Choice(values.modelName, values.modelOptions.map { ChoiceOption(it) }),
             ),
             SettingItem(
                 SettingsKey.TIMEOUT,
@@ -250,31 +304,52 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> {
                 ),
             ),
             SettingItem(
+                SettingsKey.REQUEST_RETRIES,
+                R.string.settings_row_request_retries,
+                R.string.settings_summary_request_retries,
+                SettingControl.Number(
+                    values.requestRetries.toFloat(),
+                    RETRIES_MIN,
+                    RETRIES_MAX,
+                    RETRIES_STEP,
+                    decimals = 0,
+                    unitRes = R.string.settings_unit_times,
+                ),
+            ),
+            SettingItem(
                 SettingsKey.WIFI_ONLY,
                 R.string.settings_row_wifi_only,
-                control = SettingControl.Toggle(values.wifiOnly),
+                R.string.settings_summary_wifi_only,
+                SettingControl.Toggle(values.wifiOnly),
+            ),
+        ),
+    ),
+    SettingSection(
+        SettingsSectionId.MCP,
+        listOf(
+            SettingItem(
+                SettingsKey.MCP_ENABLED,
+                R.string.settings_row_mcp_enabled,
+                R.string.settings_summary_mcp_enabled,
+                SettingControl.Toggle(values.mcpEnabled),
             ),
             SettingItem(
                 SettingsKey.MCP_ENDPOINT,
                 R.string.settings_row_mcp_endpoint,
-                control = SettingControl.Text(values.mcpEndpoint, secret = false),
+                R.string.settings_summary_mcp_endpoint,
+                SettingControl.Text(values.mcpEndpoint, secret = false),
                 enabled = values.mcpEnabled,
             ),
-            SettingItem(
-                SettingsKey.MCP_ENABLED,
-                R.string.settings_row_mcp_enabled,
-                control = SettingControl.Toggle(values.mcpEnabled),
-            ),
         ),
-    )
-
-    val generation = SettingSection(
-        R.string.settings_section_generation,
+    ),
+    SettingSection(
+        SettingsSectionId.GENERATION,
         listOf(
             SettingItem(
                 SettingsKey.TEMPERATURE,
                 R.string.settings_row_temperature,
-                control = SettingControl.Number(
+                R.string.settings_summary_temperature,
+                SettingControl.Number(
                     values.temperature,
                     TEMPERATURE_MIN,
                     TEMPERATURE_MAX,
@@ -283,9 +358,22 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> {
                 ),
             ),
             SettingItem(
+                SettingsKey.TOP_P,
+                R.string.settings_row_top_p,
+                R.string.settings_summary_top_p,
+                SettingControl.Number(
+                    values.samplingTopP,
+                    TOP_P_MIN,
+                    TOP_P_MAX,
+                    TOP_P_STEP,
+                    decimals = 2,
+                ),
+            ),
+            SettingItem(
                 SettingsKey.MAX_OUTPUT,
                 R.string.settings_row_max_output,
-                control = SettingControl.Number(
+                R.string.settings_summary_max_output,
+                SettingControl.Number(
                     values.maxOutputTokens.toFloat(),
                     MAX_OUTPUT_MIN,
                     MAX_OUTPUT_MAX,
@@ -294,9 +382,47 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> {
                 ),
             ),
             SettingItem(
+                SettingsKey.REASONING_EFFORT,
+                R.string.settings_row_reasoning_effort,
+                R.string.settings_summary_reasoning_effort,
+                SettingControl.Choice(
+                    values.reasoningEffort.name,
+                    ReasoningEffort.entries.map {
+                        ChoiceOption(it.name, reasoningEffortLabel(it))
+                    },
+                ),
+            ),
+            SettingItem(
+                SettingsKey.REPLY_STYLE,
+                R.string.settings_row_reply_style,
+                R.string.settings_summary_reply_style,
+                SettingControl.Choice(
+                    values.replyStyle.storageKey,
+                    ReplyStyle.entries.map { ChoiceOption(it.storageKey, replyStyleLabel(it)) },
+                ),
+            ),
+            SettingItem(
+                SettingsKey.DEFAULT_THINKING,
+                R.string.settings_row_default_thinking,
+                R.string.settings_summary_default_thinking,
+                SettingControl.Toggle(values.defaultThinking),
+            ),
+            SettingItem(
+                SettingsKey.THOUGHT_CHAIN,
+                R.string.settings_row_thought_chain,
+                R.string.settings_summary_thought_chain,
+                SettingControl.Toggle(values.showThoughtChain),
+            ),
+        ),
+    ),
+    SettingSection(
+        SettingsSectionId.CONTEXT,
+        listOf(
+            SettingItem(
                 SettingsKey.CONTEXT_TURNS,
                 R.string.settings_row_context_turns,
-                control = SettingControl.Number(
+                R.string.settings_summary_context_turns,
+                SettingControl.Number(
                     values.maxContextTurns.toFloat(),
                     CONTEXT_TURNS_MIN,
                     CONTEXT_TURNS_MAX,
@@ -307,23 +433,34 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> {
             SettingItem(
                 SettingsKey.STREAM,
                 R.string.settings_row_stream,
-                control = SettingControl.Toggle(values.stream),
-            ),
-            SettingItem(
-                SettingsKey.THOUGHT_CHAIN,
-                R.string.settings_row_thought_chain,
-                control = SettingControl.Toggle(values.showThoughtChain),
+                R.string.settings_summary_stream,
+                SettingControl.Toggle(values.stream),
             ),
             SettingItem(
                 SettingsKey.AUTO_COMPRESS,
                 R.string.settings_row_auto_compress,
-                control = SettingControl.Toggle(values.autoCompress),
+                R.string.settings_summary_auto_compress,
+                SettingControl.Toggle(values.autoCompress),
+            ),
+            SettingItem(
+                SettingsKey.COMPRESS_THRESHOLD,
+                R.string.settings_row_compress_threshold,
+                R.string.settings_summary_compress_threshold,
+                SettingControl.Number(
+                    values.compressThreshold,
+                    COMPRESS_MIN,
+                    COMPRESS_MAX,
+                    COMPRESS_STEP,
+                    decimals = 0,
+                    unitRes = R.string.settings_unit_percent,
+                    percent = true,
+                ),
+                enabled = values.autoCompress,
             ),
         ),
-    )
-
-    val device = SettingSection(
-        R.string.settings_section_device,
+    ),
+    SettingSection(
+        SettingsSectionId.TOOLS,
         listOf(
             SettingItem(
                 SettingsKey.TOOL_DEVICE_STATUS,
@@ -345,36 +482,75 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> {
                 R.string.settings_row_tool_web_search,
                 control = SettingControl.Toggle(values.toolWebSearch),
             ),
-            SettingItem(
-                SettingsKey.HAPTICS,
-                R.string.settings_row_haptics,
-                control = SettingControl.Toggle(values.haptics),
-            ),
-            SettingItem(
-                SettingsKey.HAPTIC_STRENGTH,
-                R.string.settings_row_haptic_strength,
-                control = SettingControl.Choice(values.hapticAmplitude.name, hapticOptions),
-                enabled = values.haptics,
-            ),
-            SettingItem(
-                SettingsKey.ANIMATIONS,
-                R.string.settings_row_animations,
-                control = SettingControl.Toggle(values.animations),
-            ),
-            SettingItem(
-                SettingsKey.COMPACT,
-                R.string.settings_row_compact,
-                control = SettingControl.Toggle(values.compact),
-            ),
+        ),
+    ),
+    SettingSection(
+        SettingsSectionId.VOICE,
+        listOf(
             SettingItem(
                 SettingsKey.ASR,
                 R.string.settings_row_asr,
-                control = SettingControl.Toggle(values.asr),
+                R.string.settings_summary_asr,
+                SettingControl.Toggle(values.asr),
             ),
             SettingItem(
                 SettingsKey.AUTO_SPEAK,
                 R.string.settings_row_auto_speak,
-                control = SettingControl.Toggle(values.autoSpeak),
+                R.string.settings_summary_auto_speak,
+                SettingControl.Toggle(values.autoSpeak),
+            ),
+            SettingItem(
+                SettingsKey.TTS_RATE,
+                R.string.settings_row_tts_rate,
+                R.string.settings_summary_tts_rate,
+                SettingControl.Number(
+                    values.ttsSpeechRate,
+                    TTS_RATE_MIN,
+                    TTS_RATE_MAX,
+                    TTS_RATE_STEP,
+                    decimals = 1,
+                    unitRes = R.string.settings_unit_gain,
+                ),
+                enabled = values.autoSpeak,
+            ),
+            SettingItem(
+                SettingsKey.TTS_VOLUME,
+                R.string.settings_row_tts_volume,
+                R.string.settings_summary_tts_volume,
+                SettingControl.Number(
+                    values.ttsVolume,
+                    TTS_VOLUME_MIN,
+                    TTS_VOLUME_MAX,
+                    TTS_VOLUME_STEP,
+                    decimals = 0,
+                    unitRes = R.string.settings_unit_percent,
+                    percent = true,
+                ),
+                enabled = values.autoSpeak,
+            ),
+            SettingItem(
+                SettingsKey.TTS_QUEUE,
+                R.string.settings_row_tts_queue,
+                R.string.settings_summary_tts_queue,
+                SettingControl.Choice(
+                    values.ttsQueue.name,
+                    TtsQueueMode.entries.map { ChoiceOption(it.name, it.labelRes) },
+                ),
+                enabled = values.autoSpeak,
+            ),
+        ),
+    ),
+    SettingSection(
+        SettingsSectionId.APPEARANCE,
+        listOf(
+            SettingItem(
+                SettingsKey.STYLE,
+                R.string.settings_row_style,
+                R.string.settings_summary_style,
+                SettingControl.Choice(
+                    values.style.name,
+                    SettingsStyle.values().map { ChoiceOption(it.name, it.labelRes) },
+                ),
             ),
             SettingItem(
                 SettingsKey.ROTARY_GAIN,
@@ -390,14 +566,76 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> {
                 ),
             ),
             SettingItem(
-                SettingsKey.STYLE,
-                R.string.settings_row_style,
-                control = SettingControl.Choice(values.style.name, styleOptions),
+                SettingsKey.HAPTICS,
+                R.string.settings_row_haptics,
+                control = SettingControl.Toggle(values.haptics),
+            ),
+            SettingItem(
+                SettingsKey.HAPTIC_STRENGTH,
+                R.string.settings_row_haptic_strength,
+                control = SettingControl.Choice(
+                    values.hapticAmplitude.name,
+                    HapticAmplitude.entries.map { ChoiceOption(it.name, it.labelRes) },
+                ),
+                enabled = values.haptics,
+            ),
+            SettingItem(
+                SettingsKey.ANIMATIONS,
+                R.string.settings_row_animations,
+                control = SettingControl.Toggle(values.animations),
+            ),
+            SettingItem(
+                SettingsKey.COMPACT,
+                R.string.settings_row_compact,
+                R.string.settings_summary_compact,
+                SettingControl.Toggle(values.compact),
             ),
         ),
-    )
+    ),
+    SettingSection(
+        SettingsSectionId.MEMORY,
+        listOf(
+            SettingItem(
+                SettingsKey.MEMORY_ENABLED,
+                R.string.settings_row_memory_enabled,
+                R.string.settings_summary_memory_enabled,
+                SettingControl.Toggle(values.memoryEnabled),
+            ),
+            SettingItem(
+                SettingsKey.SYSTEM_PROMPT,
+                R.string.settings_row_system_prompt,
+                R.string.settings_summary_system_prompt,
+                SettingControl.Text(values.systemPrompt, secret = false),
+            ),
+        ),
+    ),
+)
 
-    return listOf(connection, generation, device)
+/** 全部行（扁平化）：终端要一个不分区的总表，路由要按 key 找行。 */
+fun List<SettingSection>.allItems(): List<SettingItem> = flatMap { it.items }
+
+/** 按 key 找行；找不到返回 null（路由里出现了已删除的键时不该崩）。 */
+fun List<SettingSection>.itemOf(key: SettingsKey): SettingItem? =
+    firstNotNullOfOrNull { section -> section.items.firstOrNull { it.key == key } }
+
+/** 按 key 找它所属的分区（详情页返回上一层用）。 */
+fun List<SettingSection>.sectionOfKey(key: SettingsKey): SettingSection? =
+    firstOrNull { section -> section.items.any { it.key == key } }
+
+/** 推理努力档位的文案资源。枚举本体在 agent 包，不带资源（它属于请求体语义）。 */
+@StringRes
+private fun reasoningEffortLabel(effort: ReasoningEffort): Int = when (effort) {
+    ReasoningEffort.LOW -> R.string.settings_reasoning_low
+    ReasoningEffort.MEDIUM -> R.string.settings_reasoning_medium
+    ReasoningEffort.HIGH -> R.string.settings_reasoning_high
+}
+
+/** 回答风格档位的文案资源。 */
+@StringRes
+private fun replyStyleLabel(style: ReplyStyle): Int = when (style) {
+    ReplyStyle.CONCISE -> R.string.settings_reply_concise
+    ReplyStyle.BALANCED -> R.string.settings_reply_balanced
+    ReplyStyle.DETAILED -> R.string.settings_reply_detailed
 }
 
 /** 密钥掩码：固定八个中点，长度不泄露真实位数。 */
@@ -410,9 +648,17 @@ const val TIME_SECONDS_MIN = 10f
 const val TIME_SECONDS_MAX = 180f
 const val TIMEOUT_STEP_SECONDS = 5f
 
+const val RETRIES_MIN = 0f
+const val RETRIES_MAX = 3f
+const val RETRIES_STEP = 1f
+
 const val TEMPERATURE_MIN = 0f
 const val TEMPERATURE_MAX = 2f
 const val TEMPERATURE_STEP = 0.1f
+
+const val TOP_P_MIN = 0.05f
+const val TOP_P_MAX = 1f
+const val TOP_P_STEP = 0.05f
 
 /** 256 起：更小的上限会把正常长度的回答硬截断（AgentPreferences 的原注释）。 */
 const val MAX_OUTPUT_MIN = 256f
@@ -422,6 +668,18 @@ const val MAX_OUTPUT_STEP = 256f
 const val CONTEXT_TURNS_MIN = 1f
 const val CONTEXT_TURNS_MAX = 200f
 const val CONTEXT_TURNS_STEP = 1f
+
+const val COMPRESS_MIN = 0.3f
+const val COMPRESS_MAX = 0.95f
+const val COMPRESS_STEP = 0.05f
+
+const val TTS_RATE_MIN = 0.5f
+const val TTS_RATE_MAX = 2f
+const val TTS_RATE_STEP = 0.1f
+
+const val TTS_VOLUME_MIN = 0.1f
+const val TTS_VOLUME_MAX = 1f
+const val TTS_VOLUME_STEP = 0.05f
 
 const val ROTARY_GAIN_MIN = 0.5f
 const val ROTARY_GAIN_MAX = 3f

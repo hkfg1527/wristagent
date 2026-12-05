@@ -183,49 +183,113 @@
     <string name="settings_tts_queue_interrupt">Interrupt the previous reply</string>
     <string name="settings_tts_queue_append">Queue after the previous reply</string>
 
-    <!-- ===== 设置页条目：M3E 与终端两套外观共用同一份数据（SettingsSpec.kt），只是外壳不同 ===== -->
-    <string name="settings_section_connection">Connection</string>
-    <string name="settings_section_generation">Generation</string>
-    <string name="settings_section_device">Device &amp; interaction</string>
+<!-- 设置页的全部文案：分区、行、说明、取值、单位、错误、动作。两套外观（M3E / 终端）共用。 -->
 
+    <!-- ===== 分区 ===== -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_connection">Connection</string>
+    <string name="settings_section_mcp">MCP</string>
+    <string name="settings_section_generation">Generation</string>
+    <string name="settings_section_context">Context</string>
+    <string name="settings_section_tools">Tools</string>
+    <string name="settings_section_voice">Voice</string>
+    <string name="settings_section_appearance">Look &amp; feel</string>
+    <string name="settings_section_memory">Memory &amp; prompt</string>
+
+    <!-- 分区卡右下角的条目数：`6 items`。 -->
+    <string name="settings_section_items">%1$d items</string>
+
+    <!-- ===== 行标题 ===== -->
     <string name="settings_row_base_url">API endpoint</string>
     <string name="settings_row_api_key">API key</string>
     <string name="settings_row_model">Model</string>
     <string name="settings_row_timeout">Request timeout</string>
+    <string name="settings_row_request_retries">Retries</string>
     <string name="settings_row_wifi_only">Wi-Fi only</string>
-    <string name="settings_row_mcp_endpoint">MCP endpoint</string>
     <string name="settings_row_mcp_enabled">MCP</string>
-
+    <string name="settings_row_mcp_endpoint">MCP endpoint</string>
     <string name="settings_row_temperature">Temperature</string>
+    <string name="settings_row_top_p">Top P</string>
     <string name="settings_row_max_output">Max output</string>
+    <string name="settings_row_reasoning_effort">Reasoning</string>
+    <string name="settings_row_reply_style">Reply style</string>
+    <string name="settings_row_default_thinking">Think by default</string>
+    <string name="settings_row_thought_chain">Show reasoning</string>
     <string name="settings_row_context_turns">Context turns</string>
     <string name="settings_row_stream">Streaming</string>
-    <string name="settings_row_thought_chain">Show reasoning</string>
     <string name="settings_row_auto_compress">Auto compress</string>
-
+    <string name="settings_row_compress_threshold">Compress at</string>
     <string name="settings_row_tool_device_status">Device status</string>
     <string name="settings_row_tool_vibrate">Vibration</string>
     <string name="settings_row_tool_weather">Weather</string>
     <string name="settings_row_tool_web_search">Web search</string>
+    <string name="settings_row_asr">Voice input</string>
+    <string name="settings_row_auto_speak">Read replies aloud</string>
+    <string name="settings_row_tts_rate">Speech rate</string>
+    <string name="settings_row_tts_volume">Speech volume</string>
+    <string name="settings_row_tts_queue">New reply</string>
+    <string name="settings_row_style">Appearance</string>
+    <string name="settings_row_rotary_gain">Crown speed</string>
     <string name="settings_row_haptics">Haptics</string>
     <string name="settings_row_haptic_strength">Strength</string>
     <string name="settings_row_animations">Animations</string>
     <string name="settings_row_compact">Compact mode</string>
-    <string name="settings_row_asr">Voice input</string>
-    <string name="settings_row_auto_speak">Read replies aloud</string>
-    <string name="settings_row_rotary_gain">Crown speed</string>
-    <string name="settings_row_style">Appearance</string>
+    <string name="settings_row_memory_enabled">Long-term memory</string>
+    <string name="settings_row_system_prompt">System prompt</string>
 
+    <!-- ===== 行说明（详情页副标题） ===== -->
     <string name="settings_summary_base_url">http(s)://host — no trailing path</string>
     <string name="settings_summary_api_key">Never read back in plain text</string>
+    <string name="settings_summary_model">Models fetched from the endpoint</string>
     <string name="settings_summary_timeout">Seconds, 10–180</string>
+    <string name="settings_summary_request_retries">Retries after a network failure, 0 = never</string>
+    <string name="settings_summary_wifi_only">On cellular, answer locally without sending</string>
+    <string name="settings_summary_mcp_enabled">Attach an external MCP tool server</string>
+    <string name="settings_summary_mcp_endpoint">SSE address; empty means none</string>
+    <string name="settings_summary_temperature">Higher is looser, 0 repeats exactly</string>
+    <string name="settings_summary_top_p">Lower narrows the candidate pool</string>
+    <string name="settings_summary_max_output">Token cap for one reply</string>
+    <string name="settings_summary_reasoning_effort">Only reasoning models read this</string>
+    <string name="settings_summary_reply_style">Expression constraint added to the prompt</string>
+    <string name="settings_summary_default_thinking">New chats ask for reasoning by default</string>
+    <string name="settings_summary_thought_chain">Display only, the request is unchanged</string>
+    <string name="settings_summary_context_turns">Turns of history sent to the model</string>
+    <string name="settings_summary_stream">Show the reply as it is generated</string>
+    <string name="settings_summary_auto_compress">Compress history when the budget runs out</string>
+    <string name="settings_summary_compress_threshold">Usage above this share triggers compression</string>
+    <string name="settings_summary_asr">Off means no recording and no request</string>
+    <string name="settings_summary_auto_speak">Speak the answer out loud</string>
+    <string name="settings_summary_tts_rate">1.0 is the engine rate</string>
+    <string name="settings_summary_tts_volume">Extra layer, system media volume still applies</string>
+    <string name="settings_summary_tts_queue">Interrupt the previous reply or queue behind it</string>
+    <string name="settings_summary_style">Shell only, the data is the same</string>
     <string name="settings_summary_rotary_gain">Per notch, 0.5–3.0×</string>
+    <string name="settings_summary_compact">Drop secondary decoration and hint lines</string>
+    <string name="settings_summary_memory_enabled">Off means no reads and no writes</string>
+    <string name="settings_summary_system_prompt">Appended to the built-in prompt; empty means none</string>
 
+    <!-- ===== 选项标签 ===== -->
+    <string name="settings_reasoning_low">Low</string>
+    <string name="settings_reasoning_medium">Medium</string>
+    <string name="settings_reasoning_high">High</string>
+    <string name="settings_reply_concise">Concise</string>
+    <string name="settings_reply_balanced">Balanced</string>
+    <string name="settings_reply_detailed">Detailed</string>
+
+    <!-- ===== 取值与单位 ===== -->
     <string name="settings_value_secret_set">Set</string>
     <string name="settings_value_secret_unset">Not set</string>
+    <string name="settings_value_empty">Not set</string>
     <string name="settings_unit_seconds">%1$s s</string>
     <string name="settings_unit_gain">%1$s×</string>
+    <string name="settings_unit_times">%1$s times</string>
+    <string name="settings_unit_percent">%1$s%%</string>
 
+    <!-- ===== 详情页 ===== -->
+    <string name="settings_detail_range">%1$s – %2$s</string>
+    <string name="settings_detail_back">Back</string>
+
+    <!-- ===== 文本输入 ===== -->
     <string name="settings_text_error_empty">Cannot be empty</string>
     <string name="settings_text_error_scheme">Must start with http:// or https://</string>
     <string name="settings_text_error_host">Missing host name</string>

@@ -1,8 +1,8 @@
 package com.example.myapplication.presentation.ui.scroll
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -189,15 +189,46 @@ data class SilkyMotion(
     val edgeScaleMin: Float,
     /** 贴边时的最低透明度。 */
     val edgeAlphaMin: Float,
+    /**
+     * 只有前几行播入场动画；再往后的行**直接是完成态**。
+     *
+     * 这一条是修一个真机事故：入场延迟原来是 `行号 × staggerMs`，滚到列表深处时
+     * 序号 20 的行要等 800ms，这段时间 alpha 还是 0 —— 使劲转一下表冠，屏幕整片全黑，
+     * 然后才慢慢浮上来。现在超过这个行号的行一进组合就是 1f，不淡入也不滑入。
+     */
+    val enterMaxIndex: Int = 4,
 )
 
 /** 两套目标风格的推荐值（旧五套的实测值，可直接用）。 */
 object SilkyMotions {
-    val M3e = SilkyMotion(staggerMs = 40, enterMs = 260, enterSlide = 12.dp, edgeScaleMin = 0.76f, edgeAlphaMin = 0.55f)
-    val Terminal = SilkyMotion(staggerMs = 18, enterMs = 120, enterSlide = 0.dp, edgeScaleMin = 0.73f, edgeAlphaMin = 0.90f)
+    val M3e = SilkyMotion(
+        staggerMs = 32,
+        enterMs = 200,
+        enterSlide = 6.dp,
+        edgeScaleMin = 0.76f,
+        edgeAlphaMin = 0.55f,
+        enterMaxIndex = 4,
+    )
+    val Terminal = SilkyMotion(
+        staggerMs = 18,
+        enterMs = 120,
+        enterSlide = 0.dp,
+        edgeScaleMin = 0.73f,
+        edgeAlphaMin = 0.90f,
+        enterMaxIndex = 2,
+    )
 
-    /** 第 [index] 行开始入场的延迟：`index × staggerMs`。 */
-    fun enterDelayMs(index: Int, motion: SilkyMotion): Long = index.coerceAtLeast(0) * motion.staggerMs
+    /**
+     * 第 [index] 行开始入场的延迟。
+     *
+     * 夹到 [SilkyMotion.enterMaxIndex]：错峰只在首屏内起作用，否则延迟随行号线性增长，
+     * 深行会先黑很久再出现。
+     */
+    fun enterDelayMs(index: Int, motion: SilkyMotion): Long =
+        index.coerceIn(0, motion.enterMaxIndex) * motion.staggerMs
+
+    /** 这一行要不要播入场动画：只有首屏内的行播。 */
+    fun playsEnter(index: Int, motion: SilkyMotion): Boolean = index < motion.enterMaxIndex
 
     /** 边缘透明度：`distance` 0=屏心，1=边。 */
     fun edgeAlpha(distance: Float, motion: SilkyMotion): Float =
@@ -220,16 +251,29 @@ fun rememberSilkyMotion(base: SilkyMotion): SilkyMotion {
  *
  * 用 [Animatable] 而不是 `animateFloatAsState`：测试能 `advanceTimeBy` 等它真跑完，
  * 断言不会因为动画没结束而随机失败。
+ *
+ * 两个刻意的行为：
+ * 1. 只给首屏内的行播动画（见 [SilkyMotions.playsEnter]），其余行**一进组合就是完成态** ——
+ *    否则使劲转表冠时，新进视口的行会先黑一段时间再慢慢浮上来。
+ * 2. 用弹簧而不是 tween：落位带一点回弹，是谷歌 Material 的默认手感。
  */
 @Composable
 fun rememberEnterProgress(index: Int, motion: SilkyMotion): Float {
-    val anim = remember { Animatable(0f) }
+    val animates = SilkyMotions.playsEnter(index, motion)
+    val anim = remember { Animatable(if (animates) 0f else 1f) }
     LaunchedEffect(index, motion) {
+        if (!SilkyMotions.playsEnter(index, motion) || motion.enterMs <= 0) {
+            anim.snapTo(1f)
+            return@LaunchedEffect
+        }
         val delayMs = SilkyMotions.enterDelayMs(index, motion)
         if (delayMs > 0) delay(delayMs)
         anim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = motion.enterMs, easing = LinearOutSlowInEasing),
+            animationSpec = spring(
+                dampingRatio = 0.85f,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
         )
     }
     return anim.value

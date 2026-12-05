@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -11,8 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
@@ -33,25 +32,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.BuildConfig
 import com.example.myapplication.R
 import com.example.myapplication.presentation.RotaryBus
 import com.example.myapplication.presentation.ui.settings.stylekit.TerminalPalette
 import com.example.myapplication.presentation.ui.settings.stylekit.TerminalText
-import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.floor
 
 /** 终端页的表冠闸门持有者：退出必须释放（`RotaryBus` 按持有者计数，不是布尔量）。 */
 private const val TerminalValveOwner = "settings-terminal"
@@ -62,15 +64,18 @@ private const val NudgeCellDp = 22f
 /**
  * 终端外观的设置页。
  *
+ * 与上一版最大的区别是**适配圆屏**：上一版把整块文本摆成一个矩形，宽度取全块最窄处的弦长，
+ * 于是两侧永远浪费一大片，而首尾行的四个角仍然压在圆弧上。现在**逐行取宽** ——
+ * 每行宽度 = 该行上下两边弦长的较小值（[TerminalGrid.rowWidthPx]），行宽从正中向两端收窄，
+ * 整块文本内接于圆，越界恒为 0。
+ *
  * 三条硬规矩来自 `docs/HANDOFF.md` §5.3：
- * 1. **行数按屏高推导**，不写死。推导在 [TerminalGrid]，这里只消费结果；视口高严格等于
- *    `行数 × 行高`，所以任何屏上都不会露半个行 —— 192dp 上首尾被切的根因就是露了半行。
- * 2. 不压圆边：整块网格垂直居中，左右内缩由弦长算出（[TerminalGrid.contentWidthPx]），
- *    于是同一列数值在整页里始终对齐。
+ * 1. **行数按屏高推导**，不写死；视口高严格等于 `行数 × 行高`，所以不会露半个行。
+ * 2. 首尾各留一行做顶栏与状态行，它们落在最窄的两行上，所以用 [TerminalGrid.ChromeFontSizeSp]。
  * 3. 只在终端上 `RotaryBus.acquire/release`，`DisposableEffect` 里成对。
  *
- * 交互口径：表冠 / 上下键逐行（长按由 Activity 层换算成一屏）；**视口中点那一行是光标行**，
- * 反白显示；确认键执行光标行；数值行左右滑调值；文本行确认后进页内编辑。
+ * 交互口径：表冠 / 上下键逐行（长按由 Activity 层换算成一屏）；光标行反白显示；
+ * 确认键执行光标行；数值行左右滑调值；文本行确认后进页内编辑。
  */
 @Composable
 fun TerminalSettingsScreen(
@@ -83,6 +88,7 @@ fun TerminalSettingsScreen(
 
     val linePx = TerminalGrid.linePx(densityScale)
     val lineDp = TerminalGrid.LineHeightDp.dp
+    val marginPx = TerminalGrid.marginPx(densityScale)
 
     val valuesState = remember { mutableStateOf(store.snapshot()) }
     val cursorState = remember { mutableIntStateOf(0) }
@@ -92,18 +98,28 @@ fun TerminalSettingsScreen(
     val values = valuesState.value
     val rows = remember(values) { terminalRows(values) }
 
-    val textStyle = TextStyle(
+    val bodyStyle = TextStyle(
         color = TerminalPalette.Foreground,
         fontFamily = FontFamily.Monospace,
         fontSize = TerminalGrid.FontSizeSp.sp,
         // 必须显式给 lineHeight：等宽字体默认行高约 22sp，会把 18dp 的行撑到 44px（真机实测过）。
         lineHeight = TerminalGrid.FontSizeSp.sp,
     )
-    val dimStyle = textStyle.copy(color = TerminalPalette.ForegroundDim)
+    val chromeStyle = bodyStyle.copy(
+        fontSize = TerminalGrid.ChromeFontSizeSp.sp,
+        lineHeight = TerminalGrid.ChromeFontSizeSp.sp,
+        color = TerminalPalette.ForegroundDim,
+    )
 
-    // 版本号取编译期常量：`PackageManager.getPackageInfo(..., 0).versionName` 在本机（targetSdk 37）
-    // 实测返回空串，横幅会变成一条没有版本号的 `wristagent` —— 终端顶栏的意义就是"这一版是什么"。
-    val versionName = com.example.myapplication.BuildConfig.VERSION_NAME
+    // 一格有多宽：等宽字体下"0"的推进宽度就是列宽。用它把像素宽换成格数，
+    // 于是中文（两格宽）也能算准，不必在文案里数汉字。
+    val measurer = rememberTextMeasurer()
+    val bodyCharPx = remember(measurer, bodyStyle) {
+        measurer.measure(AnnotatedString("0"), bodyStyle).size.width.toFloat().coerceAtLeast(1f)
+    }
+    val chromeCharPx = remember(measurer, chromeStyle) {
+        measurer.measure(AnnotatedString("0"), chromeStyle).size.width.toFloat().coerceAtLeast(1f)
+    }
 
     BackHandler(enabled = editingState.value == null) { onBack() }
 
@@ -116,41 +132,54 @@ fun TerminalSettingsScreen(
         val lines = TerminalGrid.linesFor(
             screenSizePx = screenPx,
             linePx = linePx,
-            minContentPx = TerminalGrid.minContentPx(densityScale),
-            marginPx = TerminalGrid.marginPx(densityScale),
+            marginPx = marginPx,
+            minRowWidthPx = TerminalGrid.minRowWidthPx(densityScale),
         )
-        // 顶部横幅 1 行 + 底部状态行 1 行，其余全是内容行（200 行总表版式：横幅 → 内容 → 状态）
+        // 首行顶栏 + 末行状态行，其余全是内容行
         val bodyLines = (lines - 2).coerceAtLeast(1)
-        val contentWidth = with(density) {
-            TerminalGrid.contentWidthPx(
-                screenPx,
-                lines,
-                linePx,
-                TerminalGrid.marginPx(densityScale),
-            ).toDp()
-        }
         val maxOffset = (rows.size - bodyLines).coerceAtLeast(0)
 
+        /**
+         * 光标只能停在**可操作的设置行**上：分区头不是选项，落在它上面既不能拨也不能确认，
+         * 屏幕上还会出现一整条绿色横条（实测第一印象就是"报错"）。
+         * 这里把落在分区头上的光标就近挪到相邻的设置行。
+         */
+        fun nearestItemRow(index: Int): Int {
+            val clamped = index.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+            if (rows.getOrNull(clamped)?.item != null) return clamped
+            for (step in 1..rows.size) {
+                val down = clamped + step
+                if (down < rows.size && rows[down].item != null) return down
+                val up = clamped - step
+                if (up >= 0 && rows[up].item != null) return up
+            }
+            return clamped
+        }
+
         // 光标是**独立状态**，视口跟着光标走：先把光标尽量放在中点，到两端时贴边。
-        // 旧模型把光标钉在"偏移 + 半屏"，于是最后 bodyLines/2 行永远选不中（末尾的「外观风格」就中招）。
-        val cursor = cursorState.intValue.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+        val cursor = nearestItemRow(cursorState.intValue)
         val offset = (cursor - bodyLines / 2).coerceIn(0, maxOffset)
         val currentSection = rows.getOrNull(cursor)?.let { stringResource(it.sectionTitleRes) }.orEmpty()
+
+        /** 第 [row] 行（屏幕行号）的宽度。 */
+        fun rowWidth(row: Int): Dp = with(density) {
+            TerminalGrid.rowWidthPx(screenPx, lines, row, linePx, marginPx).toDp()
+        }
+
+        /** 第 [row] 行能放几格（按该行自己的字号算）。 */
+        fun cells(row: Int, charPx: Float): Int =
+            floor(TerminalGrid.rowWidthPx(screenPx, lines, row, linePx, marginPx) / charPx).toInt()
 
         DisposableEffect(Unit) {
             RotaryBus.acquire(TerminalValveOwner)
             onDispose { RotaryBus.release(TerminalValveOwner) }
         }
 
-        /**
-         * 像素增量 -> 整行。**读写的都是 remember 出来的状态对象**（不是捕获的局部副本），
-         * 所以 `LaunchedEffect` 里跑起来永远是当前值，不会因为重组而拿到旧偏移。
-         */
         fun scrollByPixels(delta: Float) {
             val step = TerminalGrid.rotaryLines(remainderState.floatValue, delta, linePx)
             remainderState.floatValue = step.remainder
             if (step.lines == 0) return
-            val next = (cursorState.intValue + step.lines).coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+            val next = nearestItemRow(cursorState.intValue + step.lines)
             if (next != cursorState.intValue) {
                 cursorState.intValue = next
                 context.vibrateTick()
@@ -170,9 +199,7 @@ fun TerminalSettingsScreen(
                 }
                 is SettingControl.Choice -> {
                     // 终端没有子页：确认键在候选项里循环。少一层页面就少一次迷路。
-                    val at = control.options.indexOfFirst { it.value == control.current }
-                    val next = control.options[((at + 1).coerceAtLeast(0)) % control.options.size].value
-                    store.applyChoice(item.key, next)
+                    store.applyChoice(item.key, store.nextChoice(item.key, control))
                     context.vibrateConfirm()
                 }
                 is SettingControl.Text -> {
@@ -197,36 +224,29 @@ fun TerminalSettingsScreen(
         }
 
         // 表冠 / 确认键：只订阅，不依赖 Compose 焦点（真机上焦点经常被别处拿走）
+        // 用 collectLatest 与 M3E 两页保持一致：这里虽然是同步函数、不会排队动画，
+        // 但一旦将来有人把逐行位移改成动画，collect 就会变成"一格滚到底"。
         LaunchedEffect(values.rotaryGain, maxOffset, linePx) {
-            RotaryBus.events.collect { delta -> scrollByPixels(delta * values.rotaryGain) }
+            RotaryBus.events.collectLatest { delta -> scrollByPixels(delta * values.rotaryGain) }
         }
         LaunchedEffect(rows, maxOffset, bodyLines) {
-            RotaryBus.activations.collect {
+            RotaryBus.activations.collectLatest {
                 activate(cursorState.intValue.coerceIn(0, (rows.size - 1).coerceAtLeast(0)))
             }
         }
 
         Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .width(contentWidth),
+            modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 顶栏：`wristagent vX.Y.Z`
-            //
-            // 字号 10sp 是**量出来的**，不是审美：12sp 等宽在 192dp 上每字符 ≈ 13.5px，
-            // 而网格可用宽只有 115dp（230px）—— 20 字符需要 ≈ 270px，会被裁成 `wristagent v0.0.0`。
-            // 10sp 每字符 ≈ 11.25px，正好装下；状态行仍用 12sp。
-            val bannerStyle = dimStyle.copy(
-                fontSize = (TerminalGrid.FontSizeSp - 2f).sp,
-                lineHeight = (TerminalGrid.FontSizeSp - 2f).sp,
-            )
-            BasicText(
-                text = TerminalText.BANNER_PREFIX + versionName,
-                style = bannerStyle,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier.fillMaxWidth().height(lineDp),
+            // 首行：产品名 + 页码。落在最窄的一行上，所以用 chrome 字号。
+            ChromeRow(
+                width = rowWidth(0),
+                height = lineDp,
+                style = chromeStyle,
+                left = TerminalText.BANNER_NAME,
+                right = TerminalText.pageLabel(offset / bodyLines + 1, (rows.size + bodyLines - 1) / bodyLines),
+                maxCells = cells(0, chromeCharPx),
             )
 
             Box(
@@ -238,61 +258,56 @@ fun TerminalSettingsScreen(
                         detectVerticalDragGestures { _, dragAmount -> scrollByPixels(-dragAmount) }
                     },
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // 只渲染"当前窗口"里的行。
-                    //
-                    // 之前是"整列 + 负偏移"的虚拟滚动，真机上滚深了就空白（实测：偏移 15 行只剩半屏、
-                    // 20 行全空）—— 外层固定高度会把超出的行压成 0 高，`requiredHeight` 也没能救回来。
-                    // 行数本来就知道（bodyLines），直接切片最简单也最稳，且整行对齐、永不露半行。
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // 只渲染"当前窗口"里的行，且每行的宽度按它在屏幕上的行号取。
                     val visibleRows = rows.drop(offset).take(bodyLines)
                     visibleRows.forEachIndexed { i, row ->
                         val index = offset + i
+                        val screenRow = 1 + i
                         val selected = index == cursor
                         TerminalRowLine(
                             row = row,
                             selected = selected,
-                            lineHeight = lineDp,
-                            style = textStyle,
-                            dimStyle = dimStyle,
-                            modifier = Modifier.fillMaxWidth().then(
-                                if (row.item?.control is SettingControl.Number) {
-                                    Modifier.pointerInput(index, row.item) {
-                                        val cell = NudgeCellDp * densityScale
-                                        var acc = 0f
-                                        detectHorizontalDragGestures(onDragEnd = { acc = 0f }) { _, dx ->
-                                            acc += dx
-                                            while (acc >= cell) {
-                                                acc -= cell
-                                                nudge(index, 1)
-                                            }
-                                            while (acc <= -cell) {
-                                                acc += cell
-                                                nudge(index, -1)
-                                            }
+                            width = rowWidth(screenRow),
+                            height = lineDp,
+                            style = bodyStyle,
+                            dimStyle = bodyStyle.copy(color = TerminalPalette.ForegroundDim),
+                            cells = cells(screenRow, bodyCharPx),
+                            modifier = if (row.item?.control is SettingControl.Number) {
+                                Modifier.pointerInput(index, row.item) {
+                                    val cell = NudgeCellDp * densityScale
+                                    var acc = 0f
+                                    detectHorizontalDragGestures(onDragEnd = { acc = 0f }) { _, dx ->
+                                        acc += dx
+                                        while (acc >= cell) {
+                                            acc -= cell
+                                            nudge(index, 1)
+                                        }
+                                        while (acc <= -cell) {
+                                            acc += cell
+                                            nudge(index, -1)
                                         }
                                     }
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                                }
+                            } else {
+                                Modifier
+                            },
                         )
                     }
                 }
             }
 
-            // 底部状态行：页码/总页 · 行数 · 当前分区
-            BasicText(
-                text = TerminalText.statusLine(
-                    page = offset / bodyLines + 1,
-                    pages = (rows.size + bodyLines - 1) / bodyLines,
-                    lines = rows.size,
-                    section = currentSection,
-                ),
-                style = dimStyle,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier.fillMaxWidth().height(lineDp),
+            // 末行：当前分区 + 版本号。
+            ChromeRow(
+                width = rowWidth(lines - 1),
+                height = lineDp,
+                style = chromeStyle,
+                left = currentSection,
+                right = TerminalText.versionLabel(BuildConfig.VERSION_NAME),
+                maxCells = cells(lines - 1, chromeCharPx),
             )
         }
     }
@@ -317,9 +332,46 @@ fun TerminalSettingsScreen(
     }
 }
 
+/**
+ * 顶栏 / 状态行：左右两端各一段字，整体宽度等于该行的可用宽度。
+ *
+ * 这两行落在最窄的屏幕上（首行与末行），所以宽度由行号决定，不能 `fillMaxWidth`
+ * —— 满宽会把字推到圆弧外面去。
+ */
+@Composable
+private fun ChromeRow(
+    width: Dp,
+    height: Dp,
+    style: TextStyle,
+    left: String,
+    right: String,
+    maxCells: Int,
+) {
+    Row(
+        modifier = Modifier.width(width).height(height),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        BasicText(
+            text = left.take(maxCells.coerceAtLeast(1)),
+            style = style,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+        )
+        BasicText(
+            text = right.take(maxCells.coerceAtLeast(1)),
+            style = style,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
 /** 终端的一行：分区头（[item] == null）或普通设置行。 */
 private data class TerminalRow(
-    /** 该行所属分区的标题资源（给底部状态行）。 */
+    /** 该行所属分区的标题资源（给状态行）。 */
     val sectionTitleRes: Int,
     /** null = 分区头。 */
     val item: SettingItem? = null,
@@ -338,16 +390,18 @@ private fun terminalRows(values: SettingsValues): List<TerminalRow> = buildList 
 /**
  * 一行终端文本。
  *
- * 选中行反白（绿底黑字）；分区头画 `# 标题 ─────`；数值行在选中时用字符条替代表述，
- * 让"这一行能左右调"这件事在选中态自己说出来。
+ * 选中行反白（绿底黑字）；分区头画 `# 标题 ─────` 并把横线补满本行；
+ * 数值行在选中时用字符条替代表述，让"这一行能左右调"这件事在选中态自己说出来。
  */
 @Composable
 private fun TerminalRowLine(
     row: TerminalRow,
     selected: Boolean,
-    lineHeight: Dp,
+    width: Dp,
+    height: Dp,
     style: TextStyle,
     dimStyle: TextStyle,
+    cells: Int,
     modifier: Modifier = Modifier,
 ) {
     val fill = if (selected) TerminalPalette.Selected else null
@@ -355,13 +409,13 @@ private fun TerminalRowLine(
     val background = if (fill != null) Modifier.background(fill) else Modifier
 
     Box(
-        modifier = modifier.height(lineHeight).then(background),
+        modifier = modifier.width(width).height(height).then(background),
         contentAlignment = Alignment.CenterStart,
     ) {
         val item = row.item
         if (item == null) {
             BasicText(
-                text = TerminalText.sectionHeader(stringResource(row.sectionTitleRes)),
+                text = TerminalText.sectionHeader(stringResource(row.sectionTitleRes), cells),
                 style = dimStyle.copy(color = if (selected) foreground else TerminalPalette.ForegroundDim),
                 maxLines = 1,
                 softWrap = false,
@@ -373,7 +427,6 @@ private fun TerminalRowLine(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 标题与取值各占一半：取值长时**两侧都省略**，而不是把标题挤成空
-                // （真机实测过：`https://api.deepseek.com` 会把「接口地址」整条挤没）
                 BasicText(
                     text = TerminalText.decorate(stringResource(item.titleRes), active = selected),
                     style = style.copy(color = if (item.enabled) foreground else dimStyle.color),
@@ -386,7 +439,7 @@ private fun TerminalRowLine(
                     text = terminalValueText(item, selected),
                     style = style.copy(
                         color = if (item.enabled) foreground else dimStyle.color,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        textAlign = TextAlign.End,
                     ),
                     maxLines = 1,
                     softWrap = false,
@@ -403,19 +456,35 @@ private fun TerminalRowLine(
 private fun terminalValueText(item: SettingItem, selected: Boolean): String = when (val control = item.control) {
     is SettingControl.Toggle -> TerminalText.toggleValue(control.on)
     is SettingControl.Choice -> {
-        val option = control.options.firstOrNull { it.value == control.current }
-        val label = option?.labelRes?.let { stringResource(it) } ?: control.current
+        val label = optionLabel(control.options.firstOrNull { it.value == control.current }
+            ?: ChoiceOption(control.current))
         if (selected) "$label ▸" else label
     }
     is SettingControl.Number -> {
-        val number = formatNumber(control.value, control.decimals)
-        val unit = control.unitRes?.let { stringResource(it, number) } ?: number
+        val unit = numberValueText(control)
         if (selected) TerminalText.valueBar(control.value, control.min, control.max) + " " + unit else unit
     }
     is SettingControl.Text -> when {
-        !control.secret -> control.display
+        !control.secret -> control.display.ifBlank { stringResource(R.string.settings_value_empty) }
         control.display == MASKED_SECRET -> stringResource(R.string.settings_value_secret_set)
         else -> stringResource(R.string.settings_value_secret_unset)
+    }
+}
+
+/**
+ * 编辑页的起始文本。
+ *
+ * 非密钥行用现值起步：改一个字符不必整串重打，直接按保存也不会把已有地址/提示词清空
+ * （`MCP_ENDPOINT` 与系统提示词都允许空值，空值等于清空）。
+ * **密钥原文永不回填** —— 它根本不在快照里。
+ */
+private fun currentTextFor(key: SettingsKey, store: SettingsStore): String {
+    val values = store.snapshot()
+    return when (key) {
+        SettingsKey.BASE_URL -> values.baseUrl
+        SettingsKey.MCP_ENDPOINT -> values.mcpEndpoint
+        SettingsKey.SYSTEM_PROMPT -> values.systemPrompt
+        else -> ""
     }
 }
 
@@ -433,7 +502,7 @@ private fun TerminalTextEditor(
     onDone: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    var draft by remember { mutableStateOf("") }
+    var draft by remember(key) { mutableStateOf(currentTextFor(key, store)) }
     var problem by remember { mutableStateOf<EndpointProblem?>(null) }
     val focusRequester = remember { FocusRequester() }
     val style = TextStyle(
@@ -448,12 +517,7 @@ private fun TerminalTextEditor(
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
     fun save() {
-        val error = when (key) {
-            SettingsKey.BASE_URL -> validateEndpoint(draft)
-            SettingsKey.MCP_ENDPOINT -> validateEndpoint(draft, allowEmpty = true)
-            // 空值 = 清空密钥，是合法操作
-            else -> null
-        }
+        val error = validateSettingText(key, draft)
         if (error != null) {
             problem = error
             return
@@ -473,7 +537,7 @@ private fun TerminalTextEditor(
                 .padding(horizontal = 24.dp, vertical = 40.dp),
         ) {
             BasicText(
-                text = TerminalText.sectionHeader(stringResource(titleRes)),
+                text = TerminalText.sectionHeader(stringResource(titleRes), TerminalText.RULE_CELLS),
                 style = dimStyle,
             )
             // 输入行：`> ` + 输入框（空时显示暗色占位）
@@ -509,7 +573,10 @@ private fun TerminalTextEditor(
                 )
             }
             BasicText(
-                text = TerminalText.sectionHeader(stringResource(R.string.settings_terminal_hint_save)),
+                text = TerminalText.sectionHeader(
+                    stringResource(R.string.settings_terminal_hint_save),
+                    TerminalText.RULE_CELLS,
+                ),
                 style = dimStyle,
             )
         }

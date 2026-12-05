@@ -183,56 +183,115 @@
     <string name="settings_tts_queue_interrupt">打断上一句</string>
     <string name="settings_tts_queue_append">排在上一句之后</string>
 
-    <!-- ===== 设置页条目：M3E 与终端两套外观共用同一份数据（SettingsSpec.kt），只是外壳不同 ===== -->
-    <string name="settings_section_connection">连接</string>
-    <string name="settings_section_generation">生成</string>
-    <string name="settings_section_device">设备与交互</string>
+    <!-- 设置页的全部文案：分区、行、说明、取值、单位、错误、动作。两套外观（M3E / 终端）共用。 -->
 
+    <!-- ===== 分区 ===== -->
+    <string name="settings_title">设置</string>
+    <string name="settings_section_connection">连接</string>
+    <string name="settings_section_mcp">MCP</string>
+    <string name="settings_section_generation">生成</string>
+    <string name="settings_section_context">上下文</string>
+    <string name="settings_section_tools">工具</string>
+    <string name="settings_section_voice">语音</string>
+    <string name="settings_section_appearance">外观与触感</string>
+    <string name="settings_section_memory">记忆与提示词</string>
+
+    <string name="settings_section_items">%1$d 项</string>
+
+    <!-- ===== 行标题 ===== -->
     <string name="settings_row_base_url">接口地址</string>
-    <string name="settings_row_api_key">API Key</string>
+    <string name="settings_row_api_key">API 密钥</string>
     <string name="settings_row_model">模型</string>
     <string name="settings_row_timeout">请求超时</string>
+    <string name="settings_row_request_retries">重试次数</string>
     <string name="settings_row_wifi_only">仅 Wi-Fi</string>
-    <string name="settings_row_mcp_endpoint">MCP 地址</string>
     <string name="settings_row_mcp_enabled">MCP</string>
-
+    <string name="settings_row_mcp_endpoint">MCP 地址</string>
     <string name="settings_row_temperature">温度</string>
+    <string name="settings_row_top_p">Top P</string>
     <string name="settings_row_max_output">最大输出</string>
+    <string name="settings_row_reasoning_effort">推理努力</string>
+    <string name="settings_row_reply_style">回答风格</string>
+    <string name="settings_row_default_thinking">默认思考</string>
+    <string name="settings_row_thought_chain">显示思维链</string>
     <string name="settings_row_context_turns">上下文轮数</string>
     <string name="settings_row_stream">流式输出</string>
-    <string name="settings_row_thought_chain">显示思维链</string>
     <string name="settings_row_auto_compress">自动压缩</string>
-
+    <string name="settings_row_compress_threshold">压缩阈值</string>
     <string name="settings_row_tool_device_status">设备状态</string>
     <string name="settings_row_tool_vibrate">振动</string>
     <string name="settings_row_tool_weather">天气</string>
     <string name="settings_row_tool_web_search">联网搜索</string>
-    <string name="settings_row_haptics">触觉反馈</string>
-    <string name="settings_row_haptic_strength">力度</string>
-    <string name="settings_row_animations">动效</string>
-    <string name="settings_row_compact">紧凑模式</string>
     <string name="settings_row_asr">语音输入</string>
     <string name="settings_row_auto_speak">自动播报</string>
-    <string name="settings_row_rotary_gain">表冠灵敏度</string>
+    <string name="settings_row_tts_rate">播报语速</string>
+    <string name="settings_row_tts_volume">播报音量</string>
+    <string name="settings_row_tts_queue">新回答</string>
     <string name="settings_row_style">外观风格</string>
+    <string name="settings_row_rotary_gain">表冠灵敏度</string>
+    <string name="settings_row_haptics">触觉反馈</string>
+    <string name="settings_row_haptic_strength">震动强度</string>
+    <string name="settings_row_animations">动效</string>
+    <string name="settings_row_compact">紧凑模式</string>
+    <string name="settings_row_memory_enabled">长期记忆</string>
+    <string name="settings_row_system_prompt">系统提示词</string>
 
-    <string name="settings_summary_base_url">http(s)://主机名，不带路径</string>
-    <string name="settings_summary_api_key">永不回填原文</string>
+    <!-- ===== 行说明（详情页副标题） ===== -->
+    <string name="settings_summary_base_url">http(s)://主机，不带末尾路径</string>
+    <string name="settings_summary_api_key">永不回显原文</string>
+    <string name="settings_summary_model">从接口地址实拉的模型清单</string>
     <string name="settings_summary_timeout">秒，10–180</string>
-    <string name="settings_summary_rotary_gain">每格，0.5–3.0×</string>
+    <string name="settings_summary_request_retries">网络失败后重试几次，0 = 不重试</string>
+    <string name="settings_summary_wifi_only">蜂窝网络下就地给回执，不发请求</string>
+    <string name="settings_summary_mcp_enabled">接入外部 MCP 工具服务</string>
+    <string name="settings_summary_mcp_endpoint">SSE 地址，留空 = 不接</string>
+    <string name="settings_summary_temperature">越高越发散，0 = 每次相同</string>
+    <string name="settings_summary_top_p">越小候选词越少，答案更稳</string>
+    <string name="settings_summary_max_output">单次回答的 token 上限</string>
+    <string name="settings_summary_reasoning_effort">只对推理模型生效</string>
+    <string name="settings_summary_reply_style">追加到系统提示词的表达约束</string>
+    <string name="settings_summary_default_thinking">新会话默认带上推理请求</string>
+    <string name="settings_summary_thought_chain">只控制显示，不改变请求</string>
+    <string name="settings_summary_context_turns">带给模型的历史轮数</string>
+    <string name="settings_summary_stream">边生成边显示</string>
+    <string name="settings_summary_auto_compress">占用过高时自动压缩历史</string>
+    <string name="settings_summary_compress_threshold">占用超过这个比例开始压缩</string>
+    <string name="settings_summary_asr">关闭后不录音也不发请求</string>
+    <string name="settings_summary_auto_speak">把回答读出来</string>
+    <string name="settings_summary_tts_rate">1.0 = 引擎原始语速</string>
+    <string name="settings_summary_tts_volume">再压一层，系统媒体音量仍然生效</string>
+    <string name="settings_summary_tts_queue">打断上一条，或排在它后面</string>
+    <string name="settings_summary_style">只换外壳，数据是同一份</string>
+    <string name="settings_summary_rotary_gain">每格刻度 0.5–3.0 倍</string>
+    <string name="settings_summary_compact">压掉次要装饰与说明行</string>
+    <string name="settings_summary_memory_enabled">关闭后不读也不写长期记忆</string>
+    <string name="settings_summary_system_prompt">追加在内置提示词之后，留空 = 不加</string>
 
+    <!-- ===== 选项标签 ===== -->
+    <string name="settings_reasoning_low">低</string>
+    <string name="settings_reasoning_medium">中</string>
+    <string name="settings_reasoning_high">高</string>
+    <string name="settings_reply_concise">简洁</string>
+    <string name="settings_reply_balanced">均衡</string>
+    <string name="settings_reply_detailed">详尽</string>
+
+    <!-- ===== 取值与单位 ===== -->
     <string name="settings_value_secret_set">已设置</string>
     <string name="settings_value_secret_unset">未设置</string>
+    <string name="settings_value_empty">未设置</string>
     <string name="settings_unit_seconds">%1$s 秒</string>
-    <string name="settings_unit_gain">%1$s×</string>
+    <string name="settings_unit_gain">%1$s 倍</string>
+    <string name="settings_unit_times">%1$s 次</string>
+    <string name="settings_unit_percent">%1$s%%</string>
 
+    <!-- ===== 详情页 ===== -->
+    <string name="settings_detail_range">%1$s – %2$s</string>
+    <string name="settings_detail_back">返回</string>
+
+    <!-- ===== 文本输入 ===== -->
     <string name="settings_text_error_empty">不能为空</string>
     <string name="settings_text_error_scheme">必须以 http:// 或 https:// 开头</string>
     <string name="settings_text_error_host">缺少主机名</string>
     <string name="settings_action_save">保存</string>
-    <string name="settings_terminal_hint_save">Enter 保存 · 返回 取消</string>
+    <string name="settings_terminal_hint_save">回车保存 · 返回键取消</string>
 </resources>
-
-
-
-

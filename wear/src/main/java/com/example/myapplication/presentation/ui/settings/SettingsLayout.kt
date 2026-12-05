@@ -1,0 +1,304 @@
+package com.example.myapplication.presentation.ui.settings
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CardDefaults
+import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
+import androidx.wear.compose.material3.SplitSwitchButton
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TimeText
+import com.example.myapplication.R
+import com.example.myapplication.presentation.ui.scroll.CircleFit
+import com.example.myapplication.presentation.ui.scroll.SilkyMotion
+import com.example.myapplication.presentation.ui.scroll.SilkyMotions
+import com.example.myapplication.presentation.ui.scroll.rememberSilkyMotion
+import com.example.myapplication.presentation.ui.scroll.silkyRotary
+import com.example.myapplication.presentation.ui.scroll.silkyRow
+
+/**
+ * M3E 设置页的统一几何。
+ *
+ * 只留两条**必须**的常量：
+ * 1. [RowMinHeight] —— 两种行（导航行 / 开关行）的下限高度，保证"胶囊大小统一"。
+ *    官方 M3 组件本身**不再锁高**，所以统一靠下限而不是钉死：内容长高了行也跟着长。
+ * 2. [RowSpacing] —— 行间间距。官方 M2.5 列表规范：间距取 4dp 的倍数，同组元素 4dp。
+ *
+ * 表冠、圆屏收边、逐行错峰入场**全部复用 `presentation/ui/scroll/SilkyScroll.kt`** ——
+ * 那套是上一阶段在真机上反复调出来、用户认可过手感的实现，不重新发明。
+ */
+object SettingsLayout {
+
+    /** 两种行的共同下限高度（Wear 触控下限 48dp）。 */
+    val RowMinHeight: Dp = 48.dp
+
+    /** 行间距：4dp 的倍数，同组元素取下限。 */
+    val RowSpacing: Dp = 4.dp
+
+    /** 行内左右留白（仅用于自绘的分区标题）。 */
+    val RowPadding: Dp = 12.dp
+}
+
+/**
+ * 设置页三层共用的骨架。
+ *
+ * 骨架取自 [com.example.myapplication.presentation.ui.scroll.SilkyListScreen]：
+ * `ScreenScaffold`（官方弧形时间 + 右侧滚动指示器）+ `TransformingLazyColumn` +
+ * `Modifier.silkyRotary(state)`（表冠接上列表、与触摸共用同一套吸附）。
+ * 三层用同一个骨架，于是返回键、指示器、边距、表冠手感在三层里完全一致。
+ *
+ * [centered] 给详情页用：内容比屏幕矮时垂直居中，而不是从顶部堆上去留半屏空白。
+ */
+@Composable
+fun SettingsScreenScaffold(
+    state: TransformingLazyColumnState,
+    onBack: () -> Unit,
+    motion: SilkyMotion = SilkyMotions.M3e,
+    centered: Boolean = false,
+    /**
+     * 表冠是否驱动这个列表。
+     *
+     * 数值详情页关掉它：那一页的表冠属于**读数**（逐格调值），如果同时挂 `silkyRotary`，
+     * 转一格会既改值又滚列表。
+     */
+    rotaryTarget: Boolean = true,
+    userScrollEnabled: Boolean = true,
+    content: TransformingLazyColumnScope.(SilkyMotion) -> Unit,
+) {
+    val effective = rememberSilkyMotion(motion)
+    ScreenScaffold(
+        scrollState = state,
+        // 官方边键：贴圆下缘的月牙形按钮，列表能往上滚时自己出来
+        edgeButton = { SettingsEdgeBackButton(onBack) },
+        timeText = { TimeText() },
+        scrollIndicator = { ScrollIndicator(state) },
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            state = state,
+            contentPadding = contentPadding,
+            modifier = if (rotaryTarget) Modifier.silkyRotary(state) else Modifier,
+            userScrollEnabled = userScrollEnabled,
+            verticalArrangement = Arrangement.spacedBy(
+                SettingsLayout.RowSpacing,
+                if (centered) Alignment.CenterVertically else Alignment.Top,
+            ),
+        ) {
+            content(effective)
+        }
+    }
+}
+
+/**
+ * 底部月牙返回键（官方 `EdgeButton`）。
+ *
+ * `ScreenScaffold` 只在列表**还能往上滚**时才把它画出来 —— 这正是"会出来一个类似月牙的
+ * 返回键"该有的行为：静止在顶部时不占地方、不遮内容，滚开了才出现。
+ * 形状由官方 `EdgeButtonShape` 算（贴住圆屏下缘的那一弯），不需要自定义 shape。
+ *
+ * 早先试过自绘一条常驻胶囊，真机上会永久压住列表最后一行，弃用。
+ */
+@Composable
+fun SettingsEdgeBackButton(onBack: () -> Unit) {
+    val label = stringResource(R.string.settings_detail_back)
+    EdgeButton(
+        onClick = onBack,
+        buttonSize = EdgeButtonSize.Small,
+        colors = ButtonDefaults.buttonColors(),
+        modifier = Modifier.semantics { contentDescription = label },
+    ) {
+        Text(
+            text = "‹",
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * 一行的装饰：错峰入场 + 边缘淡出 + 等比收边。
+ *
+ * 收边只做一次（[CircleFit] 缩 `graphicsLayer` 的比例），淡出只改 alpha ——
+ * 这条分工在 `SilkyScroll.kt` 的注释里写死了：再乘一次缩放就是双重压缩，行会被压扁。
+ *
+ * @param index 行序号，决定入场错峰的延迟
+ */
+@Composable
+fun SettingsRowFrame(
+    index: Int,
+    motion: SilkyMotion,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxWidth().silkyRow(index, motion)) {
+        CircleFit(minScale = motion.edgeScaleMin) { content() }
+    }
+}
+
+/**
+ * 导航行：标题在左、取值在右。
+ *
+ * 高度只给 [SettingsLayout.RowMinHeight] 下限。两列各占一半、都单行省略：
+ * 取值长的时候两侧一起收，而不是把标题挤没。
+ */
+@Composable
+fun SettingsNavRow(
+    title: String,
+    value: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/**
+ * 开关行：官方 `SplitSwitchButton`（左标题右开关），下限高度与导航行相同。
+ *
+ * 官方组件自带"点标签也能切换"的语义（`onContainerClick`），所以不需要再包一层 Card。
+ */
+@Composable
+fun SettingsToggleRow(
+    title: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SplitSwitchButton(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        toggleContentDescription = null,
+        onContainerClick = { onCheckedChange(!checked) },
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+        label = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    )
+}
+
+/**
+ * 选项行（详情页专用）：一整行只放一个候选值，选中项在右侧打勾。
+ *
+ * 为什么不用 [SettingsNavRow]：那种行是"标题半列 + 取值半列"，而候选项本身就是取值 ——
+ * 半列会把 `deepseek-reasoner` 截成 `deepse…`，两个模型看起来一模一样（真机上出现过）。
+ * 这里让文字占满整行，字号也降一档，长 ID 才有机会完整显示。
+ */
+@Composable
+fun SettingsOptionRow(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                Text(
+                    text = "✓",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+/** 分区标题：一行小字，不占一张卡的位置，也不手绘任何徽标。 */@Composable
+fun SettingsGroupLabel(title: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxWidth().padding(horizontal = SettingsLayout.RowPadding),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

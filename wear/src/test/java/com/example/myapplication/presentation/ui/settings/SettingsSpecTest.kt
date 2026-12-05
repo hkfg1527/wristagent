@@ -1,5 +1,8 @@
 package com.example.myapplication.presentation.ui.settings
 
+import com.example.myapplication.agent.ReasoningEffort
+import com.example.myapplication.agent.ReplyStyle
+import com.example.myapplication.agent.TtsQueueMode
 import com.example.myapplication.appearance.SettingsStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +24,8 @@ class SettingsSpecTest {
         apiKeySet: Boolean = true,
         mcpEnabled: Boolean = true,
         haptics: Boolean = true,
+        autoCompress: Boolean = true,
+        autoSpeak: Boolean = false,
         style: SettingsStyle = SettingsStyle.M3E,
     ) = SettingsValues(
         baseUrl = "https://api.deepseek.com",
@@ -28,57 +33,93 @@ class SettingsSpecTest {
         modelName = "deepseek-chat",
         modelOptions = listOf("deepseek-chat", "deepseek-reasoner"),
         requestTimeoutSeconds = 40,
+        requestRetries = 1,
         wifiOnly = false,
         mcpEndpoint = "http://127.0.0.1:8790",
         mcpEnabled = mcpEnabled,
         temperature = 0.7f,
+        samplingTopP = 1f,
         maxOutputTokens = 2048,
+        reasoningEffort = ReasoningEffort.MEDIUM,
+        replyStyle = ReplyStyle.BALANCED,
+        defaultThinking = true,
+        showThoughtChain = true,
         maxContextTurns = 30,
         stream = true,
-        showThoughtChain = true,
-        autoCompress = true,
+        autoCompress = autoCompress,
+        compressThreshold = 0.8f,
         toolDeviceStatus = true,
         toolVibrate = false,
         toolWeather = true,
         toolWebSearch = true,
+        asr = true,
+        autoSpeak = autoSpeak,
+        ttsSpeechRate = 1f,
+        ttsVolume = 0.8f,
+        ttsQueue = TtsQueueMode.INTERRUPT,
+        style = style,
+        rotaryGain = 1f,
         haptics = haptics,
         hapticAmplitude = HapticAmplitude.STANDARD,
         animations = true,
         compact = false,
-        asr = true,
-        autoSpeak = false,
-        rotaryGain = 1f,
-        style = style,
+        memoryEnabled = true,
+        systemPrompt = "",
     )
 
     private fun item(key: SettingsKey, v: SettingsValues = values()): SettingItem =
-        buildSettingsSections(v).flatMap { it.items }.first { it.key == key }
+        buildSettingsSections(v).itemOf(key)!!
 
     @Test
-    fun pageHasThreeSectionsInHandoffOrder() {
+    fun pageHasEightSectionsInHandoffOrder() {
         val sections = buildSettingsSections(values())
         assertEquals(
-            "整页固定三个分区（连接 / 生成 / 设备与交互）",
-            listOf("connection", "generation", "device"),
-            sections.map { sectionId(it) },
+            "整页固定八个分区，顺序即交接文档 §7 的顺序",
+            listOf(
+                SettingsSectionId.CONNECTION,
+                SettingsSectionId.MCP,
+                SettingsSectionId.GENERATION,
+                SettingsSectionId.CONTEXT,
+                SettingsSectionId.TOOLS,
+                SettingsSectionId.VOICE,
+                SettingsSectionId.APPEARANCE,
+                SettingsSectionId.MEMORY,
+            ),
+            sections.map { it.id },
         )
+        assertTrue("每个分区都必须有行，空分区等于死页面", sections.all { it.items.isNotEmpty() })
     }
 
     @Test
-    fun everyItemFromTheHandoffListIsPresentExactlyOnce() {
-        val keys = buildSettingsSections(values()).flatMap { it.items }.map { it.key }
+    fun everyItemAppearsExactlyOnceInSpecOrder() {
+        val keys = buildSettingsSections(values()).allItems().map { it.key }
         val expected = listOf(
-            SettingsKey.BASE_URL, SettingsKey.API_KEY, SettingsKey.MODEL,
-            SettingsKey.TIMEOUT, SettingsKey.WIFI_ONLY, SettingsKey.MCP_ENDPOINT,
-            SettingsKey.MCP_ENABLED,
-            SettingsKey.TEMPERATURE, SettingsKey.MAX_OUTPUT, SettingsKey.CONTEXT_TURNS,
-            SettingsKey.STREAM, SettingsKey.THOUGHT_CHAIN, SettingsKey.AUTO_COMPRESS,
+            SettingsKey.BASE_URL, SettingsKey.API_KEY, SettingsKey.MODEL, SettingsKey.TIMEOUT,
+            SettingsKey.REQUEST_RETRIES, SettingsKey.WIFI_ONLY,
+            SettingsKey.MCP_ENABLED, SettingsKey.MCP_ENDPOINT,
+            SettingsKey.TEMPERATURE, SettingsKey.TOP_P, SettingsKey.MAX_OUTPUT,
+            SettingsKey.REASONING_EFFORT, SettingsKey.REPLY_STYLE, SettingsKey.DEFAULT_THINKING,
+            SettingsKey.THOUGHT_CHAIN,
+            SettingsKey.CONTEXT_TURNS, SettingsKey.STREAM, SettingsKey.AUTO_COMPRESS,
+            SettingsKey.COMPRESS_THRESHOLD,
             SettingsKey.TOOL_DEVICE_STATUS, SettingsKey.TOOL_VIBRATE, SettingsKey.TOOL_WEATHER,
-            SettingsKey.TOOL_WEB_SEARCH, SettingsKey.HAPTICS, SettingsKey.HAPTIC_STRENGTH,
-            SettingsKey.ANIMATIONS, SettingsKey.COMPACT, SettingsKey.ASR, SettingsKey.AUTO_SPEAK,
-            SettingsKey.ROTARY_GAIN, SettingsKey.STYLE,
+            SettingsKey.TOOL_WEB_SEARCH,
+            SettingsKey.ASR, SettingsKey.AUTO_SPEAK, SettingsKey.TTS_RATE, SettingsKey.TTS_VOLUME,
+            SettingsKey.TTS_QUEUE,
+            SettingsKey.STYLE, SettingsKey.ROTARY_GAIN, SettingsKey.HAPTICS,
+            SettingsKey.HAPTIC_STRENGTH, SettingsKey.ANIMATIONS, SettingsKey.COMPACT,
+            SettingsKey.MEMORY_ENABLED, SettingsKey.SYSTEM_PROMPT,
         )
         assertEquals("条目必须与交接文档 §7 一致，且不重不漏", expected, keys)
+        assertEquals("枚举里的每个键都必须出现在页面上", SettingsKey.entries.size, keys.size)
+        assertEquals("键不许重复", keys.size, keys.toSet().size)
+    }
+
+    @Test
+    fun everyItemCarriesATitleResource() {
+        buildSettingsSections(values()).allItems().forEach { item ->
+            assertTrue("${item.key} 缺标题资源", item.titleRes != 0)
+        }
     }
 
     @Test
@@ -112,11 +153,41 @@ class SettingsSpecTest {
     }
 
     @Test
+    fun compressThresholdIsOnlyEditableWhenAutoCompressIsOn() {
+        assertEquals(true, item(SettingsKey.COMPRESS_THRESHOLD, values(autoCompress = true)).enabled)
+        assertEquals(false, item(SettingsKey.COMPRESS_THRESHOLD, values(autoCompress = false)).enabled)
+    }
+
+    @Test
+    fun speechSettingsFollowTheAutoSpeakSwitch() {
+        // 不开播报时，语速/音量/队列都没有意义，但必须看得见（藏起来等于删掉）
+        listOf(SettingsKey.TTS_RATE, SettingsKey.TTS_VOLUME, SettingsKey.TTS_QUEUE).forEach { key ->
+            assertEquals("$key 关播报时必须不可编辑", false, item(key, values(autoSpeak = false)).enabled)
+            assertEquals("$key 开播报时必须可编辑", true, item(key, values(autoSpeak = true)).enabled)
+        }
+    }
+
+    @Test
     fun styleChoiceOffersExactlyTheTwoSurvivingStyles() {
         val choice = item(SettingsKey.STYLE).control as SettingControl.Choice
         assertEquals(listOf("M3E", "TERMINAL"), choice.options.map { it.value })
         assertEquals("当前值必须是枚举名，写成标签会让回写失配", SettingsStyle.M3E.name, choice.current)
         assertTrue("两个选项都要有本地化标签", choice.options.all { it.labelRes != null })
+    }
+
+    @Test
+    fun enumeratedChoicesStoreEnumNamesNotLabels() {
+        // 回答风格存的是 storageKey，推理努力与播报队列存的是 name
+        val reply = item(SettingsKey.REPLY_STYLE).control as SettingControl.Choice
+        assertEquals(ReplyStyle.entries.map { it.storageKey }, reply.options.map { it.value })
+        assertEquals(ReplyStyle.BALANCED.storageKey, reply.current)
+
+        val reasoning = item(SettingsKey.REASONING_EFFORT).control as SettingControl.Choice
+        assertEquals(ReasoningEffort.entries.map { it.name }, reasoning.options.map { it.value })
+        assertEquals(ReasoningEffort.MEDIUM.name, reasoning.current)
+
+        val queue = item(SettingsKey.TTS_QUEUE).control as SettingControl.Choice
+        assertEquals(TtsQueueMode.entries.map { it.name }, queue.options.map { it.value })
     }
 
     @Test
@@ -149,16 +220,56 @@ class SettingsSpecTest {
     }
 
     @Test
+    fun percentSlidersCoverTheirWholeRangeInExactSteps() {
+        // 阈值 0.3..0.95 步长 0.05 → 13 档，最后一步正好落在上限
+        var threshold = COMPRESS_MIN
+        repeat(13) { threshold = stepNumber(threshold, 1, COMPRESS_MIN, COMPRESS_MAX, COMPRESS_STEP) }
+        assertEquals("压缩阈值必须能走到上限", COMPRESS_MAX, threshold, 1e-4f)
+
+        // 播报音量 0.1..1.0 步长 0.05 → 18 档
+        var volume = TTS_VOLUME_MIN
+        repeat(18) { volume = stepNumber(volume, 1, TTS_VOLUME_MIN, TTS_VOLUME_MAX, TTS_VOLUME_STEP) }
+        assertEquals("播报音量必须能走到上限", TTS_VOLUME_MAX, volume, 1e-4f)
+
+        // top_p 0.05..1.0 步长 0.05 → 19 档
+        var topP = TOP_P_MIN
+        repeat(19) { topP = stepNumber(topP, 1, TOP_P_MIN, TOP_P_MAX, TOP_P_STEP) }
+        assertEquals("top_p 必须能走到 1.0", TOP_P_MAX, topP, 1e-4f)
+    }
+
+    @Test
     fun numberBoundsMatchThePreferenceClamps() {
         // 与 AgentPreferences 的 coerceIn 保持一致；不一致会出现"界面允许写、仓库立刻改回去"
         assertEquals(10f, TIME_SECONDS_MIN, 0f)
         assertEquals(180f, TIME_SECONDS_MAX, 0f)
+        assertEquals(0f, RETRIES_MIN, 0f)
+        assertEquals(3f, RETRIES_MAX, 0f)
         assertEquals(1f, CONTEXT_TURNS_MIN, 0f)
         assertEquals(200f, CONTEXT_TURNS_MAX, 0f)
         assertEquals(0.5f, ROTARY_GAIN_MIN, 0f)
         assertEquals(3f, ROTARY_GAIN_MAX, 0f)
         assertEquals(0f, TEMPERATURE_MIN, 0f)
         assertEquals(2f, TEMPERATURE_MAX, 0f)
+        assertEquals("top_p 下界与 SamplingPolicy 一致", 0.05f, TOP_P_MIN, 0f)
+        assertEquals(1f, TOP_P_MAX, 0f)
+        assertEquals("压缩阈值与 CompressPolicy 一致", 0.3f, COMPRESS_MIN, 0f)
+        assertEquals(0.95f, COMPRESS_MAX, 0f)
+        assertEquals("播报语速与 Min/MaxTtsSpeechRate 一致", 0.5f, TTS_RATE_MIN, 0f)
+        assertEquals(2f, TTS_RATE_MAX, 0f)
+        assertEquals(0.1f, TTS_VOLUME_MIN, 0f)
+        assertEquals(1f, TTS_VOLUME_MAX, 0f)
+    }
+
+    @Test
+    fun sliderStepsAreTheIntervalsBetweenTheTwoEnds() {
+        // RETRIES 0..3 步长 1 → 3 档区间 → 中间 2 个停靠点
+        val retries = item(SettingsKey.REQUEST_RETRIES).control as SettingControl.Number
+        assertEquals(3, retries.intervals)
+        assertEquals(2, sliderSteps(retries))
+        // TEMPERATURE 0..2 步长 0.1 → 20 档
+        val temperature = item(SettingsKey.TEMPERATURE).control as SettingControl.Number
+        assertEquals(20, temperature.intervals)
+        assertEquals(19, sliderSteps(temperature))
     }
 
     @Test
@@ -204,12 +315,47 @@ class SettingsSpecTest {
         // 密钥：任何内容都放行，空值 = 清空
         assertEquals(null, validateSettingText(SettingsKey.API_KEY, ""))
         assertEquals(null, validateSettingText(SettingsKey.API_KEY, "sk-anything"))
+
+        // 系统提示词是自由文本，不做端点校验
+        assertEquals(null, validateSettingText(SettingsKey.SYSTEM_PROMPT, "任意内容 https:// 也行"))
     }
 
-    private fun sectionId(section: SettingSection): String = when (section.titleRes) {
-        com.example.myapplication.R.string.settings_section_connection -> "connection"
-        com.example.myapplication.R.string.settings_section_generation -> "generation"
-        com.example.myapplication.R.string.settings_section_device -> "device"
-        else -> "unknown"
+    @Test
+    fun ratioSettingsAreMarkedAsPercentSoTheUnitIsNotOffBy100() {
+        // 压缩阈值与播报音量存的是 0..1 的比值；直接拼 `%` 会显示成「0.65%」（真值 65%）
+        val threshold = item(SettingsKey.COMPRESS_THRESHOLD).control as SettingControl.Number
+        assertTrue("压缩阈值必须按百分数显示", threshold.percent)
+        assertEquals(COMPRESS_MIN, threshold.min, 0f)
+        assertEquals(COMPRESS_MAX, threshold.max, 0f)
+
+        val volume = item(SettingsKey.TTS_VOLUME).control as SettingControl.Number
+        assertTrue("播报音量必须按百分数显示", volume.percent)
+        assertEquals(TTS_VOLUME_MIN, volume.min, 0f)
+        assertEquals(TTS_VOLUME_MAX, volume.max, 0f)
+
+        // 其余数值项是真值，不能被换算
+        listOf(
+            SettingsKey.TIMEOUT,
+            SettingsKey.REQUEST_RETRIES,
+            SettingsKey.TEMPERATURE,
+            SettingsKey.TOP_P,
+            SettingsKey.MAX_OUTPUT,
+            SettingsKey.CONTEXT_TURNS,
+            SettingsKey.TTS_RATE,
+            SettingsKey.ROTARY_GAIN,
+        ).forEach { key ->
+            val number = item(key).control as SettingControl.Number
+            assertFalse("$key 不是比例项，不该按百分数换算", number.percent)
+        }
+    }
+
+    @Test
+    fun lookupHelpersFindTheOwningSection() {
+        val sections = buildSettingsSections(values())
+        assertEquals(SettingsSectionId.GENERATION, sections.sectionOfKey(SettingsKey.TEMPERATURE)?.id)
+        assertEquals(SettingsSectionId.MEMORY, sections.sectionOfKey(SettingsKey.SYSTEM_PROMPT)?.id)
+        assertEquals(SettingsSectionId.CONNECTION, sections.sectionOfKey(SettingsKey.API_KEY)?.id)
+        assertEquals(SettingsKey.STYLE, sections.itemOf(SettingsKey.STYLE)?.key)
+        assertEquals(36, sections.allItems().size)
     }
 }
