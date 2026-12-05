@@ -1,0 +1,338 @@
+package com.example.myapplication.presentation.ui.scroll
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
+import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
+import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TimeText
+import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * 一个文件搞定「跟手的表冠滚动 + 圆屏等比收边 + 逐行错峰入场」。
+ *
+ * 这套是上一阶段在真机上反复调出来的，表冠手感已经被用户认可，**照抄即可，不要重新发明**。
+ *
+ * ## 三步用法
+ *
+ * ```kotlin
+ * val state = rememberTransformingLazyColumnState()
+ * ScreenScaffold(
+ *     scrollState = state,
+ *     timeText = { TimeText() },                 // 顶部时间（官方弧形时间）
+ *     scrollIndicator = { ScrollIndicator(state) }, // 右侧滚动指示器
+ * ) { padding ->
+ *     TransformingLazyColumn(
+ *         state = state,
+ *         contentPadding = padding,              // 官方算好的百分比边距，别自己写死
+ *         flingBehavior = ScrollableDefaults.snapFlingBehavior(state), // 松手吸附
+ *         modifier = Modifier.silkyRotary(state), // ← 表冠接到列表上
+ *     ) {
+ *         items(rows) { row -> /* 见 SilkyListScreen */ }
+ *     }
+ * }
+ * ```
+ *
+ * ## 四个坑（都踩过）
+ *
+ * 1. `TransformingLazyColumn` **不会自动接表冠**，必须 `rotaryScrollable(...)` + `focusRequester` + `focusable()`。
+ * 2. `TransformingLazyColumnRotarySnapLayoutInfoProvider` 在 1.7.1 是 `internal`，只能走
+ *    `RotaryScrollableDefaults.snapBehavior(state)` 重载。
+ * 3. `snapFlingBehavior` 的 `snapOffset` **不能传行距**（它是相对屏心的锚点偏移），传了每格偏一行。
+ * 4. 圆屏收边**只缩一次**（[CircleFit]）。再在边缘淡出里乘一次缩放 = 双重压缩，行会变扁。
+ *
+ * ## 为什么表冠还要 Activity 层兜底
+ *
+ * Compose 的焦点会被别处拿走（实测注入 `REL_WHEEL` 后 `onRotaryScrollEvent` 一行日志都没有），
+ * 所以 `MainActivity` 里另有一条 `RotaryBus` 通路（音量键 / `ACTION_SCROLL`）。
+ * 见 `com.example.myapplication.presentation.RotaryBus` 与 `MainActivity.dispatchKeyEvent`。
+ */
+
+// ---------------------------------------------------------------------------
+// 1. 表冠 → 列表
+// ---------------------------------------------------------------------------
+
+/**
+ * 把表冠接到 [TransformingLazyColumnState] 上。
+ *
+ * `snapBehavior` 让表冠和触摸用同一套吸附逻辑，否则两种输入会打架（表冠滚半格、触摸吸附整格）。
+ */
+@Composable
+fun Modifier.silkyRotary(state: TransformingLazyColumnState): Modifier {
+    val rotaryFocus = remember { FocusRequester() }
+    return this
+        .rotaryScrollable(
+            behavior = RotaryScrollableDefaults.snapBehavior(scrollableState = state),
+            focusRequester = rotaryFocus,
+        )
+        .focusRequester(rotaryFocus)
+        .focusable()
+}
+
+// ---------------------------------------------------------------------------
+// 2. 圆屏等比收边
+// ---------------------------------------------------------------------------
+
+/** 竖直位置 [y] 处的可用弦长（像素）。圆外返回 0。 */
+fun chordWidthAt(y: Float, screenW: Float, screenH: Float): Float {
+    val radius = min(screenW, screenH) / 2f
+    val dy = abs(y - screenH / 2f)
+    return if (dy < radius) 2f * sqrt(radius * radius - dy * dy) else 0f
+}
+
+/**
+ * 等比缩放系数：取元素上边 / 中线 / 下边三处弦长的**最小值**，再除以屏宽。
+ *
+ * 三道边界：① 下限 [minScale]，缩到这里就不再缩；② 取最窄处，保证整块都在圆内；
+ * ③ 只作用于 `graphicsLayer`，不改布局宽高（文本排版宽度不变，不会多出省略号）。
+ */
+fun circleFitScale(
+    top: Float,
+    bottom: Float,
+    screenW: Float,
+    screenH: Float,
+    minScale: Float = 0.76f,
+): Float {
+    if (screenW <= 0f || screenH <= 0f) return 1f
+    val mid = (top + bottom) / 2f
+    val narrowest = minOf(
+        chordWidthAt(top, screenW, screenH),
+        chordWidthAt(mid, screenW, screenH),
+        chordWidthAt(bottom, screenW, screenH),
+    )
+    return (narrowest / screenW).coerceIn(minScale.coerceIn(0.1f, 1f), 1f)
+}
+
+/** 贴到圆边时等比缩小（两轴同值）。 */
+@Composable
+fun CircleFit(
+    modifier: Modifier = Modifier,
+    minScale: Float = 0.76f,
+    content: @Composable () -> Unit,
+) {
+    val cfg = LocalConfiguration.current
+    val density = LocalDensity.current
+    val screenW = with(density) { cfg.screenWidthDp.dp.toPx() }
+    val screenH = with(density) { cfg.screenHeightDp.dp.toPx() }
+
+    var top by remember { mutableStateOf(screenH / 2f - 24f) }
+    var bottom by remember { mutableStateOf(screenH / 2f + 24f) }
+
+    val scale = circleFitScale(top, bottom, screenW, screenH, minScale)
+
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                if (coords.size.height > 0) {
+                    top = pos.y
+                    bottom = pos.y + coords.size.height
+                }
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    ) {
+        content()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. 逐行错峰入场 + 边缘淡出
+// ---------------------------------------------------------------------------
+
+/**
+ * 一套动效参数。时长都在 120–300ms ——「丝滑」来自吸附与错峰，不是靠拉长时长。
+ */
+data class SilkyMotion(
+    /** 相邻两行入场的时间差。 */
+    val staggerMs: Long,
+    /** 单行入场时长。 */
+    val enterMs: Int,
+    /** 入场时的竖直位移（从下方浮上来）。 */
+    val enterSlide: Dp,
+    /** 圆屏收边下限（交给 [CircleFit]）。 */
+    val edgeScaleMin: Float,
+    /** 贴边时的最低透明度。 */
+    val edgeAlphaMin: Float,
+)
+
+/** 两套目标风格的推荐值（旧五套的实测值，可直接用）。 */
+object SilkyMotions {
+    val M3e = SilkyMotion(staggerMs = 40, enterMs = 260, enterSlide = 12.dp, edgeScaleMin = 0.76f, edgeAlphaMin = 0.55f)
+    val Terminal = SilkyMotion(staggerMs = 18, enterMs = 120, enterSlide = 0.dp, edgeScaleMin = 0.73f, edgeAlphaMin = 0.90f)
+
+    /** 第 [index] 行开始入场的延迟：`index × staggerMs`。 */
+    fun enterDelayMs(index: Int, motion: SilkyMotion): Long = index.coerceAtLeast(0) * motion.staggerMs
+
+    /** 边缘透明度：`distance` 0=屏心，1=边。 */
+    fun edgeAlpha(distance: Float, motion: SilkyMotion): Float =
+        1f - (1f - motion.edgeAlphaMin) * distance.coerceIn(0f, 1f)
+}
+
+/**
+ * 取动效参数，并尊重系统「关掉动效」。
+ *
+ * 关掉时把错峰 / 时长 / 位移归零，但**保留边缘淡出**（那是圆屏可读性，不是装饰动画）。
+ */
+@Composable
+fun rememberSilkyMotion(base: SilkyMotion): SilkyMotion {
+    val enabled = LocalAnimationsEnabled.current
+    return if (enabled) base else base.copy(staggerMs = 0, enterMs = 0, enterSlide = 0.dp)
+}
+
+/**
+ * 入场进度 0f→1f。
+ *
+ * 用 [Animatable] 而不是 `animateFloatAsState`：测试能 `advanceTimeBy` 等它真跑完，
+ * 断言不会因为动画没结束而随机失败。
+ */
+@Composable
+fun rememberEnterProgress(index: Int, motion: SilkyMotion): Float {
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(index, motion) {
+        val delayMs = SilkyMotions.enterDelayMs(index, motion)
+        if (delayMs > 0) delay(delayMs)
+        anim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = motion.enterMs, easing = LinearOutSlowInEasing),
+        )
+    }
+    return anim.value
+}
+
+/** 把入场进度用到一行上：透明度 + 竖直位移。 */
+fun Modifier.silkyEnter(progress: Float, motion: SilkyMotion): Modifier = this.graphicsLayer {
+    val p = progress.coerceIn(0f, 1f)
+    alpha = p
+    translationY = (1f - p) * motion.enterSlide.toPx()
+}
+
+/** 上报「离屏幕中心的比例」（0=正中，1=上下边缘）。 */
+fun Modifier.reportEdgeDistance(state: MutableState<Float>): Modifier = this.onGloballyPositioned { coords ->
+    val centerY = coords.positionInRoot().y + coords.size.height / 2f
+    val parentHeight = coords.parentLayoutCoordinates?.size?.height?.toFloat() ?: 0f
+    if (parentHeight > 0f) {
+        val half = parentHeight / 2f
+        state.value = (abs(centerY - half) / half).coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * 边缘**只做淡出**。
+ *
+ * 几何缩放已经由 [CircleFit] 做过一次，这里再乘一次会让同一行被压两遍（越靠边越扁）。
+ * 不用官方 `scrollProgress`：它在 material3 里是 `DrawScope` 的成员扩展属性，普通 lambda 取不到。
+ */
+fun Modifier.silkyEdgeFade(distance: Float, motion: SilkyMotion): Modifier = this.graphicsLayer {
+    alpha = SilkyMotions.edgeAlpha(distance, motion)
+}
+
+/** 一行的完整装饰：上报边缘距离 → 边缘淡出 → 入场位移。 */
+@Composable
+fun Modifier.silkyRow(index: Int, motion: SilkyMotion): Modifier {
+    val distance = remember { mutableFloatStateOf(0f) }
+    val progress = rememberEnterProgress(index, motion)
+    return this
+        .reportEdgeDistance(distance)
+        .silkyEdgeFade(distance.value, motion)
+        .silkyEnter(progress, motion)
+}
+
+// ---------------------------------------------------------------------------
+// 4. 终端式「按行滚动」（不吸附）
+// ---------------------------------------------------------------------------
+
+/**
+ * 把表冠的像素增量累计成整行数，余数留给下一次。
+ *
+ * 终端是连续日志流，逐行吸附会破坏 `tail -f` 的手感，所以它**不用** `snapBehavior`。
+ *
+ * @return `first` = 新的余数，`second` = 本次应滚的行数（可正可负）
+ */
+fun rotaryLinesToScroll(remainder: Float, deltaPx: Float, linePx: Float): Pair<Float, Int> {
+    if (linePx <= 0f) return remainder to 0
+    val total = remainder + deltaPx
+    val lines = (total / linePx).toInt()
+    return (total - lines * linePx) to lines
+}
+
+// ---------------------------------------------------------------------------
+// 5. 可复制的整屏示例（含时间与指示器）
+// ---------------------------------------------------------------------------
+
+/**
+ * 最小可用示例：时间、滚动指示器、吸附、表冠、圆屏收边、错峰入场一次配齐。
+ *
+ * 新设置页照这个骨架长，只把卡片内容换成真实行即可。
+ */
+@Composable
+fun SilkyListScreen(
+    rows: List<String>,
+    onRowClick: (Int) -> Unit = {},
+    motion: SilkyMotion = SilkyMotions.M3e,
+) {
+    val state = rememberTransformingLazyColumnState()
+    val effective = rememberSilkyMotion(motion)
+
+    ScreenScaffold(
+        scrollState = state,
+        timeText = { TimeText() },
+        scrollIndicator = { ScrollIndicator(state) },
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            state = state,
+            contentPadding = contentPadding,
+            modifier = Modifier.silkyRotary(state),
+        ) {
+            items(rows.size) { index ->
+                val label = rows[index]
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .silkyRow(index, effective),
+                ) {
+                    CircleFit(minScale = effective.edgeScaleMin) {
+                        Card(onClick = { onRowClick(index) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(text = label)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

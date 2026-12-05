@@ -120,6 +120,7 @@ D:\AndroidProjects\MyApplication\
 | 某个设置项的存储与默认值 | `agent/AgentPreferences.kt` |
 | 主界面怎么排版、底栏怎么滑出两翼 | `presentation/ui/chat/ChatScreen.kt`、`ui/BottomInteractiveBlock.kt` |
 | 表冠事件从哪进来 | `presentation/MainActivity.kt`（`dispatchKeyEvent` / `onGenericMotionEvent`）+ `presentation/RotaryBus.kt` |
+| 表冠滚动/圆屏收边/入场动画的成品代码 | `presentation/ui/scroll/SilkyScroll.kt`（单文件，直接抄） |
 | 设置入口在哪 | `presentation/ui/chat/ChatApp.kt` 的 `AppScreen.SETTINGS` 分支 |
 | 主题色/字体 | `presentation/ui/theme/`、`presentation/theme/` |
 | 手表内嵌控制台 API | `agent/remote/ConsoleApi.kt`、`ConsoleServer.kt`、`ConsoleToken.kt` |
@@ -225,9 +226,32 @@ D:\AndroidProjects\MyApplication\
 2. 顶部/底部各留安全带，最后一行不压圆边。
 3. 只在 TERMINAL 上 `RotaryBus.acquire/release`；退出必须释放。
 
+### 5.4 时间与边缘滚动指示器（还没做，必须补）
+
+上一版设置页是自绘的，**没有** `TimeText`，也没有右侧滚动指示器。新页面必须补上，两者都走官方 `ScreenScaffold` 的槽位：
+
+```kotlin
+ScreenScaffold(
+    scrollState = state,
+    timeText = { TimeText() },                    // 顶部弧形时间，贴圆边
+    scrollIndicator = { ScrollIndicator(state) }, // 右侧滚动指示器
+) { padding -> TransformingLazyColumn(state = state, contentPadding = padding) { … } }
+```
+
+- `TimeText()` 必须放在 `ScreenScaffold.timeText` 槽位里，不要自己 `Text(时间)`（自己画是方角，不贴弧度）。
+- `ScrollIndicator(state)` 不显示的话用户不知道还有没有内容；两套风格都要有，颜色跟各自前景色走。
+- 时间格式走系统 12/24 小时设置，不要写死。
+- 验收：滚动时指示器位置连续变化；到顶/到底不越界；时间不被内容压住（内容用 `contentPadding` 让位）。
+
 ---
 
 ## 6. 表冠那套"丝滑"滚动是怎么做出来的
+
+> **单文件成品：`wear/src/main/java/com/example/myapplication/presentation/ui/scroll/SilkyScroll.kt`**
+> 已编译通过、1050 条测试通过。里面含：`Modifier.silkyRotary`、`CircleFit` + `circleFitScale`、
+> `SilkyMotion` 参数与 `rememberEnterProgress`、`Modifier.silkyRow`、`rotaryLinesToScroll`，
+> 以及一个**整屏示例 `SilkyListScreen`（含 TimeText 与 ScrollIndicator）**。
+> 下一位直接照抄这个文件，不要重新推导。
 
 这是上一阶段最值钱的部分，分四层。旧代码在 `git show 5ee3fb8:<path>`，路径见每小节。
 
@@ -319,43 +343,83 @@ if (lines != 0) state.scrollBy(lines * linePx)   // 注意：scrollBy，不是 a
 
 键名即 `AgentPreferences` 字段名。
 
-**连接**
+**连接（6）**
 
 | 项 | 键 | 控件 |
 |---|---|---|
-| 接口地址 | `baseUrl` | 文本，校验 http/https + host |
-| API Key | `apiKey` | 密码输入，**永不回填原文**，掩码回显不得写回 |
-| 模型 | `modelName` | 列表（`ModelCatalog`） |
-| 请求超时 | `requestTimeoutSeconds` | 滑杆 10–120s |
+| 接口地址 | `baseUrl` | 文本（校验 http/https + host） |
+| API Key | `apiKey` | 密码文本，**永不回填原文** |
+| 模型 | `modelName` | 选项（`ModelCatalog` 实拉清单） |
+| 请求超时 | `requestTimeoutSeconds` | 数值 10–180 秒，步长 5 |
+| 重试次数 | `requestRetries` | 数值 0–3 次，步长 1 |
 | 仅 Wi-Fi | `wifiOnlyRequests` | 开关 |
-| MCP 地址 | `mcpEndpoint` | 文本 |
+
+**MCP（2）**
+
+| 项 | 键 | 控件 |
+|---|---|---|
 | MCP 开关 | `isMcpEnabled` | 开关 |
+| MCP 地址 | `mcpEndpoint` | 文本，随开关禁用；可留空 |
 
-**生成**
+**生成（7）**
 
 | 项 | 键 | 控件 |
 |---|---|---|
-| 温度 | `temperature` | 滑杆 0–2 |
-| 最大输出 | `maxOutputTokens` | 滑杆 |
-| 上下文轮数 | `maxContextTurns` | 滑杆 |
-| 流式输出 | `streamMode` | 开关 |
+| 温度 | `temperature` | 数值 0–2，步长 0.1 |
+| Top P | `samplingTopP` | 数值 0.05–1，步长 0.05 |
+| 最大输出 | `maxOutputTokens` | 数值 256–8192，步长 256 |
+| 推理努力 | `reasoningEffort` | 选项 低/中/高 |
+| 回答风格 | `replyStyle` | 选项 简洁/均衡/详尽 |
+| 默认思考 | `defaultThinkingEnabled` | 开关 |
 | 显示思维链 | `showThoughtChain` | 开关 |
-| 自动压缩 | `autoCompressContext` | 开关 |
 
-**设备与交互**
+**上下文（4）**
 
 | 项 | 键 | 控件 |
 |---|---|---|
-| 工具：设备状态 / 振动 / 天气 / 联网搜索 | `toolDeviceStatusEnabled` 等 4 个 | 开关 |
-| 触觉反馈 | `hapticsEnabled` + `hapticAmplitude` | 开关 + 三档 |
-| 动效 | `animationsEnabled` | 开关 |
-| 紧凑模式 | `compactMode` | 开关 |
+| 上下文轮数 | `maxContextTurns` | 数值 1–200，步长 1 |
+| 流式输出 | `streamMode` | 开关 |
+| 自动压缩 | `autoCompressContext` | 开关 |
+| 压缩阈值 | `historyCompressThreshold` | 数值 0.3–0.95，步长 0.05，随自动压缩禁用，按百分比显示 |
+
+**工具（4）**
+
+| 项 | 键 | 控件 |
+|---|---|---|
+| 设备状态 | `toolDeviceStatusEnabled` | 开关 |
+| 振动 | `toolVibrateEnabled` | 开关 |
+| 天气 | `toolWeatherEnabled` | 开关 |
+| 联网搜索 | `toolWebSearchEnabled` | 开关 |
+
+**语音（5）**
+
+| 项 | 键 | 控件 |
+|---|---|---|
 | 语音输入 | `asrEnabled` | 开关 |
 | 自动播报 | `autoSpeakReplies` | 开关 |
-| 表冠灵敏度 | `rotaryScrollGain` | 滑杆 |
-| 外观风格 | `settingsStyle` | 二选一 |
+| 播报语速 | `ttsSpeechRate` | 数值 0.5–2.0，步长 0.1，随自动播报禁用 |
+| 播报音量 | `ttsVolume` | 数值 0.1–1.0，步长 0.05，随自动播报禁用，按百分比显示 |
+| 新回答 | `ttsQueueMode` | 选项 打断/排队，随自动播报禁用 |
 
-其余字段继续持久化，但不在设置页暴露；远程控制台覆盖其余项。
+**外观与触感（6）**
+
+| 项 | 键 | 控件 |
+|---|---|---|
+| 外观风格 | `settingsStyle` | 选项 M3E / 终端 |
+| 表冠灵敏度 | `rotaryScrollGain` | 数值 0.5–3.0，步长 0.25 |
+| 触觉反馈 | `hapticsEnabled` | 开关 |
+| 震动强度 | `hapticAmplitude` | 选项 轻/标准/强，随触觉禁用 |
+| 动效 | `animationsEnabled` | 开关 |
+| 紧凑模式 | `compactMode` | 开关 |
+
+**记忆与提示词（2）**
+
+| 项 | 键 | 控件 |
+|---|---|---|
+| 长期记忆 | `memoryEnabled` | 开关 |
+| 系统提示词 | `customSystemPrompt` | 多行文本，可留空 |
+
+其余字段仍按原样持久化、不在设置页暴露，由网页控制台覆盖；本节表内的键名与 `AgentPreferences` 字段名一一对应。
 
 ---
 
@@ -387,10 +451,13 @@ if (lines != 0) state.scrollBy(lines * linePx)   // 注意：scrollBy，不是 a
 3. 构建并装到 Pixel Watch 2：`assembleRelease` → `install -r`。
 4. 打开应用，从底部主键**快速上滑**（≈180ms，慢了会触发长按录音）进设置，应看到占位屏「设置页重建中 / M3E / 终端两套风格」；BACK 返回聊天。
 5. 按 §5 开工：先收敛枚举，再做 M3E 骨架（`ScreenScaffold` + 百分比 padding），最后重写终端。
+   滚动/收边/入场动画**直接抄** `presentation/ui/scroll/SilkyScroll.kt`，页面骨架抄里面的 `SilkyListScreen`。
 
 ### 验收清单（每台设备都要过）
 
 - [ ] 192dp 与 233dp 上，首屏与滚动到底都**无裁切**（像素测量，不靠肉眼）
+- [ ] 顶部 `TimeText()` 弧形贴边，12/24 小时跟随系统
+- [ ] 右侧 `ScrollIndicator` 随滚动连续移动，到顶/到底不越界
 - [ ] 表冠逐行滚动，长按一屏；到顶/到底有边界反馈
 - [ ] 关掉动效后无错峰、无位移
 - [ ] 滑杆可左右调值，步进连续
