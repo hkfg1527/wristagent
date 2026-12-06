@@ -122,8 +122,8 @@ private const val ApprovalListAlpha = 0.35f
 /** 列表图层的模糊半径（px）：只糊列表、不糊点阵，密度 2.0 下约 4dp 的轻微虚化。 */
 private const val ApprovalListBlurRadiusPx = 8f
 
-/** 底栏底距：与 [BottomInteractiveBlock] 调用处的 padding(bottom = 12.dp) 对齐。 */
-private val BottomBarBottomInset = 12.dp
+/** 底栏底距：复用 WingContainerTransformMath.BottomInsetDp（18dp，避开 192dp 圆屏底部窄弦裁切）。 */
+private val BottomBarBottomInset = WingContainerTransformMath.BottomInsetDp
 
 /** 底栏在 ChatScreen 里的可保存状态键：输入弹窗期间它整块退场，重挂载时靠这个键还原两翼展开态。 */
 private const val BottomBlockStateKey = "chat_bottom_block"
@@ -863,7 +863,9 @@ fun ChatScreen(
         // 撑不过这次卸载（值随离开组合一起失效）。这里用 SaveableStateHolder 把那份状态寄存在
         // ChatScreen 这一层：卸载时存、重挂载时还原 —— 从翼打开键盘再取消，翼必须回到原展开位。
         val bottomBlockStates = rememberSaveableStateHolder()
-        if (!state.draft.isOpen) bottomBlockStates.SaveableStateProvider(BottomBlockStateKey) {
+        var dialogSteadyOpen by remember { mutableStateOf(false) }
+        var dialogMorphActive by remember { mutableStateOf(false) }
+        if (!dialogSteadyOpen) bottomBlockStates.SaveableStateProvider(BottomBlockStateKey) {
             BottomInteractiveBlock(
             // 形态只认派生值：底栏不会再被某个写者单独改出"半套"状态
             mode = state.deriveBottomBlockMode(),
@@ -921,7 +923,8 @@ fun ChatScreen(
             collapsed = bottomBarMode == BottomBarMode.Collapsed,
             collapseProgress = collapseProgress.value,
             onOrbPressChange = { isOrbPressed = it },
-            onCollapsedStripTap = { reportBottomBarEvent(BottomBarEvent.StripTap) }
+            onCollapsedStripTap = { reportBottomBarEvent(BottomBarEvent.StripTap) },
+            suppressLeftWing = state.draft.isOpen || dialogMorphActive,
             )
         }
 
@@ -1000,7 +1003,11 @@ fun ChatScreen(
             draft = state.draft,
             onChange = { viewModel.changeDraft(it) },
             onCancel = { viewModel.cancelTextInput() },
-            onSubmit = { viewModel.submitDraft() }
+            onSubmit = { viewModel.submitDraft() },
+            onMorphPhaseChanged = { steadyOpen, morphActive ->
+                dialogSteadyOpen = steadyOpen
+                dialogMorphActive = morphActive
+            }
         )
 
         // ================= 7. Google M3 原生贴边自适应多会话抽屉 (支持快捷调试模型) =================

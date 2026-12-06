@@ -4,31 +4,49 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.presentation.ui.theme.Wear
+import kotlin.math.hypot
+import kotlin.math.min
 
 /**
  * P-M3E M2：左翼 → 文字输入框 container transform 的纯几何 / 纯插值层（JVM 可单测）。
  *
  * 翼几何常数一一对应 [com.example.myapplication.presentation.ui.BottomInteractiveBlock]
- * 的真实布局：底栏常驻高度 58dp（IdleBlockHeight）+ 底距 12dp → 翼中心 y = H − 41；
- * 翼命中区 44dp（Wear.Size.Touch）、翼中心 x = W/2 − 50dp（M1 两翼结构原样）。
- * 起始 rect 由这些常数推导，绝不硬编码 rect —— 换屏尺寸自动跟随。
- *
- * 单位约定：[wingStartRectDp] 产出 dp 系 rect；[morphTransformOf] 只做无量纲几何，
- * start/end 必须传同一单位，返回的平移量保持该单位（调用点喂 dp）。
+ * 的真实布局：底栏常驻高度 58dp（IdleBlockHeight）+ 底距 18dp → 翼中心 y = H − 47；
+ * 翼命中区 44dp（Wear.Size.Touch）、翼中心 x = W/2 − 49dp。
+ * 在 192dp（384px）小圆屏上，含 5% expressive 位移过冲时外缘仍 ≤ 93.1dp < 96dp（零裁切）。
  */
 object WingContainerTransformMath {
 
     /** 翼命中区直径 = 形变起始容器直径：44dp。 */
     val WingSizeDp: Dp = Wear.Size.Touch
 
-    /** 翼中心相对屏中线的水平偏移：x = W/2 − 50dp。 */
-    val WingCenterOffsetXDp: Dp = 50.dp
+    /** 翼中心相对屏中线的水平偏移：x = W/2 − 49dp（与 52dp 主键留 1dp 缝，192dp 屏下过冲零裁切）。 */
+    val WingCenterOffsetXDp: Dp = 49.dp
 
     /** 底栏常驻高度（IdleBlockHeight）：翼竖直居中于栏内。 */
     val BarHeightDp: Dp = 58.dp
 
-    /** 底栏底距（ChatScreen.BottomBarBottomInset）。 */
-    val BottomInsetDp: Dp = 12.dp
+    /** 底栏底距（ChatScreen.BottomBarBottomInset）：抬到 18dp 避开 192dp 圆屏底部窄弦裁切。 */
+    val BottomInsetDp: Dp = 18.dp
+
+    fun wingFitsInsideRoundScreen(
+        screenWidth: Dp,
+        screenHeight: Dp,
+        overshootMultiplier: Float = 1.05f,
+    ): Boolean {
+        val w = screenWidth.value
+        val h = screenHeight.value
+        val radius = min(w, h) / 2f
+        if (radius <= 0f) return false
+        val dx = WingCenterOffsetXDp.value * overshootMultiplier
+        val wingCenterY = h - BottomInsetDp.value - BarHeightDp.value / 2f
+        val dy = wingCenterY - h / 2f
+        val wingRadius = WingSizeDp.value / 2f
+        return hypot(dx, dy) + wingRadius <= radius
+    }
+
+    /** 图标反缩放倍率：抵消容器缩小，让 15×11dp 键盘图标在退场全过程保持原始尺寸不糊缩。 */
+    fun iconCounterScale(containerScale: Float): Float = 1f / containerScale.coerceAtLeast(0.20f)
 
     /** 形变起始圆角 = 翼半径 22dp。 */
     val StartArcRadiusDp: Dp = WingSizeDp / 2f

@@ -84,6 +84,7 @@ import com.example.myapplication.agent.contract.RiskLevel
 import com.example.myapplication.R
 import com.example.myapplication.presentation.ui.chat.MetaballFieldMath
 import com.example.myapplication.presentation.ui.chat.MetaballLayer
+import com.example.myapplication.presentation.ui.chat.WingContainerTransformMath
 import com.example.myapplication.presentation.ui.theme.Wear
 import com.example.myapplication.presentation.ui.theme.accentRailOf
 import kotlinx.coroutines.Job
@@ -175,7 +176,9 @@ fun BottomInteractiveBlock(
     collapseProgress: Float = 1f,
     onCollapsedStripTap: () -> Unit = {},
     // 主键按下/抬起：只上报布尔状态的变化（不逐帧回调），用于让点阵跟手被顶开
-    onOrbPressChange: (Boolean) -> Unit = {}
+    onOrbPressChange: (Boolean) -> Unit = {},
+    // 左翼正由 TextInputDialog 形变代管时隐去静态左翼，避免双影叠加
+    suppressLeftWing: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     // 动画开关：关掉后所有形变/弹射/滑块回弹都走 snap，直接落到目标值，不残留中间态
@@ -197,15 +200,19 @@ fun BottomInteractiveBlock(
     // 断桥卫星小珠进度（0=刚在断点冒出，1=飞回撞入主球）：展开过阈值时触发回吸
     val leftBeadProgress = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
     val rightBeadProgress = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
+    var prevExpandedForBead by remember { mutableStateOf(isSplitExpanded) }
     var wingsMotionJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(isSplitExpanded, animationsEnabled) {
+        val transitioningToOpen = isSplitExpanded && !prevExpandedForBead
+        prevExpandedForBead = isSplitExpanded
         if (!isSplitExpanded) {
             leftBeadProgress.snapTo(0f)
             rightBeadProgress.snapTo(0f)
             return@LaunchedEffect
         }
-        if (!animationsEnabled) {
+        // 重挂载恢复已展开态时不重播断桥卫星珠，防止关闭弹窗时底栏闪出回吸波
+        if (!transitioningToOpen || !animationsEnabled) {
             leftBeadProgress.snapTo(1f)
             rightBeadProgress.snapTo(1f)
             return@LaunchedEffect
@@ -326,6 +333,23 @@ fun BottomInteractiveBlock(
         }
     }
 
+    val approvalRememberWidth = remember(blockTopPx, windowSize, density) {
+        val radiusPx = min(windowSize.width, windowSize.height) / 2f
+        val centerY = windowSize.height / 2f
+        val bottomY = blockTopPx + with(density) { ApprovalBlockHeight.toPx() }
+        if (blockTopPx <= 0f || radiusPx <= 0f) {
+            Wear.Size.Orb
+        } else {
+            val farEdge = abs(bottomY - centerY)
+            if (farEdge >= radiusPx) {
+                Wear.Size.Orb
+            } else {
+                val halfChord = sqrt(radiusPx * radiusPx - farEdge * farEdge)
+                with(density) { (2f * halfChord).toDp() }.coerceAtLeast(Wear.Size.Orb)
+            }
+        }
+    }
+
     // 胶囊形变：待机 52dp 圆 -> 思考 88dp -> 审批态拉长到弦安全宽度
     val targetWidth = when (mode) {
         BottomBlockMode.ACTION_ALLOW -> approvalCapsuleWidth
@@ -420,16 +444,16 @@ fun BottomInteractiveBlock(
             if (blockSizePx.width > 0 && blockSizePx.height > 0) {
                 val orbRadiusPx = with(density) { (Wear.Size.Orb / 2).toPx() } * collapseFracForMetaball
                 val wingRadiusPx = with(density) { (Wear.Size.Touch / 2).toPx() }
-                val wingOffsetPx = with(density) { 50.dp.toPx() }
+                val wingOffsetPx = with(density) { WingContainerTransformMath.WingCenterOffsetXDp.toPx() }
                 val metaballSnapshot = MetaballFieldMath.evaluate(
                     centerX = blockSizePx.width / 2f,
                     centerY = blockSizePx.height / 2f,
                     orbBaseRadiusPx = orbRadiusPx,
                     wingBaseRadiusPx = wingRadiusPx,
                     wingMaxOffsetPx = wingOffsetPx,
-                    leftProgress = wingLeftProgress.value,
+                    leftProgress = if (suppressLeftWing) 0f else wingLeftProgress.value,
                     rightProgress = wingRightProgress.value,
-                    leftBeadProgress = leftBeadProgress.value,
+                    leftBeadProgress = if (suppressLeftWing) 1f else leftBeadProgress.value,
                     rightBeadProgress = rightBeadProgress.value,
                     animationsEnabled = animationsEnabled && !isBusy && collapseFracForMetaball > 0.8f,
                 )
@@ -450,20 +474,18 @@ fun BottomInteractiveBlock(
                 val rightProgress = wingRightProgress.value
                 val rightAlpha = rightProgress.coerceIn(0f, 1f)
 
-                // 左副键：打开文字输入对话框。输入方式的二选一状态已删除 ——
-                // 左翼本身就是"改用键盘"那条路，不必先切模式再回主键上点第二下。
+                // 左副键：打开文字输入对话框。
                 if (leftAlpha > 0.02f) {
-                    val leftOffsetDp = (-50.dp * leftProgress)
+                    val leftOffsetDp = (-WingContainerTransformMath.WingCenterOffsetXDp * leftProgress)
                     // 纯图标副键：没有可见文字，无障碍名称只能由 contentDescription 提供
                     val leftWingDescription = stringResource(R.string.ui_bottom_open_keyboard)
                     Box(
                         // 外层只负责**位置与点击判定**：命中区始终是完整 Touch 大小。
-                        // 旧写法把 scale 挂在外层，副键弹出动画进行到一半时（scale≈0.4）
-                        // 命中区只有 40% 大 —— 手指落上去就像"点不开"（0.0.0.288 真机）。
                         modifier = Modifier
                             .offset(x = leftOffsetDp)
                             .size(Wear.Size.Touch)
                             .clickable(
+                                enabled = !suppressLeftWing,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 role = Role.Button,
@@ -477,14 +499,14 @@ fun BottomInteractiveBlock(
                             .semantics { contentDescription = leftWingDescription },
                         contentAlignment = Alignment.Center
                     ) {
-                        // 内层只负责**视觉**（缩放/透明度），不参与命中判定
+                        // 内层只负责**视觉**（缩放/透明度），不参与命中判定；形变期间隐藏静翼
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     scaleX = 0.4f + 0.6f * leftAlpha
                                     scaleY = 0.4f + 0.6f * leftAlpha
-                                    this.alpha = leftAlpha
+                                    this.alpha = if (suppressLeftWing) 0f else leftAlpha
                                 }
                                 .clip(CircleShape)
                                 .background(Wear.Palette.SurfaceAlt)
@@ -498,7 +520,7 @@ fun BottomInteractiveBlock(
 
                 // 右副键：固定打开会话抽屉 (横向手势已被系统占用，不再按偏好渲染三种图标)
                 if (rightAlpha > 0.02f) {
-                    val rightOffsetDp = (50.dp * rightProgress)
+                    val rightOffsetDp = (WingContainerTransformMath.WingCenterOffsetXDp * rightProgress)
                     val rightWingDescription = stringResource(R.string.ui_bottom_open_sessions)
                     Box(
                         modifier = Modifier
@@ -743,7 +765,7 @@ fun BottomInteractiveBlock(
                 if (rememberable) {
                     RememberAndAllowBand(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .width(approvalRememberWidth)
                             .height(ApprovalRememberBandHeight),
                         onRememberAndAllow = onRememberAndAllow
                     )

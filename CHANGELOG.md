@@ -13,6 +13,12 @@
 
 ## [未发布]
 
+### 左翼形变修复 + 圆屏底翼零裁切 + 设置首屏居中与轻标题动画（0.0.0.306）
+- 左翼→输入框形变修复：`TextInputDialog` 改用 `WingDialogCardMetrics.cardRectDp` 预计算 `endRect` 消除首帧中心卡片跳变；将 `positionProgress`/`sizeProgress` 读取推迟至 `graphicsLayer`/`drawBehind` 避免形变期逐帧重组；为左翼残影的 `MinimalistKeyboardIcon` 增加 `iconCounterScale`（1/scale 反缩放）实现图标连续大小归位；`ChatScreen` 仅在稳态 `Open` 期间卸载底栏、开合途中隐藏静翼且阻止重挂载重播融球珠，消除闪烁与重影。
+- 圆屏底栏防裁切：底栏底距从 `12dp` 抬至 `18dp`、翼水平偏移收至 `49dp`，在 192dp（384px）小圆屏含 5% 过冲时两翼外缘距圆心 ≤93.1dp < 96dp（零裁切）；审批记忆条带 `RememberAndAllowBand` 按底缘圆弦限宽。
+- 设置首屏居中与轻标题动画：`SettingsScreenScaffold` 开启 `centerFirstItem` 后以 `SettingsFirstItemCenter.sectionsTopPaddingDp` 抬足顶部垫高，进入设置时首张分区卡（「连接」）正落屏心（不再卡在两项接缝之间）且 `canScrollBackward == false`；二级页 `SettingsHeaderCard` 随转场进度淡出卡片底并收缩至 `32dp` / `15sp` 轻量居中标题，解决重心偏上。
+- 新增 5 条测试（**1269 / 183 全绿**）；Pixel Watch 2（`42021RTJWWP97H`）录制 `audit-306.mp4` 及 `w-306-settings-root.png` / `w-306-settings-section.png` 真机实证通过。
+
 ### 绒球/融球（Metaball）纯 SDF 连线与断桥回弹（0.0.0.305）
 - 新增纯函数层 `MetaballFieldMath`：polynomial `smoothMin`、断桥阈值 `0.42f`、主球拉伸内收（最多 -6%）与卫星珠撞入外鼓（最多 +7%）曲线、位置/半径双弹簧回吸插值；静止态与 `animationsEnabled=false` 自动关闭 shader。
 - 新增 `MetaballLayer`：纯 SDF 无 blur 的 5 场 AGSL `RuntimeShader`（1 主球 + 2 侧翼 + 2 卫星珠），带 `runCatching` 异常退化兜底；过冲仅走 shader 参数，不碰布局 `scale`。

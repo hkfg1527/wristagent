@@ -135,13 +135,7 @@ fun SettingsScreenScaffold(
     content: TransformingLazyColumnScope.(SilkyMotion) -> Unit,
 ) {
     val effective = rememberSilkyMotion(motion)
-    val density = LocalDensity.current
     val configuration = LocalConfiguration.current
-    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
-    val animated = LocalAnimationsEnabled.current
-    // B2：已经按哪个首项高度锚过屏心。首项高度变了才允许重锚（系统字体缩放等），
-    // 否则一次锚定后不再干预，绝不与用户滚动打架。
-    var anchoredForItemHeightPx by remember { mutableIntStateOf(Int.MIN_VALUE) }
     ScreenScaffold(
         scrollState = state,
         // 官方边键：贴圆下缘的月牙形按钮，列表能往上滚时自己出来
@@ -149,46 +143,26 @@ fun SettingsScreenScaffold(
         timeText = { TimeText() },
         scrollIndicator = { ScrollIndicator(state) },
     ) { contentPadding ->
-        val scaffoldTopPx = with(density) { contentPadding.calculateTopPadding().toPx() }
-        if (centerFirstItem) {
-            LaunchedEffect(screenHeightPx, scaffoldTopPx) {
-                snapshotFlow {
-                    TopRestProbe(
-                        scrolling = state.isScrollInProgress,
-                        canScrollBackward = state.canScrollBackward,
-                        firstItemHeightPx = state.layoutInfo.visibleItems.firstOrNull()?.transformedHeight ?: 0,
-                    )
-                }.collect { probe ->
-                    // 只在「无滚动进行中 + 已在列表起点」时锚定：一旦离开起点
-                    // （canScrollBackward = true）绝不干预，用户滚到哪算哪；
-                    // 回到起点时锚定偏移本身就是起点，无需再动。
-                    if (probe.scrolling || probe.canScrollBackward) return@collect
-                    if (probe.firstItemHeightPx <= 0) return@collect
-                    if (probe.firstItemHeightPx == anchoredForItemHeightPx) return@collect
-                    anchoredForItemHeightPx = probe.firstItemHeightPx
-                    val offset = SettingsFirstItemCenter.anchorScrollOffsetPx(
-                        screenHeightPx,
-                        probe.firstItemHeightPx.toFloat(),
-                        scaffoldTopPx,
-                    )
-                    if (offset < 0) {
-                        // 负的锚点偏移 = 首项落到脚手架顶距之下（屏心），滚动位置仍是列表起点：
-                        // canScrollBackward 保持 false，下拉退出手势的「在顶部」判定不受影响。
-                        // 依据：1.7.1 字节码 requestScrollToItem → snapToItemIndexInternal，
-                        // 构造期对 index >= 0 的偏移原样保留（负偏移受支持）；
-                        // requestAnchorItem 在 1.7.1 不存在（release notes 里属 1.7.0-alpha01）。
-                        if (animated) {
-                            state.animateScrollToItem(0, offset)
-                        } else {
-                            state.requestScrollToItem(0, offset)
-                        }
-                    }
-                }
-            }
+        val layoutDirection = LocalLayoutDirection.current
+        // 首项居中垫高：TransformingLazyColumn 在顶部时会 pinToStart 到 contentPadding.top，
+        // 事后用负偏移会被强行拉回；直接在进入时把首项前的顶部安全垫高给足，即可让第 1 张卡
+        // 精确落在屏心且保持 canScrollBackward == false（下拉退出判定不受影响）。
+        val effectivePadding = if (centerFirstItem) {
+            val centeredTopDp = SettingsFirstItemCenter.sectionsTopPaddingDp(
+                configuration.screenHeightDp.toFloat()
+            ).dp
+            PaddingValues(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                top = maxOf(contentPadding.calculateTopPadding(), centeredTopDp),
+                end = contentPadding.calculateEndPadding(layoutDirection),
+                bottom = contentPadding.calculateBottomPadding(),
+            )
+        } else {
+            contentPadding
         }
         TransformingLazyColumn(
             state = state,
-            contentPadding = contentPadding,
+            contentPadding = effectivePadding,
             modifier = if (rotaryTarget) Modifier.silkyRotary(state) else Modifier,
             userScrollEnabled = userScrollEnabled,
             verticalArrangement = Arrangement.spacedBy(
@@ -200,13 +174,6 @@ fun SettingsScreenScaffold(
         }
     }
 }
-
-/** B2 的静止态观察样本：是否滚动中、是否在列表起点、首项高度。 */
-private data class TopRestProbe(
-    val scrolling: Boolean,
-    val canScrollBackward: Boolean,
-    val firstItemHeightPx: Int,
-)
 
 /**
  * 底部月牙返回键（官方 `EdgeButton`）。

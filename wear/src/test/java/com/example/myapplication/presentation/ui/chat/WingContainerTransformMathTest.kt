@@ -27,8 +27,8 @@ class WingContainerTransformMathTest {
     @Test
     fun wingStartRectOnA240dpScreenMatchesTheLeftWingGeometry() {
         assertEquals(
-            "起始 rect 必须落在左翼（中心 W/2−50, H−41）的 44dp 圆上",
-            Rect(48f, 177f, 92f, 221f),
+            "起始 rect 必须落在左翼（中心 W/2−49, H−47）的 44dp 圆上",
+            Rect(49f, 171f, 93f, 215f),
             wingStart
         )
     }
@@ -36,10 +36,29 @@ class WingContainerTransformMathTest {
     @Test
     fun wingStartRectFollowsTheScreenSizeInsteadOfHardcoding() {
         assertEquals(
-            "192dp 屏（WearTokens 实测版面）：中心 (46,151)，同一套常数推导",
-            Rect(24f, 129f, 68f, 173f),
+            "192dp 屏（WearTokens 实测版面）：中心 (47,145)，同一套常数推导",
+            Rect(25f, 123f, 69f, 167f),
             WingContainerTransformMath.wingStartRectDp(192.dp, 192.dp)
         )
+    }
+
+    @Test
+    fun bothWingsFitInsideRoundScreenWithoutClippingEvenWithOvershoot() {
+        assertTrue(
+            "192dp 圆屏含 5% 过冲时两翼外缘不得超出 96dp 半径",
+            WingContainerTransformMath.wingFitsInsideRoundScreen(192.dp, 192.dp, overshootMultiplier = 1.05f)
+        )
+        assertTrue(
+            "240dp 圆屏含 5% 过冲时两翼外缘不得超出 120dp 半径",
+            WingContainerTransformMath.wingFitsInsideRoundScreen(240.dp, 240.dp, overshootMultiplier = 1.05f)
+        )
+    }
+
+    @Test
+    fun iconCounterScaleKeepsGlyphSizeStableAndSafe() {
+        assertEquals(1f, WingContainerTransformMath.iconCounterScale(1f), 1e-4f)
+        assertEquals(4f, WingContainerTransformMath.iconCounterScale(0.25f), 1e-4f)
+        assertEquals(5f, WingContainerTransformMath.iconCounterScale(0.05f), 1e-4f)
     }
 
     @Test

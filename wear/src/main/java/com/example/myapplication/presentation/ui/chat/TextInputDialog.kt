@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -83,6 +84,8 @@ internal fun TextInputDialog(
     onCancel: () -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 形变相位回调：(steadyOpen, morphActive) 供 ChatScreen 衔接底栏与左翼显隐，避免开合闪跳。 */
+    onMorphPhaseChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
     /**
      * 语音入口：唯一保留的显式起麦方式之一（另一处是底栏主键按住说话）。
      *
@@ -107,26 +110,30 @@ internal fun TextInputDialog(
                 if (phase != MorphPhase.Open) {
                     closingTextSnapshot = ""
                     phase = MorphPhase.Opening
+                    onMorphPhaseChanged(false, true)
                     runMorphTo(positionProgress, sizeProgress, 1f, animationsEnabled)
                     phase = MorphPhase.Open
+                    onMorphPhaseChanged(true, false)
                 }
             }
 
             phase != MorphPhase.Hidden -> {
                 if (phase != MorphPhase.Closing) closingTextSnapshot = draft.text
                 phase = MorphPhase.Closing
+                onMorphPhaseChanged(false, true)
                 runMorphTo(positionProgress, sizeProgress, 0f, animationsEnabled)
                 phase = MorphPhase.Hidden
+                onMorphPhaseChanged(false, false)
             }
         }
     }
 
-    if (phase == MorphPhase.Hidden) {
+    if (phase == MorphPhase.Hidden && !visible) {
         // 宿主仍无条件组合，但完全隐藏时零像素出场
         return
     }
 
-    val isClosing = phase == MorphPhase.Closing
+    val isClosing = phase == MorphPhase.Closing || (!visible && phase != MorphPhase.Hidden)
     // 返回键只关弹窗，绝不退 Activity；收起途中仍拦住返回：防双触发，也不把 Back 透传出去
     BackHandler(enabled = visible || isClosing) {
         if (!isClosing) {
@@ -140,18 +147,19 @@ internal fun TextInputDialog(
     val screenWidthDp = (windowPx.width / density.density).dp
     val screenHeightDp = (windowPx.height / density.density).dp
     val wingStartRect = WingContainerTransformMath.wingStartRectDp(screenWidthDp, screenHeightDp)
-    // 卡片最终 rect 由布局实测（px→dp）。graphicsLayer 不改布局尺寸，
-    // 量到的是未变换的最终位置；首帧未量到时退化为翼 rect（届时 alpha≈0 不可见）
+    // 预计算最终卡片 rect：首帧无需等 onGloballyPositioned 就能定位，消除首帧中心卡片闪跳；
+    // 若弹出 IME 压缩父约束，再由 onGloballyPositioned 实测覆盖。
+    val defaultEndRect = WingDialogCardMetrics.cardRectDp(screenWidthDp, screenHeightDp)
     val measuredEndRect = remember { mutableStateOf<Rect?>(null) }
-    val endRect = measuredEndRect.value ?: wingStartRect
-    val morph = WingContainerTransformMath.morphTransformOf(
-        start = wingStartRect,
-        end = endRect,
-        positionProgress = positionProgress.value,
-        sizeProgress = sizeProgress.value
-    )
-    // 圆角随尺寸通道从翼圆 22dp 长到卡 24dp；只在形变期逐帧变化，稳态不再重组
-    val arcShape = RoundedCornerShape(WingContainerTransformMath.arcRadiusDp(sizeProgress.value))
+    val currentMorph: () -> WingMorphTransform = {
+        val endRect = measuredEndRect.value ?: defaultEndRect
+        WingContainerTransformMath.morphTransformOf(
+            start = wingStartRect,
+            end = endRect,
+            positionProgress = positionProgress.value,
+            sizeProgress = sizeProgress.value
+        )
+    }
     val shownText = if (isClosing) closingTextSnapshot else draft.text
 
     fun closeWithSnapshot(action: () -> Unit) {
@@ -161,11 +169,14 @@ internal fun TextInputDialog(
 
     // M3E 卡片语言：官方 colorScheme（含运行时强调色）与 shape 档只在这个主题里成立
     WearMaterialTheme {
+        val cardColor = MaterialTheme.colorScheme.surfaceContainer
         Box(
             modifier = modifier
                 .fillMaxSize()
-                // 遮罩：基线 × 0.9，随位移进度淡入淡出
-                .background(Wear.Palette.Bg.copy(alpha = morph.scrimAlpha))
+                // 遮罩与边框/位移/圆角全部推迟到绘制/图层阶段读取 Animatable，杜绝形变期逐帧重组输入法树
+                .drawBehind {
+                    drawRect(Wear.Palette.Bg.copy(alpha = currentMorph().scrimAlpha))
+                }
                 // 外层承接口感遮罩，内容整体抬到输入法上沿之上；
                 // 卡片自身的官方边距已烘焙进下面的固定尺寸，这里不再叠一层 padding
                 .imePadding(),
@@ -188,9 +199,13 @@ internal fun TextInputDialog(
                         )
                     }
             ) {
-                // 形变层：内容位于最终 rect，形变期逐帧只做 graphicsLayer（不触发 re-layout）
+                // 形变层：内容位于最终 rect，形变期逐帧只做 graphicsLayer（不触发 re-layout 与重组）
                 Box(
                     modifier = Modifier.graphicsLayer {
+                        val morph = currentMorph()
+                        val cornerRadius = WingContainerTransformMath.arcRadiusDp(sizeProgress.value)
+                        shape = RoundedCornerShape(cornerRadius)
+                        clip = true
                         scaleX = morph.scaleX
                         scaleY = morph.scaleY
                         transformOrigin = TransformOrigin.Center
@@ -198,40 +213,49 @@ internal fun TextInputDialog(
                         translationY = morph.translationY * density.density
                     }
                 ) {
-                    // 卡面：M3E 卡片语言（surfaceContainer + 1dp 发丝线），圆角从翼圆长到 24dp
+                    // 卡面：随尺寸进度淡出过渡到左翼 AltSurface 圆面，消除退出终点跳变
                     Box(
                         modifier = Modifier
-                            .clip(arcShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .border(
-                                1.dp,
-                                Wear.Palette.Border.copy(alpha = morph.borderAlpha),
-                                arcShape
-                            )
+                            .fillMaxSize()
+                            .drawBehind {
+                                val morph = currentMorph()
+                                val surfaceAlpha = (sizeProgress.value / 0.18f).coerceIn(0f, 1f)
+                                drawRect(cardColor.copy(alpha = surfaceAlpha))
+                                val cornerPx = WingContainerTransformMath.arcRadiusDp(sizeProgress.value).toPx()
+                                drawRoundRect(
+                                    color = Wear.Palette.Border.copy(alpha = morph.borderAlpha),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx, cornerPx),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                                )
+                            }
                     ) {
-                        // 翼残影层：形变起点就是左翼圆（SurfaceAlt 底 + 键盘字形），
-                        // 随位移进度让位给正文 —— 翼与卡是同一个容器的两个状态
+                        // 翼残影层：形变起点就是左翼圆（SurfaceAlt 底 + 反缩放键盘字形），
+                        // 键盘图标用 iconCounterScale 抵消容器缩小，退场时保持 15×11dp 顺滑归位
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .graphicsLayer { alpha = morph.wingGlyphAlpha }
+                                .graphicsLayer { alpha = currentMorph().wingGlyphAlpha }
                                 .clip(CircleShape)
                                 .background(Wear.Palette.SurfaceAlt)
-                                .border(
-                                    1.dp,
-                                    Wear.Palette.Border.copy(alpha = morph.borderAlpha),
-                                    CircleShape
-                                ),
+                                .border(1.dp, Wear.Palette.Border, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            MinimalistKeyboardIcon(tint = Wear.Palette.TextSecondary)
+                            Box(
+                                modifier = Modifier.graphicsLayer {
+                                    val morph = currentMorph()
+                                    scaleX = WingContainerTransformMath.iconCounterScale(morph.scaleX)
+                                    scaleY = WingContainerTransformMath.iconCounterScale(morph.scaleY)
+                                }
+                            ) {
+                                MinimalistKeyboardIcon(tint = Wear.Palette.TextSecondary)
+                            }
                         }
 
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(Wear.Space.Md)
-                                .graphicsLayer { alpha = morph.contentAlpha },
+                                .graphicsLayer { alpha = currentMorph().contentAlpha },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             // 官方 AlertDialogDefaults.VerticalArrangement = spacedBy(4.dp)：内容组间距收紧
                             verticalArrangement = Arrangement.spacedBy(Wear.Space.Xs)

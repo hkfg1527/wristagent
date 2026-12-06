@@ -64,4 +64,16 @@ class SettingsFirstItemCenterTest {
         assertEquals(0, SettingsFirstItemCenter.anchorScrollOffsetPx(384f, 0f, 28f))
         assertEquals(0, SettingsFirstItemCenter.anchorScrollOffsetPx(384f, -1f, 28f))
     }
+
+    @Test
+    fun sectionsTopPaddingCentersFirstSectionOnWatchAndEmulator() {
+        val watchTop = SettingsFirstItemCenter.sectionsTopPaddingDp(screenHeightDp = 192f)
+        assertEquals(48f, watchTop, 0.01f)
+        // 复核：48 + header(20) + gap(4) + halfRow(24) = 96dp（192dp 屏心）
+        assertEquals(96f, watchTop + 20f + 4f + 24f, 0.01f)
+
+        val emuTop = SettingsFirstItemCenter.sectionsTopPaddingDp(screenHeightDp = 240f)
+        assertEquals(72f, emuTop, 0.01f)
+        assertEquals(120f, emuTop + 20f + 4f + 24f, 0.01f)
+    }
 }

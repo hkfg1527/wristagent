@@ -1,5 +1,6 @@
 package com.example.myapplication.presentation.ui.chat
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -38,4 +39,11 @@ object WingDialogCardMetrics {
 
     /** 卡片高：屏高减去上下官方垂直边距。 */
     fun cardHeightDp(screenHeight: Dp): Dp = screenHeight - verticalMarginDp(screenHeight) * 2f
+
+    /** 卡片在屏幕上的预估最终 rect（dp 系），首帧无需等待 onGloballyPositioned 即可直接定位。 */
+    fun cardRectDp(screenWidth: Dp, screenHeight: Dp): Rect {
+        val mx = horizontalMarginDp(screenWidth).value
+        val my = verticalMarginDp(screenHeight).value
+        return Rect(mx, my, screenWidth.value - mx, screenHeight.value - my)
+    }
 }

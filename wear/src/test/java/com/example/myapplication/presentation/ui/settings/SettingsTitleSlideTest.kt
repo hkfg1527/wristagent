@@ -149,4 +149,18 @@ class SettingsTitleSlideTest {
         assertFalse(headerMorphActive(hasSharedScope = false, animationsEnabled = true))
         assertFalse(headerMorphActive(hasSharedScope = false, animationsEnabled = false))
     }
+
+    @Test
+    fun headerCardShrinksAndFadesContainerToLightweightHeader() {
+        assertEquals(1f, SettingsHeaderMorphMath.containerAlpha(0f), 1e-4f)
+        assertEquals(0.5f, SettingsHeaderMorphMath.containerAlpha(0.5f), 1e-4f)
+        assertEquals(0f, SettingsHeaderMorphMath.containerAlpha(1f), 1e-4f)
+        assertEquals(0f, SettingsHeaderMorphMath.containerAlpha(1.2f), 1e-4f)
+
+        assertEquals(48f, SettingsHeaderMorphMath.visualHeightDp(0f), 1e-4f)
+        assertEquals(40f, SettingsHeaderMorphMath.visualHeightDp(0.5f), 1e-4f)
+        assertEquals(32f, SettingsHeaderMorphMath.visualHeightDp(1f), 1e-4f)
+        assertEquals(12f, SettingsHeaderMorphMath.verticalPaddingDp(0f), 1e-4f)
+        assertEquals(4f, SettingsHeaderMorphMath.verticalPaddingDp(1f), 1e-4f)
+    }
 }

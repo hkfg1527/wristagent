@@ -881,6 +881,12 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
   - `50th gpu percentile: 2ms`、`90th gpu percentile: 6ms`、`95th gpu percentile: 8ms`、`Slow bitmap uploads: 0`
 - 视频审计 `.dsh-shots/audit-305.mp4`（12s 实机录屏）：暴露 3 项视觉待修（左翼退场弹窗重影闪跳、底栏两翼圆周被 192dp 圆屏裁切、设置进入居中落在两项接缝之间），已全部列入 `PROJECT-2026-12-06.md` §10 的 M2.6 轮次。
 
+## 0.0.0.306 · M2.6 左翼形变 + 圆屏零裁切 + 设置居中/轻标题（Pixel Watch 2 / 384×384）
+- `.dsh-shots/audit-306.mp4`（12s 实机录屏）：底栏两翼完整落在 192dp 圆内、无裁切；左翼开合顺滑、图标保持清晰尺寸归位且关闭无闪跳重影。
+- `.dsh-shots/w-306-settings-root.png`：进入设置首屏时「连接 7 项」正居中于屏心（`y=192px`），不再卡在「连接」与「MCP」接缝之间。
+- `.dsh-shots/w-306-settings-section.png`：二级页标题「连接」随转场淡出卡片背景并收缩为轻量居中标题，上方重心显著减轻。
+
+
 
 
 

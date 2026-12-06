@@ -21,6 +21,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.example.myapplication.presentation.ui.scroll.SilkyMotion
@@ -395,6 +397,26 @@ private fun rememberHeaderMorphProgress(scope: SettingsSharedScope): Float {
  *
  * [morph] 非空 = 参与容器变形：标题样式与水平对齐随转场进度连续插值（修复①②）。
  */
+/**
+ * 二级页标题卡变形时的轻量化纯数学：
+ * - 转场进度 p=0（刚从分区卡抬起）保留完整卡片底与 48dp 高；
+ * - 随着 p->1 落定为轻量居中标题：背景渐淡至透明、最小高度缩到 32dp、内边距收窄，
+ *   降低二级菜单顶部重心，把视觉焦点让给下面的设置条目。
+ */
+internal object SettingsHeaderMorphMath {
+    fun containerAlpha(progress: Float): Float = 1f - progress.coerceIn(0f, 1f)
+
+    fun visualHeightDp(progress: Float, startDp: Float = 48f, endDp: Float = 32f): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return startDp + (endDp - startDp) * p
+    }
+
+    fun verticalPaddingDp(progress: Float, startDp: Float = 12f, endDp: Float = 4f): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return startDp + (endDp - startDp) * p
+    }
+}
+
 @Composable
 internal fun SettingsHeaderCard(
     title: String,
@@ -403,7 +425,9 @@ internal fun SettingsHeaderCard(
     light: Boolean = false,
     morph: SettingsHeaderMorph? = null,
 ) {
-    val sizing = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight)
+    val visualHeight = morph?.let { SettingsHeaderMorphMath.visualHeightDp(it.progress).dp }
+        ?: if (light) 34.dp else SettingsLayout.RowMinHeight
+    val sizing = modifier.fillMaxWidth().heightIn(min = visualHeight)
     if (light) {
         Box(
             modifier = sizing.then(
@@ -412,6 +436,22 @@ internal fun SettingsHeaderCard(
             contentAlignment = Alignment.Center,
         ) {
             SettingsHeaderTitle(title, morph)
+        }
+    } else if (morph != null) {
+        val bgAlpha = SettingsHeaderMorphMath.containerAlpha(morph.progress)
+        val vPad = SettingsHeaderMorphMath.verticalPaddingDp(morph.progress).dp
+        val colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = bgAlpha)
+        )
+        val padding = PaddingValues(horizontal = 12.dp, vertical = vPad)
+        if (onClick == null) {
+            Card(modifier = sizing, colors = colors, contentPadding = padding) {
+                SettingsHeaderTitle(title, morph)
+            }
+        } else {
+            Card(onClick = onClick, modifier = sizing, colors = colors, contentPadding = padding) {
+                SettingsHeaderTitle(title, morph)
+            }
         }
     } else if (onClick == null) {
         Card(modifier = sizing) { SettingsHeaderTitle(title, morph) }
@@ -424,12 +464,11 @@ internal fun SettingsHeaderCard(
  * 标题文字：一行、超长省略、水平居中。
  *
  * 参与变形时（[morph] 非空）：样式走 [SettingsMorphText.transitionTextStyle] 的连续曲线
- * （起点 = 源卡标题样式，终点 = bodyLarge，两端与现状逐字段一致），水平对齐交给
- * [settingsTitleSlide] 的位移插值 —— 全程没有任何离散的布局切换。
+ * （终点收缩为更轻的 bodyMedium 15sp），水平对齐交给 [settingsTitleSlide] 的位移插值。
  */
 @Composable
 private fun SettingsHeaderTitle(title: String, morph: SettingsHeaderMorph? = null) {
-    val endStyle = MaterialTheme.typography.bodyLarge
+    val endStyle = if (morph != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
     val style = morph
         ?.let { SettingsMorphText.transitionTextStyle(it.startStyle, endStyle, it.progress) }
         ?: endStyle

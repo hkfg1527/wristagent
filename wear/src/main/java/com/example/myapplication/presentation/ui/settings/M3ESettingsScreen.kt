@@ -219,11 +219,8 @@ private fun M3ESectionsPage(
     scope: SettingsSharedScope?,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // centerFirstItem 暂停启用：TLC 锚点会把 contentPadding 变化自动补偿掉、
-        // 运行期与构造期的负锚点偏移实测都被忽略（真机三探针证据，见 PROJECT-2026-12-06 R1）。
-        // 判定与几何保留在 SettingsFirstItemCenter，等换锚点方案（更高版库 requestAnchorItem
-        // 或自绘首帧布局）再接回。
-        SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
+        // 首屏居中垫高：让首张分区卡（「连接」）进入设置时精确落于屏心，不卡在两张卡的接缝之间。
+        SettingsScreenScaffold(state = state, onBack = onBack, centerFirstItem = true) { motion ->
             item(key = "header") {
                 SettingsRowFrame(index = 0, motion = motion) {
                     SettingsGroupLabel(stringResource(R.string.settings_title))

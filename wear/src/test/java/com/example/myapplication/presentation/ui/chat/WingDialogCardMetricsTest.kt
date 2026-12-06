@@ -77,4 +77,17 @@ class WingDialogCardMetricsTest {
         // 硬约束：行高 ≥ 48dp（按钮 44dp 是 Brief 明示的例外，输入行不吃这个例外）
         assertEquals(48.dp, WingDialogCardMetrics.MinInputRowHeightDp)
     }
+
+    @Test
+    fun cardRectMatchesOfficialHorizontalAndVerticalMargins() {
+        val rect240 = WingDialogCardMetrics.cardRectDp(240.dp, 240.dp)
+        assertEquals(12.48f, rect240.left, 1e-2f)
+        assertEquals(24f, rect240.top, 1e-2f)
+        assertEquals(227.52f, rect240.right, 1e-2f)
+        assertEquals(216f, rect240.bottom, 1e-2f)
+
+        val rect192 = WingDialogCardMetrics.cardRectDp(192.dp, 192.dp)
+        assertEquals(9.984f, rect192.left, 1e-2f)
+        assertEquals(19.2f, rect192.top, 1e-2f)
+    }
 }

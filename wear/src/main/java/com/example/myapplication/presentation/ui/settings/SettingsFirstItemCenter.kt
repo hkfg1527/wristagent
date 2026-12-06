@@ -37,4 +37,19 @@ object SettingsFirstItemCenter {
         val distanceBelowPadding = (screenHeightPx - firstItemHeightPx) / 2f - existingTopPaddingPx
         return if (distanceBelowPadding > 0f) -round(distanceBelowPadding).toInt() else 0
     }
+
+    /**
+     * 设置根页首屏居中所需的顶部安全垫高（dp）：让第 1 张分区卡（「连接」）在 pinToStart() 下
+     * 首帧中心精确落在屏心，同时保持 canScrollBackward == false。
+     */
+    fun sectionsTopPaddingDp(
+        screenHeightDp: Float,
+        firstSectionHeightDp: Float = 48f,
+        groupHeaderHeightDp: Float = 20f,
+        rowSpacingDp: Float = 4f,
+    ): Float {
+        if (screenHeightDp <= 0f || firstSectionHeightDp <= 0f) return 0f
+        return (screenHeightDp / 2f - firstSectionHeightDp / 2f - groupHeaderHeightDp - rowSpacingDp)
+            .coerceAtLeast(0f)
+    }
 }
