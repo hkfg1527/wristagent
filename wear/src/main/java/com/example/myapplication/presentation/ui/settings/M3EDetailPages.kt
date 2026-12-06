@@ -3,7 +3,10 @@ package com.example.myapplication.presentation.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -21,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -31,12 +35,14 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Slider
 import androidx.wear.compose.material3.StepperLevelIndicator
 import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.presentation.RotaryBus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
@@ -204,6 +210,10 @@ fun M3EChoicePage(
  * **密钥行永远从空开始**（原文不参与回填）；非密钥行用现值起步，改一个字符不必整串重打，
  * 也不会因为"直接点保存"把已有值清空。
  * 不自动聚焦：表上键盘是整屏的，一进页就弹键盘会把页面本身盖住 —— 先看清再决定要不要改。
+ *
+ * **输入框不撤**。只有手表、没有手机的人也必须能改这些字段，所以"去网页端改"只能是提示，
+ * 不能是唯一入口（用户 2026-12-06 明确否掉过"手表不可输入"的写法）。页面上同时给字符数：
+ * 长提示词写到哪一步，是这一页唯一能自己判断"该换设备了"的依据。
  */
 @Composable
 fun M3ETextPage(
@@ -272,8 +282,22 @@ fun M3ETextPage(
                 }
             }
         }
+        if (!secret) {
+            item(key = "count") {
+                SettingsRowFrame(index = 2, motion = motion) {
+                    Text(
+                        text = stringResource(R.string.settings_text_chars, draft.length),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
         item(key = "save") {
-            SettingsRowFrame(index = 2, motion = motion) {
+            SettingsRowFrame(index = 3, motion = motion) {
                 SettingsNavRow(
                     title = stringResource(R.string.settings_action_save),
                     value = "",
@@ -284,9 +308,32 @@ fun M3ETextPage(
                 )
             }
         }
+        // 输入框留在手表上（只有手表的人也得能改），只是把更长的编辑路径指出来：
+        // 圆屏上敲一屏文本是"能用但难受"，网页控制台才是这类字段的主场。
+        //
+        // 密钥行不给这条提示：那等于把"填密钥"引到局域网明文 HTTP + 4 位码的控制台上，
+        // 安全账不划算；而且密钥既不长、也不是长文本场景。
+        //
+        // 字符数同理不给密钥行：那一页的输入框**永远从空开始**（原文不回填），
+        // 显示"0 字符"会让人以为密钥是空的，一保存就等于清掉。
+        if (!secret) {
+            item(key = "web") {
+                SettingsRowFrame(index = 4, motion = motion) {
+                    Text(
+                        text = stringResource(R.string.settings_text_web_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
         if (hint != null) {
             item(key = "hint") {
-                SettingsRowFrame(index = 3, motion = motion) {
+                SettingsRowFrame(index = 5, motion = motion) {
                     Text(
                         text = hint,
                         style = MaterialTheme.typography.bodySmall,
@@ -301,6 +348,138 @@ fun M3ETextPage(
         }
     }
 }
+
+/**
+ * 只读信息页（网页控制台）：访问码 + 监听地址。
+ *
+ * 为什么不挤在列表行里：`ip:port` 在 192dp 的行右半列会被截成 `192.16…`，而这一页的
+ * 全部价值就是「能被读出来、照着敲进手机浏览器」—— 所以访问码用 displaySmall、地址用
+ * bodyLarge，都居中、都不省略。
+ *
+ * 复制挂在**整张卡**上，不另起一行按钮：192dp 竖着只放得下两张卡，
+ * 多一行就会把它挤进底部约 40px 的触摸死角，用户进来第一眼恰好按不到（真机量过）。
+ *
+ * 访问码与地址**必须在同一张卡里**：分成两张时地址会被挤到圆屏下缘那条窄弦上，
+ * `192.168.167.239:8080` 二十个字符当场被裁成 `192.168.167.239:80`（真机量过）。
+ *
+ * 服务没在跑时**不给复制动作**：半个地址打开只会得到 401，用户会以为服务坏了。
+ */
+@Composable
+fun M3EInfoPage(
+    item: SettingItem,
+    control: SettingControl.Info,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val state = rememberTransformingLazyColumnState()
+    val summaryRes = item.summaryRes
+    val summary = if (summaryRes != null) stringResource(summaryRes) else null
+    val copyLabel = stringResource(item.titleRes)
+    // Wear 上复制完不会弹系统提示（那枚剪贴板气泡只在手机上出现），所以这一页必须自己回执：
+    // 否则点下去除了"什么都没发生"没有第二种可能。回执借用底部那行说明的位置，不加新行。
+    //
+    // 计时用**递增序号**而不是布尔：1.4 秒内连点时布尔不变，计时器不会重启，
+    // 「已复制」会在第一次点击后就提前消失，看起来像第二次没生效。
+    var flashRes by remember(item.key) { mutableStateOf<Int?>(null) }
+    var flashSeq by remember(item.key) { mutableStateOf(0) }
+    LaunchedEffect(flashSeq) {
+        if (flashSeq > 0) {
+            delay(FlashDurationMs)
+            flashRes = null
+        }
+    }
+    val flash = flashRes
+    val feedback = if (flash != null) stringResource(flash) else summary
+    val code = control.code.ifBlank { stringResource(R.string.settings_console_code_missing) }
+    val address = control.address.ifBlank { stringResource(R.string.settings_console_not_running) }
+    val copyable = control.copyText.isNotBlank()
+
+    SettingsScreenScaffold(state = state, onBack = onBack, centered = true) { motion ->
+        item(key = "title") {
+            SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
+        }
+        item(key = "console") {
+            SettingsRowFrame(index = 1, motion = motion) {
+                val box = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = SettingsLayout.RowMinHeight)
+                val body: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_console_code_label),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = code,
+                                style = MaterialTheme.typography.displaySmall,
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            text = address,
+                            // bodyLarge 在卡片内边距里放不下 20 个字符（真机实测会少最后一位），
+                            // 降一档刚好整行放下 —— 这一页存在的意义就是"不被截断"。
+                            // 仍然显式给 Ellipsis：万一以后地址更长或系统字体放大，至少看得出被截了，
+                            // 而不是静默少一位数字。
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                if (copyable) {
+                    Card(
+                        onClick = {
+                            flashRes = if (
+                                context.copySettingText(copyLabel, control.copyText)
+                            ) {
+                                context.vibrateTick()
+                                R.string.settings_console_copied
+                            } else {
+                                // 失败也必须说一声：点了整张卡却毫无变化，比没这个功能更糟
+                                R.string.settings_console_copy_failed
+                            }
+                            flashSeq++
+                        },
+                        modifier = box,
+                    ) { body() }
+                } else {
+                    // 同一个 `Card` 的另一个重载（没有 onClick 的那个），不是另一套组件
+                    Card(modifier = box) { body() }
+                }
+            }
+        }
+        if (feedback != null) {
+            item(key = "feedback") {
+                SettingsRowFrame(index = 2, motion = motion) {
+                    Text(
+                        text = feedback,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 「已复制」/「复制失败」这两个回执在屏幕上停留多久。 */
+private const val FlashDurationMs = 1_400L
 
 /** 官方 `Slider` 的 `steps` 是"两端之间的中间档数"，所以是区间数减一。 */
 internal fun sliderSteps(control: SettingControl.Number): Int =
@@ -342,5 +521,9 @@ internal fun settingValueText(item: SettingItem): String = when (val control = i
         !control.secret -> control.display.ifBlank { stringResource(R.string.settings_value_empty) }
         control.display == MASKED_SECRET -> stringResource(R.string.settings_value_secret_set)
         else -> stringResource(R.string.settings_value_secret_unset)
+    }
+    // 只读行：地址本身（行右半列放不下会省略，详情页里是完整的）
+    is SettingControl.Info -> control.address.ifBlank {
+        stringResource(R.string.settings_console_not_running)
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -55,6 +56,11 @@ fun M3ESettingsScreen(
     fun refresh() {
         values = store.snapshot()
     }
+
+    // 控制台的地址与访问码是**运行时事实**（服务可能刚起来、端口可能刚从 8080 漂到 8081），
+    // 而这份快照平时只在用户操作后重取。层级一变就补取一次：进入「网页控制台」详情页时
+    // 看到的一定是当下的真实值，不必靠"再拨一下开关"把它刷新出来。
+    LaunchedEffect(route) { refresh() }
 
     // 阀门只是为了"这一页在时，Activity 层送来的表冠增量别漏到聊天页"。
     // 真正驱动滚动的是 silkyRotary（官方 rotaryScrollable + 吸附）。
@@ -166,6 +172,12 @@ fun M3ESettingsScreen(
                             route = sections.sectionOfKey(item.key)?.let { M3ERoute.Section(it.id) }
                                 ?: M3ERoute.Sections
                         }
+
+                        is SettingControl.Info -> M3EInfoPage(
+                            item = item,
+                            control = control,
+                            onBack = back,
+                        )
                     }
                 }
             }

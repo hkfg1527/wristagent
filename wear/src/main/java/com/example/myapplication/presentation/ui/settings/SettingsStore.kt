@@ -1,12 +1,17 @@
 package com.example.myapplication.presentation.ui.settings
 
 import android.content.Context
+import android.os.SystemClock
 import com.example.myapplication.agent.AgentPreferences
 import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.agent.ReplyStyle
 import com.example.myapplication.agent.SettingsChangeBus
 import com.example.myapplication.agent.TtsQueueMode
+import com.example.myapplication.agent.remote.ConsoleServer
+import com.example.myapplication.agent.remote.ConsoleTokenStore
 import com.example.myapplication.appearance.SettingsStyle
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import kotlin.math.roundToInt
 
 /**
@@ -27,47 +32,87 @@ class SettingsStore(context: Context) {
     private val prefs = AgentPreferences(appContext)
 
     /** 仓库 -> 快照。密钥只读"是否已设置"，**不读原文**。 */
-    fun snapshot(): SettingsValues = SettingsValues(
-        baseUrl = prefs.baseUrl,
-        apiKeySet = prefs.apiKey.isNotEmpty(),
-        modelName = prefs.modelName,
-        modelOptions = ModelCatalog
-            .entriesFromCache(prefs.cachedRemoteModels, prefs.modelCatalogFromRemote)
-            .map { it.id },
-        requestTimeoutSeconds = prefs.requestTimeoutSeconds,
-        requestRetries = prefs.requestRetries,
-        wifiOnly = prefs.wifiOnlyRequests,
-        mcpEndpoint = prefs.mcpEndpoint,
-        mcpEnabled = prefs.isMcpEnabled,
-        temperature = prefs.temperature,
-        samplingTopP = prefs.samplingTopP,
-        maxOutputTokens = prefs.maxOutputTokens,
-        reasoningEffort = ReasoningEffort.fromStored(prefs.reasoningEffort),
-        replyStyle = ReplyStyle.fromStored(prefs.replyStyle),
-        defaultThinking = prefs.defaultThinkingEnabled,
-        showThoughtChain = prefs.showThoughtChain,
-        maxContextTurns = prefs.maxContextTurns,
-        stream = prefs.streamMode,
-        autoCompress = prefs.autoCompressContext,
-        compressThreshold = prefs.historyCompressThreshold,
-        toolDeviceStatus = prefs.toolDeviceStatusEnabled,
-        toolVibrate = prefs.toolVibrateEnabled,
-        toolWeather = prefs.toolWeatherEnabled,
-        toolWebSearch = prefs.toolWebSearchEnabled,
-        asr = prefs.asrEnabled,
-        autoSpeak = prefs.autoSpeakReplies,
-        ttsSpeechRate = prefs.ttsSpeechRate,
-        ttsVolume = prefs.ttsVolume,
-        ttsQueue = prefs.ttsQueueMode,
-        style = prefs.settingsStyle,
-        rotaryGain = prefs.rotaryScrollGain,
-        haptics = prefs.hapticsEnabled,
-        hapticAmplitude = prefs.hapticAmplitude,
-        animations = prefs.animationsEnabled,
-        compact = prefs.compactMode,
-        memoryEnabled = prefs.memoryEnabled,
-        systemPrompt = prefs.customSystemPrompt,
-    )
+    fun snapshot(): SettingsValues {
+        val facts = consoleFacts()
+        return SettingsValues(
+            baseUrl = prefs.baseUrl,
+            apiKeySet = prefs.apiKey.isNotEmpty(),
+            modelName = prefs.modelName,
+            modelOptions = ModelCatalog
+                .entriesFromCache(prefs.cachedRemoteModels, prefs.modelCatalogFromRemote)
+                .map { it.id },
+            requestTimeoutSeconds = prefs.requestTimeoutSeconds,
+            requestRetries = prefs.requestRetries,
+            wifiOnly = prefs.wifiOnlyRequests,
+            consoleAddress = facts.address,
+            consoleCode = facts.code,
+            mcpEndpoint = prefs.mcpEndpoint,
+            mcpEnabled = prefs.isMcpEnabled,
+            temperature = prefs.temperature,
+            samplingTopP = prefs.samplingTopP,
+            maxOutputTokens = prefs.maxOutputTokens,
+            reasoningEffort = ReasoningEffort.fromStored(prefs.reasoningEffort),
+            replyStyle = ReplyStyle.fromStored(prefs.replyStyle),
+            defaultThinking = prefs.defaultThinkingEnabled,
+            showThoughtChain = prefs.showThoughtChain,
+            maxContextTurns = prefs.maxContextTurns,
+            stream = prefs.streamMode,
+            autoCompress = prefs.autoCompressContext,
+            compressThreshold = prefs.historyCompressThreshold,
+            toolDeviceStatus = prefs.toolDeviceStatusEnabled,
+            toolVibrate = prefs.toolVibrateEnabled,
+            toolWeather = prefs.toolWeatherEnabled,
+            toolWebSearch = prefs.toolWebSearchEnabled,
+            asr = prefs.asrEnabled,
+            autoSpeak = prefs.autoSpeakReplies,
+            ttsSpeechRate = prefs.ttsSpeechRate,
+            ttsVolume = prefs.ttsVolume,
+            ttsQueue = prefs.ttsQueueMode,
+            style = prefs.settingsStyle,
+            rotaryGain = prefs.rotaryScrollGain,
+            haptics = prefs.hapticsEnabled,
+            hapticAmplitude = prefs.hapticAmplitude,
+            animations = prefs.animationsEnabled,
+            compact = prefs.compactMode,
+            memoryEnabled = prefs.memoryEnabled,
+            systemPrompt = prefs.customSystemPrompt,
+        )
+    }
+
+    /** 控制台的两个运行时事实：监听地址与服务端认可的访问码。 */
+    private class ConsoleFacts(val address: String, val code: String)
+
+    private var consoleCache: ConsoleFacts? = null
+    private var consoleCacheAt = 0L
+
+    /**
+     * 读控制台的运行时事实。
+     *
+     * 端口读 [ConsoleServer.port]（**真正绑上的**那个，8080 被占时是 8081/8082），服务没在跑时留空；
+     * 访问码走 [ConsoleTokenStore.getOrCreate]：控制台的服务端是在**第一个请求**里才懒生成码的，
+     * 若这里也只读不建，用户会看见一个空白的访问码框，而服务其实早就起来了。
+     *
+     * **必须缓存**。这个方法挂在 [snapshot] 上，而 [snapshot] 在终端外观里是"每按一次确认键、
+     * 每滚一格表冠"都会跑：`NetworkInterface` 全量枚举 + 一次 prefs `commit` 放在那条路径上，
+     * 拖动时会连续枚举网卡几十次。缓存 [ConsoleFactsTtlMs] 毫秒，够让"刚启动的服务"在一秒内被看见，
+     * 又不至于让滚动路径反复付这笔钱。
+     */
+    private fun consoleFacts(): ConsoleFacts {
+        val now = SystemClock.elapsedRealtime()
+        val cached = consoleCache
+        if (cached != null && now - consoleCacheAt < ConsoleFactsTtlMs) return cached
+        val server = ConsoleServer.peek()
+        val port = if (server != null && server.isRunning) server.port else -1
+        val host = if (port > 0) localIpv4() else null
+        val code = runCatching { ConsoleTokenStore(appContext).getOrCreate() }
+            .getOrNull()
+            .orEmpty()
+        return ConsoleFacts(address = if (host != null) "$host:$port" else "", code = code)
+            .also {
+                consoleCache = it
+                consoleCacheAt = now
+            }
+    }
 
     fun applyToggle(key: SettingsKey, on: Boolean) {
         when (key) {
@@ -151,4 +196,26 @@ class SettingsStore(context: Context) {
         if (size == 0) return control.current
         return control.options[((at + 1).mod(size))].value
     }
+}
+
+/** 控制台事实的缓存时长：够让刚启动的服务一秒内被看见，又不让滚动路径反复枚举网卡。 */
+private const val ConsoleFactsTtlMs = 1_000L
+
+/**
+ * 本机第一个非回环、站点内 IPv4。
+ *
+ * 不走 `WifiManager`：`ACCESS_NETWORK_STATE` 本来就在清单里，权限不是理由；理由是这台设备
+ * 还可能走热点或 USB 网段，`WifiManager` 只认 WiFi 那一种传输。
+ * 取不到时返回 null —— 调用方据此把地址留空，而不是填 `0.0.0.0` 让用户拿去浏览器里试。
+ */
+private fun localIpv4(): String? = try {
+    NetworkInterface.getNetworkInterfaces()
+        ?.asSequence()
+        ?.filter { it.isUp && !it.isLoopback }
+        ?.flatMap { it.inetAddresses.asSequence() }
+        ?.filterIsInstance<Inet4Address>()
+        ?.firstOrNull { it.isSiteLocalAddress }
+        ?.hostAddress
+} catch (_: Throwable) {
+    null
 }

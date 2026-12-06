@@ -35,6 +35,8 @@ class SettingsSpecTest {
         requestTimeoutSeconds = 40,
         requestRetries = 1,
         wifiOnly = false,
+        consoleAddress = "192.168.1.23:8080",
+        consoleCode = "4821",
         mcpEndpoint = "http://127.0.0.1:8790",
         mcpEnabled = mcpEnabled,
         temperature = 0.7f,
@@ -95,7 +97,7 @@ class SettingsSpecTest {
         val keys = buildSettingsSections(values()).allItems().map { it.key }
         val expected = listOf(
             SettingsKey.BASE_URL, SettingsKey.API_KEY, SettingsKey.MODEL, SettingsKey.TIMEOUT,
-            SettingsKey.REQUEST_RETRIES, SettingsKey.WIFI_ONLY,
+            SettingsKey.REQUEST_RETRIES, SettingsKey.WIFI_ONLY, SettingsKey.CONSOLE,
             SettingsKey.MCP_ENABLED, SettingsKey.MCP_ENDPOINT,
             SettingsKey.TEMPERATURE, SettingsKey.TOP_P, SettingsKey.MAX_OUTPUT,
             SettingsKey.REASONING_EFFORT, SettingsKey.REPLY_STYLE, SettingsKey.DEFAULT_THINKING,
@@ -356,6 +358,40 @@ class SettingsSpecTest {
         assertEquals(SettingsSectionId.MEMORY, sections.sectionOfKey(SettingsKey.SYSTEM_PROMPT)?.id)
         assertEquals(SettingsSectionId.CONNECTION, sections.sectionOfKey(SettingsKey.API_KEY)?.id)
         assertEquals(SettingsKey.STYLE, sections.itemOf(SettingsKey.STYLE)?.key)
-        assertEquals(36, sections.allItems().size)
+        assertEquals(37, sections.allItems().size)
+    }
+
+    @Test
+    fun consoleRowReportsOnlyWhatTheServerActuallyHas() {
+        // 服务没在跑：没有地址，也就没有能用的完整地址 —— 不许编一个端口出来
+        val stopped = item(
+            SettingsKey.CONSOLE,
+            values().copy(consoleAddress = ""),
+        ).control as SettingControl.Info
+        assertEquals("", stopped.address)
+        assertEquals("", stopped.copyText)
+        assertEquals("地址与服务状态无关的那个字段不受牵连", "4821", stopped.code)
+
+        // 跑起来了：地址带真正绑上的端口，完整串带 ?t=
+        val running = item(SettingsKey.CONSOLE).control as SettingControl.Info
+        assertEquals("192.168.1.23:8080", running.address)
+        assertEquals("http://192.168.1.23:8080/?t=4821", running.copyText)
+        assertEquals("4821", running.code)
+    }
+
+    @Test
+    fun consoleUrlRefusesToAssembleAHalfAddress() {
+        // 端口漂移到后备端口也照样拼对（漂移是常态：8080 被占就是 8081）
+        assertEquals(
+            "http://192.168.1.23:8081/?t=4821",
+            consoleUrl("192.168.1.23:8081", "4821"),
+        )
+        // 半个地址打开只会得到 401，用户看到的却像"服务坏了"：宁可返回空、不给复制动作
+        assertEquals("没有地址就没有可复制的地址", "", consoleUrl("", "4821"))
+        assertEquals("访问码缺失时同样不拼", "", consoleUrl("192.168.1.23:8080", ""))
+        // 判据与鉴权同一个：不是 4 位数字就不算可用访问码
+        assertEquals("", consoleUrl("192.168.1.23:8080", "48"))
+        assertEquals("", consoleUrl("192.168.1.23:8080", "48a1"))
+        assertEquals("", consoleUrl("192.168.1.23:8080", "12345"))
     }
 }

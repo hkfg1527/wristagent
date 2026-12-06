@@ -295,4 +295,21 @@
     <string name="settings_text_error_host">Missing host name</string>
     <string name="settings_action_save">Save</string>
     <string name="settings_terminal_hint_save">Enter saves · back cancels</string>
+
+    <!-- ===== 网页控制台入口 =====
+         只读行：手表上没有能打 URL 的键盘，长文本也不该在 192dp 的圆屏上编辑，
+         所以把「在手机浏览器里改」这条路指出来 —— 地址与访问码都在这一项的详情页里。
+         不运行时不编端口：详情页只写「未运行」，复制动作直接不出现。 -->
+    <string name="settings_row_console">Web console</string>
+    <string name="settings_summary_console">Tap the address to copy it, then open it in the phone browser</string>
+    <string name="settings_console_not_running">Not running</string>
+    <string name="settings_console_code_label">Access code</string>
+    <string name="settings_console_copied">Copied</string>
+    <string name="settings_console_copy_failed">Clipboard unavailable</string>
+    <string name="settings_console_code_missing">Not generated</string>
+
+    <!-- ===== 文本项提示 =====
+         输入框保留（只有手表的人也得能改），只是把更长的编辑路径指出来。 -->
+    <string name="settings_text_web_hint">Long text is easier in the web console (Connection)</string>
+    <string name="settings_text_chars">%1$d chars</string>
 </resources>

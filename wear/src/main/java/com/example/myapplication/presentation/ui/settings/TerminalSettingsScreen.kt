@@ -207,6 +207,18 @@ fun TerminalSettingsScreen(
                     context.vibrateConfirm()
                 }
                 is SettingControl.Number -> context.vibrateTick()
+                is SettingControl.Info -> {
+                    // 只读项没有子页：确认键 = 复制完整地址（含访问码）。复制不到就只给一声轻滴，
+                    // 不假装成功 —— 用户会去浏览器里试一个空地址。
+                    // label 用条目标题（本地化过）：Android 13 的剪贴板预览会把它显示给用户，
+                    // 不能塞枚举名 `CONSOLE`。
+                    val label = context.getString(item.titleRes)
+                    if (context.copySettingText(label, control.copyText)) {
+                        context.vibrateConfirm()
+                    } else {
+                        context.vibrateTick()
+                    }
+                }
             }
             valuesState.value = store.snapshot()
         }
@@ -468,6 +480,14 @@ private fun terminalValueText(item: SettingItem, selected: Boolean): String = wh
         !control.secret -> control.display.ifBlank { stringResource(R.string.settings_value_empty) }
         control.display == MASKED_SECRET -> stringResource(R.string.settings_value_secret_set)
         else -> stringResource(R.string.settings_value_secret_unset)
+    }
+    // 终端一行放不下 `ip:port`（半列约十格），右列给访问码；地址在 M3E 的详情页里，
+    // 而确认键在两种外观下都复制完整地址。
+    // 先判地址：服务没在跑时访问码照样存在（它是持久化的），先判码就永远说不出"未运行"。
+    is SettingControl.Info -> when {
+        control.address.isBlank() -> stringResource(R.string.settings_console_not_running)
+        control.code.isNotBlank() -> control.code
+        else -> stringResource(R.string.settings_console_code_missing)
     }
 }
 

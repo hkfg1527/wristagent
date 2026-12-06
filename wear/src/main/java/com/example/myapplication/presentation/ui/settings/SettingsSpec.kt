@@ -5,6 +5,7 @@ import com.example.myapplication.R
 import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.agent.ReplyStyle
 import com.example.myapplication.agent.TtsQueueMode
+import com.example.myapplication.agent.remote.ConsoleToken
 import com.example.myapplication.appearance.SettingsStyle
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -58,6 +59,24 @@ sealed interface SettingControl {
      */
     data class Text(val display: String, val secret: Boolean) : SettingControl
 
+    /**
+     * 只读信息项（网页控制台的访问方式：地址 + 访问码 + 可复制的完整串）。
+     *
+     * 它**不落在任何偏好上** —— 三个值全是运行时事实（本机 IP、真正绑上的端口、访问码），
+     * 由 `SettingsStore` 现取。之所以不复用 [Text]：`Text` 有编辑页和写回路径，
+     * 而这一项只能看和复制；复用就得在两套外壳里各加一条例外。
+     *
+     * 三个字段都可能为空，且各表达一件确定的事，不是同一种状态的三种写法：
+     * - [address] 空 = 服务没在跑（不许编一个端口出来）；
+     * - [code] 空 = 读不出访问码（prefs 不可写 —— `getOrCreate` 正常时一定给得出 4 位）；
+     * - [copyText] 空 = 上面任一为空，拼不出能用的地址 —— 界面就不给复制动作。
+     */
+    data class Info(
+        val code: String,
+        val address: String,
+        val copyText: String,
+    ) : SettingControl
+
     /** 选项项（当前值 + 候选）。 */
     data class Choice(val current: String, val options: List<ChoiceOption>) : SettingControl
 }
@@ -81,6 +100,7 @@ enum class SettingsKey {
     TIMEOUT,
     REQUEST_RETRIES,
     WIFI_ONLY,
+    CONSOLE,
 
     MCP_ENABLED,
     MCP_ENDPOINT,
@@ -171,6 +191,15 @@ data class SettingsValues(
     val requestTimeoutSeconds: Int,
     val requestRetries: Int,
     val wifiOnly: Boolean,
+    /**
+     * 控制台监听地址 `ip:port`；空白 = 服务没在跑。
+     *
+     * 这两项不是偏好，是运行时事实，却也走同一份快照：两套外壳只认 [SettingsValues]，
+     * 若让它们各自去问 `ConsoleServer`，M3E 与终端就会在"服务刚起来那一下"显示不同的东西。
+     */
+    val consoleAddress: String,
+    /** 控制台访问码（4 位数字）；空白 = 尚未生成。 */
+    val consoleCode: String,
     val mcpEndpoint: String,
     val mcpEnabled: Boolean,
     val temperature: Float,
@@ -250,6 +279,18 @@ fun EndpointProblem.messageRes(): Int = when (this) {
 }
 
 /**
+ * 控制台的完整地址（含访问码）。
+ *
+ * 地址与访问码缺一个就返回空串：半个地址打开只会得到 401，用户看到的却像"服务坏了",
+ * 不如干脆不给可点的动作。
+ *
+ * 判据是**当前发放格式**（4 位数字），不是鉴权的判据 —— 鉴权的 `ConsoleToken.matches`
+ * 是长度无关比较，历史遗留的 32 位十六进制令牌照样能登录。这里只是不想把半个地址拼出去。
+ */
+fun consoleUrl(address: String, code: String): String =
+    if (address.isBlank() || !ConsoleToken.isValidFormat(code)) "" else "http://$address/?t=$code"
+
+/**
  * 文本项写盘前的唯一校验入口 —— 两套外观的编辑器都调它，避免"M3E 拦住了、终端放过去了"。
  *
  * 密钥行不校验内容（空值 = 清空，合法）；MCP 地址可以留空（等于不接）。
@@ -321,6 +362,16 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 R.string.settings_row_wifi_only,
                 R.string.settings_summary_wifi_only,
                 SettingControl.Toggle(values.wifiOnly),
+            ),
+            SettingItem(
+                SettingsKey.CONSOLE,
+                R.string.settings_row_console,
+                R.string.settings_summary_console,
+                SettingControl.Info(
+                    code = values.consoleCode,
+                    address = values.consoleAddress,
+                    copyText = consoleUrl(values.consoleAddress, values.consoleCode),
+                ),
             ),
         ),
     ),

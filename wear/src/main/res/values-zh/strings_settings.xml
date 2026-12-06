@@ -294,4 +294,17 @@
     <string name="settings_text_error_host">缺少主机名</string>
     <string name="settings_action_save">保存</string>
     <string name="settings_terminal_hint_save">回车保存 · 返回键取消</string>
+
+    <!-- ===== 网页控制台入口 ===== -->
+    <string name="settings_row_console">网页控制台</string>
+    <string name="settings_summary_console">点地址即可复制，再用同一 Wi-Fi 的手机浏览器打开</string>
+    <string name="settings_console_not_running">未运行</string>
+    <string name="settings_console_code_label">访问码</string>
+    <string name="settings_console_copied">已复制</string>
+    <string name="settings_console_copy_failed">剪贴板不可用</string>
+    <string name="settings_console_code_missing">尚未生成</string>
+
+    <!-- ===== 文本项提示 ===== -->
+    <string name="settings_text_web_hint">长文本建议在网页控制台改（设置 → 连接）</string>
+    <string name="settings_text_chars">%1$d 字符</string>
 </resources>
