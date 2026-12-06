@@ -104,6 +104,15 @@ internal fun ConversationList(
      * 只有这些 key 的条目允许播入场动效，播不播再由 AnimatedMessageCard 的一次性标记收敛成一次。
      */
     entrancePendingKeys: Set<String> = emptySet(),
+    /**
+     * 空态引导判定结果（EmptyStatePolicy 产出，R2-1）：Hidden 时入口与警示都不渲染。
+     * 入口卡**不进** [items] —— 入场判定只认消息条目，入口天然无关。
+     */
+    emptyStateGuidance: EmptyStateGuidance = EmptyStateGuidance.Hidden,
+    /** 空态「配置连接」入口与问候卡警示微行的统一深跳动作：进设置页连接分区。 */
+    onConfigureConnection: () -> Unit = {},
+    /** 空态「打开设置」入口：进设置根页。 */
+    onOpenEmptyStateSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val body = ChatBodyGeometry.of(compactMode)
@@ -227,6 +236,8 @@ internal fun ConversationList(
                     is RenderableConversationItem.AssistantTurn -> {
                         // Agent 回复：绝不用聊天气泡，Surface 实底卡片 + 1dp 描边
                         // 思考胶囊、工具调用与逐字流式文本 100% 完整包含在卡片内部
+                        // 问候卡且密钥未配置时在卡内补一条警示微行（只出现在空态，普通消息卡不带）
+                        val isGreetingCard = EmptyStatePolicy.isGreetingTurn(item)
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = if (hasUserPrompt) Alignment.CenterStart else Alignment.Center
@@ -282,10 +293,34 @@ internal fun ConversationList(
                                             }
                                         }
                                     }
+
+                                    // R2-1 问候卡内嵌警示微行：只在空态且 apiKey 为空时渲染整行。
+                                    // 放在问候卡自己的 Column 尾部，普通消息卡（判定为假）几何分毫不动。
+                                    if (isGreetingCard && emptyStateGuidance.connectionWarningVisible) {
+                                        ConnectionWarningRow(
+                                            onConfigureConnection = onConfigureConnection,
+                                            modifier = Modifier.padding(top = body.blockSpacingDp.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // R2-1 空态引导入口：问候卡下方的「配置连接 / 打开设置」两枚卡。
+        // 刻意不进 conversationItems（MessageEntranceState 只认消息条目 key，入口不会被误判成消息）；
+        // 入场动效复用 R1 的 AnimatedMessageCard（淡入 + 12dp 上移，关 LocalAnimationsEnabled 直接出现）。
+        if (emptyStateGuidance.entriesVisible) {
+            item(key = EmptyStateEntriesListKey) {
+                AnimatedMessageCard(key = EmptyStateEntriesListKey, enterAnimated = true) {
+                    EmptyStateEntries(
+                        onConfigureConnection = onConfigureConnection,
+                        onOpenSettings = onOpenEmptyStateSettings,
+                        modifier = Modifier.padding(bottom = GroupGapDp)
+                    )
                 }
             }
         }

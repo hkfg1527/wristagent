@@ -30,6 +30,7 @@ import com.example.myapplication.presentation.ExternalPrompt
 import com.example.myapplication.presentation.ui.OnboardingScreen
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
 import com.example.myapplication.presentation.ui.settings.SettingsHost
+import com.example.myapplication.presentation.ui.settings.SettingsSectionId
 
 /** 页面切换的淡入淡出时长（与设置页原先的遮罩节奏一致）。 */
 import androidx.compose.runtime.CompositionLocalProvider
@@ -70,6 +71,10 @@ fun WearAgentApp(
     }
 
     var liveSpacingDp by remember { mutableFloatStateOf(preferences.matrixSpacingDp) }
+
+    // R2-1 设置深跳：空态「配置连接」入口要从连接分区进设置，普通手势/抽屉入口回根页。
+    // 每次入口点击都先写这里再切屏；手势与抽屉入口写 null，不会把上一次的深跳目标带过去。
+    var settingsInitialSection by remember { mutableStateOf<SettingsSectionId?>(null) }
 
     // 网页控制台改设置后，界面必须立刻跟上：版本号一变就重读偏好
     val settingsRevision by SettingsChangeBus.revision.collectAsState()
@@ -155,7 +160,8 @@ fun WearAgentApp(
                             onBack = {
                                 liveSpacingDp = preferences.matrixSpacingDp
                                 currentScreen = AppScreen.MAIN
-                            }
+                            },
+                            initialSection = settingsInitialSection
                         )
                     }
                 }
@@ -173,7 +179,14 @@ fun WearAgentApp(
                             preferences = preferences,
                             voiceInputManager = voiceInputManager,
                             liveSpacingDp = liveSpacingDp,
-                            onOpenSettings = { currentScreen = AppScreen.SETTINGS },
+                            onOpenSettings = {
+                                settingsInitialSection = null
+                                currentScreen = AppScreen.SETTINGS
+                            },
+                            onOpenConnectionSettings = {
+                                settingsInitialSection = SettingsSectionId.CONNECTION
+                                currentScreen = AppScreen.SETTINGS
+                            },
                             externalPrompt = externalPrompt,
                             onClearExternalPrompt = onClearExternalPrompt
                         )

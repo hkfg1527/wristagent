@@ -313,4 +313,9 @@
     <string name="settings_action_save_clear">清空密钥？</string>
     <string name="settings_text_placeholder">在此输入</string>
     <string name="settings_text_placeholder_secret">输入新密钥</string>
+
+    <!-- ===== 空态入口（聊天页） ===== -->
+    <string name="settings_entry_configure_connection">配置连接</string>
+    <string name="settings_entry_open_settings">打开设置</string>
+    <string name="settings_connection_warning_unset">尚未配置密钥，点这里配置</string>
 </resources>

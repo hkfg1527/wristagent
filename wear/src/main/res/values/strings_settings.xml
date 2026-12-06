@@ -320,4 +320,11 @@
     <string name="settings_action_save_clear">Clear key?</string>
     <string name="settings_text_placeholder">Type here</string>
     <string name="settings_text_placeholder_secret">Enter new key</string>
+
+    <!-- ===== 空态入口（聊天页） =====
+         问候卡下方的两枚快捷入口与问候卡内嵌的连接警示微行。
+         「配置连接」深跳设置页连接分区，「打开设置」到设置根页；警示只在密钥未配置时出现。 -->
+    <string name="settings_entry_configure_connection">Set up connection</string>
+    <string name="settings_entry_open_settings">Open settings</string>
+    <string name="settings_connection_warning_unset">API key not set — tap to configure</string>
 </resources>

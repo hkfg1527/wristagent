@@ -133,6 +133,8 @@ fun ChatScreen(
     voiceInputManager: VoiceInputManager,
     liveSpacingDp: Float,
     onOpenSettings: () -> Unit,
+    /** R2-1 空态入口的深跳动作：进设置页连接分区（「配置连接」入口与问候卡警示微行共用）。 */
+    onOpenConnectionSettings: () -> Unit = {},
     externalPrompt: ExternalPrompt? = null,
     onClearExternalPrompt: () -> Unit = {}
 ) {
@@ -302,6 +304,13 @@ fun ChatScreen(
     val conversationItems = remember(state.blocks) {
         ConversationGrouping.groupBlocks(state.blocks)
     }
+
+    // ================= 空态引导判定（EmptyStatePolicy，唯一判定来源，R2-1） =================
+    // 入口与警示都不进 conversationItems（入场判定只认消息条目 key）；判定是纯函数，
+    // apiKey 真值 = AgentPreferences.apiKey（每次重组现读，SharedPreferences 是内存缓存，
+    // 从设置页配好密钥返回时无需任何总线通知就能消失）。
+    val apiKeySet = preferences.apiKey.isNotBlank()
+    val emptyStateGuidance = EmptyStatePolicy.resolve(conversationItems, apiKeySet)
 
     // ================= 消息入场判定（MessageEntranceState，唯一判定来源） =================
     // 冷启动/翻历史会话恢复出的整份历史按"旧消息"渲染，一条都不入场；
@@ -800,6 +809,9 @@ fun ChatScreen(
             expandedCapsules = state.expandedCapsules,
             compactMode = state.compactMode,
             entrancePendingKeys = entrancePendingKeys,
+            emptyStateGuidance = emptyStateGuidance,
+            onConfigureConnection = onOpenConnectionSettings,
+            onOpenEmptyStateSettings = onOpenSettings,
             onToggleCapsule = { key -> viewModel.toggleCapsule(key) }
         )
 

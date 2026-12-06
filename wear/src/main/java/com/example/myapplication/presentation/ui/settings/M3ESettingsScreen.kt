@@ -24,12 +24,22 @@ import com.example.myapplication.presentation.RotaryBus
 /** M3E 页的表冠阀门持有者：与终端页互斥地各自持有，退出必须释放。 */
 private const val M3EValveOwner = "settings-m3e"
 
-/** 三层路由：分区列表 → 分区内的行 → 单项详情页。 */
-private sealed interface M3ERoute {
+/** 三层路由：分区列表 → 分区内的行 → 单项详情页。internal 是为了路由初始化的单测（SettingsDeepJumpTest）。 */
+internal sealed interface M3ERoute {
     data object Sections : M3ERoute
     data class Section(val id: SettingsSectionId) : M3ERoute
     data class Detail(val key: SettingsKey) : M3ERoute
 }
+
+/**
+ * 深跳初始化（纯函数）：null = 根页；传分区 id = 直接落到该分区。
+ *
+ * 深跳从 Section 层开始意味着第一层分区卡的 sharedBounds 起点**不存在** —— 官方共享元素
+ * 对无配对侧不做动画、直接绘制，这里不做查表也不做 assert（分区真不存在时渲染层会兜底回根页，
+ * 见 Section 分支的 `section == null`）。测试见 SettingsDeepJumpTest。
+ */
+internal fun initialRouteFor(initialSection: SettingsSectionId?): M3ERoute =
+    if (initialSection == null) M3ERoute.Sections else M3ERoute.Section(initialSection)
 
 /** 路由深度，喂给 [routeMotion] 判层间方向。 */
 private fun M3ERoute.depth(): Int = when (this) {
@@ -52,10 +62,14 @@ private fun M3ERoute.depth(): Int = when (this) {
 fun M3ESettingsScreen(
     store: SettingsStore,
     onBack: () -> Unit,
+    /** 深跳参数（R2-1）：null = 根页（手势/抽屉入口，行为不变）；非空 = 直接落到对应分区。 */
+    initialSection: SettingsSectionId? = null,
 ) {
     var values by remember { mutableStateOf(store.snapshot()) }
     val sections = remember(values) { buildSettingsSections(values) }
-    var route by remember { mutableStateOf<M3ERoute>(M3ERoute.Sections) }
+    // 路由初始化走 [initialRouteFor]（纯函数）；remember 以 initialSection 为 key，
+    // 重新进入设置页换深跳目标时也会以新目标开页。
+    var route by remember(initialSection) { mutableStateOf(initialRouteFor(initialSection)) }
     // 第一层的列表状态提到这里：手势要在**起手那一刻**判断"列表是否已在顶部"，
     // 而那个判断发生在页面之外（见 settingsGestureBack 的 isAtTop）。
     val sectionsState = rememberTransformingLazyColumnState()
