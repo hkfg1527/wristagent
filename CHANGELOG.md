@@ -13,6 +13,12 @@
 
 ## [未发布]
 
+### 抽屉模型按钮与官方 M3E 飞出列表（0.0.0.304）
+- 会话抽屉接入 `WearMaterialTheme`：补齐官方 `MotionScheme.expressive()` 与莫奈动态色（修复此前吃到默认静态紫主题的缺口）。
+- 模型切换收口为单颗官方 `FilledTonalButton`（显示当前模型名称与可选总数，带旋转指示箭标）；点按后按需生成全部可用模型（有多少生成多少），由 `TransformingLazyColumnItemScope.animateItem` 配合 `MotionScheme.expressive()` 空间弹性位移从下方逐项错峰飞出（仅位移过冲、透明度钳制、不碰 scale，关动效时直接落位）；下方「新开对话」、会话行与「系统设置」平滑下移让位。
+- 抽屉模型单选行改用官方 Wear M3 `RadioButton`（选中态走莫奈主题主色与官方单选语义，复用 `choiceRows` + `selectedChoiceIndex`）。
+- 抽屉行号分配与飞出位移/延迟抽纯函数 `DrawerModelMenuMath`（5 条测试）+ `SessionDrawerM3EGuardTest` +1，基线 1258 / 181 全绿；Pixel Watch 2（384px）真机验证折叠、飞出、点选切换与重开状态均通过。
+
 ### M2.5 翼回位/对话框尺寸 + 全局莫奈取色 + 会话抽屉 M3E（0.0.0.303）
 - 缺陷 A（形变后翼不回位）：左右翼点击不再折叠翼膀 —— 左翼只开键盘对话框、右翼只开会话抽屉；
   "翼是否展开"改用 `rememberSaveable`，并由 ChatScreen 的 `SaveableStateHolder` 在底栏因

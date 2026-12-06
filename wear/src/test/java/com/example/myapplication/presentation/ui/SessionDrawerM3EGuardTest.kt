@@ -61,6 +61,31 @@ class SessionDrawerM3EGuardTest {
         )
     }
 
+    @Test
+    fun modelSwitcherUsesOfficialM3EButtonTriggerAndFlyOutList() {
+        val code = drawerCode()
+        assertTrue(
+            "抽屉必须接入 WearMaterialTheme 以获取官方 MotionScheme.expressive() 与莫奈动态色",
+            code.contains("WearMaterialTheme"),
+        )
+        assertTrue(
+            "模型切换入口必须是官方 FilledTonalButton，显示当前模型且点按展开",
+            code.contains("FilledTonalButton("),
+        )
+        assertTrue(
+            "模型列表必须由折叠态门控按需生成（点按钮后全部模型才进入组合）",
+            code.contains("if (modelsExpanded"),
+        )
+        assertTrue(
+            "动态生成与下移让位必须使用 TransformingLazyColumn 官方 animateItem API",
+            code.contains("animateItem("),
+        )
+        assertTrue(
+            "模型单选行必须使用官方 Wear M3 RadioButton",
+            code.contains("useRadioButton = true"),
+        )
+    }
+
     /** 去掉注释：KDoc 里的旧名与示例字面量不该触发守护。 */
     private fun drawerCode(): String =
         readProjectFile(DrawerPath)

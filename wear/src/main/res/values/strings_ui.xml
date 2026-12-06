@@ -6,6 +6,8 @@
     <!-- Session drawer. -->
     <string name="ui_drawer_title">Models &amp; Sessions</string>
     <string name="ui_drawer_current_model">Current model</string>
+    <string name="ui_drawer_model_count_tap_expand">%1$d models · tap to switch</string>
+    <string name="ui_drawer_model_count_tap_collapse">%1$d models · tap to hide</string>
     <string name="ui_drawer_no_models">No models available, fetch the list in Settings</string>
     <string name="ui_drawer_new_chat">+ New chat</string>
     <string name="ui_drawer_settings">Settings</string>

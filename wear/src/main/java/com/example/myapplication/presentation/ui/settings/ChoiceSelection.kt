@@ -1,7 +1,15 @@
 package com.example.myapplication.presentation.ui.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
+import androidx.wear.compose.material3.RadioButton
+import androidx.wear.compose.material3.Text
 import com.example.myapplication.presentation.ui.scroll.SilkyMotion
 
 /**
@@ -34,13 +42,14 @@ fun <T, V> selectedChoiceIndex(
 }
 
 /**
- * 在 TransformingLazyColumn 里发射一列 M3E 选项行（[SettingsRowFrame] + [SettingsOptionRow]）。
+ * 在 TransformingLazyColumn 里发射一列 M3E 选项行。
  *
  * 选中态只有一个来源：调用方先用 [selectedChoiceIndex] 算出 [selectedIndex] 传进来，
  * 行内只认 `index == selectedIndex` 这个布尔交给 M3E selected 语义 ——
  * 不再在任何一处对字符串逐项比对后手绘描边。
  *
- * [keyOf] 提供列表项稳定键；[labelOf] 在组合内解析文案（含 stringResource 的调用方直接传）。
+ * [useRadioButton] 为 true 时直接渲染官方 Wear M3 [RadioButton]（单选列表规范）；
+ * [itemModifier] 与 [rowWrapper] 供调用方注入 `animateItem` 与飞出位移等列表项级动画。
  */
 fun <T> TransformingLazyColumnScope.choiceRows(
     options: List<T>,
@@ -50,17 +59,44 @@ fun <T> TransformingLazyColumnScope.choiceRows(
     labelOf: @Composable (T) -> String,
     enabled: Boolean = true,
     firstFrameIndex: Int = 1,
+    useRadioButton: Boolean = false,
+    itemModifier: TransformingLazyColumnItemScope.(index: Int) -> Modifier = { Modifier },
+    rowWrapper: @Composable (index: Int, content: @Composable () -> Unit) -> Unit = { _, content -> content() },
     onPick: (T) -> Unit,
 ) {
     options.forEachIndexed { index, option ->
         item(key = keyOf(option)) {
-            SettingsRowFrame(index = firstFrameIndex + index, motion = motion) {
-                SettingsOptionRow(
-                    text = labelOf(option),
-                    selected = index == selectedIndex,
-                    enabled = enabled,
-                    onClick = { onPick(option) },
-                )
+            Box(modifier = itemModifier(index)) {
+                rowWrapper(index) {
+                    SettingsRowFrame(index = firstFrameIndex + index, motion = motion) {
+                        val label = labelOf(option)
+                        val selected = index == selectedIndex
+                        if (useRadioButton) {
+                            RadioButton(
+                                selected = selected,
+                                onSelect = { onPick(option) },
+                                enabled = enabled,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = SettingsLayout.RowMinHeight),
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                        } else {
+                            SettingsOptionRow(
+                                text = label,
+                                selected = selected,
+                                enabled = enabled,
+                                onClick = { onPick(option) },
+                            )
+                        }
+                    }
+                }
             }
         }
     }

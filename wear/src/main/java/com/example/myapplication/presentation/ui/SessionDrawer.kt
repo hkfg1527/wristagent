@@ -2,6 +2,7 @@ package com.example.myapplication.presentation.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -44,28 +45,33 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.compose.ui.res.stringResource
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.FilledTonalButton
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.agent.ChatSession
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
-import com.example.myapplication.presentation.ui.settings.SettingsGroupLabel
 import com.example.myapplication.presentation.ui.settings.SettingsLayout
 import com.example.myapplication.presentation.ui.settings.SettingsOptionRow
-import com.example.myapplication.presentation.ui.settings.SettingsScreenScaffold
 import com.example.myapplication.presentation.ui.settings.SettingsRowFrame
+import com.example.myapplication.presentation.ui.settings.SettingsScreenScaffold
 import com.example.myapplication.presentation.ui.settings.choiceRows
 import com.example.myapplication.presentation.ui.settings.motionSpec
 import com.example.myapplication.presentation.ui.settings.selectedChoiceIndex
 import com.example.myapplication.presentation.ui.settings.vibrateTick
 import com.example.myapplication.presentation.ui.theme.Wear
+import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -75,10 +81,12 @@ import kotlin.math.abs
 
 /**
  * 会话抽屉：不透明实底，无重影
+ * - 根部包裹 [WearMaterialTheme]：接入官方 `MotionScheme.expressive()` 与莫奈动态色；
  * - 容器为官方 M3E 页面语言：SettingsScreenScaffold（弧形时间 + ScrollIndicator + EdgeButton 返回）
  *   + TransformingLazyColumn，表冠滚动走骨架内置的 silkyRotary（与设置页同一套吸附与触感）；
- * - 模型快捷切换复用设置侧 M3E 选项行（choiceRows），选中态由 selectedChoiceIndex 纯函数
- *   算出下标后交给 M3E selected 语义 —— 不再逐项字符串比对后手绘描边；
+ * - 模型切换收成一颗官方 `FilledTonalButton`（显示当前模型与总数）：点按后以官方
+ *   `TransformingLazyColumnItemScope.animateItem` + `MotionScheme.expressive()` 弹性位移
+ *   从下方飞出全部可用模型（官方 `RadioButton` 单选，选中态来自 [selectedChoiceIndex]）；
  * - 会话条目为双行信息 + 44dp 删除键（二次确认删除，3 秒无操作自动复原）；
  * - 右滑跟手阻尼退出，关动效（LocalAnimationsEnabled=false）时进出与回弹直接落位。
  */
@@ -109,178 +117,311 @@ fun SessionDrawer(
             slideOutHorizontally(motionSpec(animationsEnabled, Wear.Motion.page())) { it }
     ) {
         val listState = rememberTransformingLazyColumnState()
+        // 每次重新打开抽屉时恢复折叠态，先只露出一颗显示当前模型的按钮
+        var modelsExpanded by remember(isOpen) { mutableStateOf(false) }
 
         // 横滑跟手退出 (左右两向对称，基于增量 delta 累加，杜绝局部坐标递归反向漂移闪烁)
         val dragOffsetX = remember { Animatable(0f) }
         var screenWidthPx by remember { mutableFloatStateOf(384f) }
         val dismissThresholdPx = with(density) { 50.dp.toPx() }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Wear.Palette.Bg)
-                .onGloballyPositioned { coords ->
-                    screenWidthPx = coords.size.width.toFloat()
-                }
-                // 手势节点不携带位移：位移放在内层，否则"局部坐标 + 自身平移"会互相放大
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val offset = dragOffsetX.value
-                            if (abs(offset) >= dismissThresholdPx) {
-                                // 退场朝手指实际拖拽的方向滑出，而不是固定向右
-                                val direction = if (offset >= 0f) 1f else -1f
-                                scope.launch {
-                                    dragOffsetX.animateTo(
-                                        direction * screenWidthPx,
-                                        motionSpec(animationsEnabled, Wear.Motion.quick())
-                                    )
-                                    onClose()
-                                }
-                            } else {
-                                scope.launch {
-                                    dragOffsetX.animateTo(
-                                        0f,
-                                        motionSpec(animationsEnabled, Wear.Motion.micro())
-                                    )
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch {
-                                dragOffsetX.animateTo(0f, motionSpec(animationsEnabled, Wear.Motion.micro()))
-                            }
-                        },
-                        onHorizontalDrag = { change, dragAmount ->
-                            // 物理增量累加，手指停下时 dragAmount=0，位移保持不动，绝对无闪烁
-                            change.consume()
-                            val next = (dragOffsetX.value + dragAmount)
-                                .coerceIn(-screenWidthPx, screenWidthPx)
-                            scope.launch {
-                                dragOffsetX.snapTo(next)
-                            }
-                        }
-                    )
-                },
-            contentAlignment = Alignment.Center
-        ) {
+        WearMaterialTheme {
+            val motionScheme = MaterialTheme.motionScheme
+            val itemFadeInSpec = remember(animationsEnabled, motionScheme) {
+                motionSpec(animationsEnabled, motionScheme.defaultEffectsSpec<Float>())
+            }
+            val itemPlacementSpec = remember(animationsEnabled, motionScheme) {
+                motionSpec(animationsEnabled, motionScheme.defaultSpatialSpec<IntOffset>())
+            }
+            val itemFadeOutSpec = remember(animationsEnabled, motionScheme) {
+                motionSpec(animationsEnabled, motionScheme.fastEffectsSpec<Float>())
+            }
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (modelsExpanded) 180f else 0f,
+                animationSpec = motionSpec(animationsEnabled, motionScheme.fastSpatialSpec()),
+                label = "drawerModelChevron"
+            )
+            val hasModels = !ModelLabels.isEmpty(availableModels)
+            val activeModelLabel = remember(currentModelName, availableModels) {
+                DrawerModelMenuMath.activeModelDisplayLabel(currentModelName, availableModels)
+            }
+            val rowIndices = remember(availableModels.size, modelsExpanded, hasModels) {
+                DrawerModelMenuMath.drawerRowIndices(
+                    modelCount = if (hasModels) availableModels.size else 0,
+                    modelsExpanded = modelsExpanded && hasModels
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        translationX = dragOffsetX.value
-                        // 位移可正可负，衰减与判定一律按绝对值，左右两向关闭观感一致
-                        alpha = (1f - abs(dragOffsetX.value) / (screenWidthPx * 1.5f)).coerceIn(0f, 1f)
+                    .background(Wear.Palette.Bg)
+                    .onGloballyPositioned { coords ->
+                        screenWidthPx = coords.size.width.toFloat()
                     }
-            ) {
-                SettingsScreenScaffold(
-                    state = listState,
-                    // EdgeButton 返回与头部关闭叉号是同一个动作：滚动开了才出现的月牙返回键
-                    onBack = onClose,
-                    rowSpacing = SettingsLayout.RowSpacing,
-                ) { motion ->
-                    // 错峰/收边框的行号与设置页同一条曲线。items 的行内容是逐项懒组合的，
-                    // 行号只能按数据算出来，不能靠构建顺序自增。
-                    val modelCount = availableModels.size
-                    // 会话列表第一行的行号：无模型清单时占 3 行（标题/空文案/新开对话）后从 4 起，
-                    // 有清单时占 2 + modelCount 行后从 3 + modelCount 起
-                    val sessionRowBase = if (modelCount == 0) 4 else 3 + modelCount
-
-                    // 顶部标题与关闭键
-                    item(key = "header_title") {
-                        SettingsRowFrame(index = 0, motion = motion) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(Wear.Space.Sm),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                BasicText(
-                                    text = stringResource(R.string.ui_drawer_title),
-                                    modifier = Modifier.weight(1f),
-                                    style = Wear.TextTitle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                CloseButton(onClick = onClose)
-                            }
-                        }
-                    }
-
-                    // 快捷模型切换：设置侧同款 M3E 选项行（同一份数据、同一套选中语义）
-                    item(key = "model_header") {
-                        SettingsRowFrame(index = 1, motion = motion) {
-                            SettingsGroupLabel(title = stringResource(R.string.ui_drawer_current_model))
-                        }
-                    }
-                    if (ModelLabels.isEmpty(availableModels)) {
-                        item(key = "no_models") {
-                            SettingsRowFrame(index = 2, motion = motion) {
-                                BasicText(
-                                    text = stringResource(R.string.ui_drawer_no_models),
-                                    style = Wear.TextCaption,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    } else {
-                        choiceRows(
-                            options = availableModels,
-                            // 选中态唯一来源：纯函数映射，不在这里字符串比对绘制
-                            selectedIndex = selectedChoiceIndex(availableModels, currentModelName),
-                            motion = motion,
-                            firstFrameIndex = 2,
-                            keyOf = { it },
-                            labelOf = { ModelLabels.label(it) },
-                            onPick = { modelKey ->
-                                context.vibrateTick()
-                                onSelectModel?.invoke(modelKey)
+                    // 手势节点不携带位移：位移放在内层，否则"局部坐标 + 自身平移"会互相放大
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                val offset = dragOffsetX.value
+                                if (abs(offset) >= dismissThresholdPx) {
+                                    // 退场朝手指实际拖拽的方向滑出，而不是固定向右
+                                    val direction = if (offset >= 0f) 1f else -1f
+                                    scope.launch {
+                                        dragOffsetX.animateTo(
+                                            direction * screenWidthPx,
+                                            motionSpec(animationsEnabled, Wear.Motion.quick())
+                                        )
+                                        onClose()
+                                    }
+                                } else {
+                                    scope.launch {
+                                        dragOffsetX.animateTo(
+                                            0f,
+                                            motionSpec(animationsEnabled, Wear.Motion.micro())
+                                        )
+                                    }
+                                }
                             },
+                            onDragCancel = {
+                                scope.launch {
+                                    dragOffsetX.animateTo(0f, motionSpec(animationsEnabled, Wear.Motion.micro()))
+                                }
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                // 物理增量累加，手指停下时 dragAmount=0，位移保持不动，绝对无闪烁
+                                change.consume()
+                                val next = (dragOffsetX.value + dragAmount)
+                                    .coerceIn(-screenWidthPx, screenWidthPx)
+                                scope.launch {
+                                    dragOffsetX.snapTo(next)
+                                }
+                            }
                         )
-                    }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = dragOffsetX.value
+                            // 位移可正可负，衰减与判定一律按绝对值，左右两向关闭观感一致
+                            alpha = (1f - abs(dragOffsetX.value) / (screenWidthPx * 1.5f)).coerceIn(0f, 1f)
+                        }
+                ) {
+                    SettingsScreenScaffold(
+                        state = listState,
+                        // EdgeButton 返回与头部关闭叉号是同一个动作：滚动开了才出现的月牙返回键
+                        onBack = onClose,
+                        rowSpacing = SettingsLayout.RowSpacing,
+                    ) { motion ->
+                        // 顶部标题与关闭键
+                        item(key = "header_title") {
+                            SettingsRowFrame(index = 0, motion = motion) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Wear.Space.Sm),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    BasicText(
+                                        text = stringResource(R.string.ui_drawer_title),
+                                        modifier = Modifier.weight(1f),
+                                        style = Wear.TextTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    CloseButton(onClick = onClose)
+                                }
+                            }
+                        }
 
-                    // 新开对话：单行列表项
-                    item(key = "action_new_session") {
-                        SettingsRowFrame(index = sessionRowBase - 1, motion = motion) {
-                            SettingsOptionRow(
-                                text = stringResource(R.string.ui_drawer_new_chat),
-                                selected = false,
-                                onClick = onCreateSession,
+                        // 模型切换触发键：平时收成一颗官方 FilledTonalButton，展示正在使用的模型；
+                        // 点一下后从下方按顺序飞出全部可用模型（有多少飞多少）。
+                        item(key = "model_trigger") {
+                            val triggerLabel = activeModelLabel ?: stringResource(R.string.ui_drawer_no_models)
+                            val triggerHint = if (hasModels) {
+                                stringResource(
+                                    if (modelsExpanded) {
+                                        R.string.ui_drawer_model_count_tap_collapse
+                                    } else {
+                                        R.string.ui_drawer_model_count_tap_expand
+                                    },
+                                    availableModels.size
+                                )
+                            } else {
+                                stringResource(R.string.ui_drawer_current_model)
+                            }
+                            SettingsRowFrame(index = rowIndices.modelTriggerIndex, motion = motion) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (hasModels) {
+                                            context.vibrateTick()
+                                            modelsExpanded = !modelsExpanded
+                                        }
+                                    },
+                                    enabled = hasModels,
+                                    colors = if (modelsExpanded) {
+                                        ButtonDefaults.filledVariantButtonColors()
+                                    } else {
+                                        ButtonDefaults.filledTonalButtonColors()
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = SettingsLayout.RowMinHeight),
+                                    icon = {
+                                        Text(
+                                            text = "▾",
+                                            modifier = Modifier.graphicsLayer {
+                                                rotationZ = chevronRotation
+                                            }
+                                        )
+                                    },
+                                    secondaryLabel = {
+                                        Text(
+                                            text = triggerHint,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = triggerLabel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        if (modelsExpanded && hasModels) {
+                            choiceRows(
+                                options = availableModels,
+                                // 选中态唯一来源：纯函数映射，不在这里字符串比对绘制
+                                selectedIndex = selectedChoiceIndex(availableModels, currentModelName),
+                                motion = motion,
+                                firstFrameIndex = rowIndices.modelRowsStartIndex,
+                                keyOf = { "model_$it" },
+                                labelOf = { ModelLabels.label(it).ifBlank { it } },
+                                useRadioButton = true,
+                                itemModifier = {
+                                    Modifier.animateItem(
+                                        fadeInSpec = itemFadeInSpec,
+                                        placementSpec = itemPlacementSpec,
+                                        fadeOutSpec = itemFadeOutSpec
+                                    )
+                                },
+                                rowWrapper = { index, content ->
+                                    FlyOutModelRow(
+                                        index = index,
+                                        animationsEnabled = animationsEnabled,
+                                        content = content
+                                    )
+                                },
+                                onPick = { modelKey ->
+                                    context.vibrateTick()
+                                    onSelectModel?.invoke(modelKey)
+                                },
                             )
                         }
-                    }
 
-                    // 会话列表：标题 14sp + 次行 12sp + 44dp 删除键
-                    itemsIndexed(sessions, key = { _, session -> session.id }) { index, session ->
-                        SettingsRowFrame(index = sessionRowBase + index, motion = motion) {
-                            SessionRow(
-                                session = session,
-                                isSelected = session.id == activeSessionId,
-                                onClick = { onSelectSession(session.id) },
-                                onDelete = { onDeleteSession(session.id) }
-                            )
+                        // 新开对话：单行列表项（随模型列表展开/收起平滑让位）
+                        item(key = "action_new_session") {
+                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                SettingsRowFrame(index = rowIndices.newSessionIndex, motion = motion) {
+                                    SettingsOptionRow(
+                                        text = stringResource(R.string.ui_drawer_new_chat),
+                                        selected = false,
+                                        onClick = onCreateSession,
+                                    )
+                                }
+                            }
                         }
-                    }
 
-                    // 系统设置入口：抽屉底部的稳定入口，不再依赖"主键上滑且必须够快"这一易被判成长按的手势
-                    item(key = "action_settings") {
-                        SettingsRowFrame(index = sessionRowBase + sessions.size, motion = motion) {
-                            SettingsOptionRow(
-                                text = stringResource(R.string.ui_drawer_settings),
-                                selected = false,
-                                onClick = onOpenSettings,
-                            )
+                        // 会话列表：标题 14sp + 次行 12sp + 44dp 删除键
+                        itemsIndexed(sessions, key = { _, session -> session.id }) { index, session ->
+                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                SettingsRowFrame(index = rowIndices.sessionRowBase + index, motion = motion) {
+                                    SessionRow(
+                                        session = session,
+                                        isSelected = session.id == activeSessionId,
+                                        onClick = { onSelectSession(session.id) },
+                                        onDelete = { onDeleteSession(session.id) }
+                                    )
+                                }
+                            }
                         }
-                    }
 
-                    // 圆屏底部预留：脚手架 contentPadding 已给 EdgeButton 留位，
-                    // 这里只垫一小段让最后一行滚到底时完整可见。
-                    item(key = "bottom_reserve") {
-                        Spacer(modifier = Modifier.height(Wear.Space.Lg))
+                        // 系统设置入口：抽屉底部的稳定入口，不再依赖"主键上滑且必须够快"这一易被判成长按的手势
+                        item(key = "action_settings") {
+                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                SettingsRowFrame(index = rowIndices.sessionRowBase + sessions.size, motion = motion) {
+                                    SettingsOptionRow(
+                                        text = stringResource(R.string.ui_drawer_settings),
+                                        selected = false,
+                                        onClick = onOpenSettings,
+                                    )
+                                }
+                            }
+                        }
+
+                        // 圆屏底部预留：脚手架 contentPadding 已给 EdgeButton 留位，
+                        // 这里只垫一小段让最后一行滚到底时完整可见。
+                        item(key = "bottom_reserve") {
+                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                Spacer(modifier = Modifier.height(Wear.Space.Lg))
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 展开后的模型行飞出动效：从下方槽位以 expressive 空间弹性弹簧（只带位移过冲、不碰 scale）
+ * 逐项错峰飞入；关闭动效开关时直接落位。
+ */
+@Composable
+private fun FlyOutModelRow(
+    index: Int,
+    animationsEnabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val baseDistancePx = with(density) { 36.dp.toPx() }
+    val stepDistancePx = with(density) { 10.dp.toPx() }
+    val progress = remember(index) { Animatable(if (animationsEnabled) 0f else 1f) }
+
+    LaunchedEffect(index, animationsEnabled) {
+        if (!animationsEnabled) {
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val delayMs = DrawerModelMenuMath.flyOutDelayMs(index)
+        if (delayMs > 0L) delay(delayMs)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                translationY = DrawerModelMenuMath.flyOutTranslationYPx(
+                    progress = progress.value,
+                    index = index,
+                    baseDistancePx = baseDistancePx,
+                    stepDistancePx = stepDistancePx
+                )
+                alpha = DrawerModelMenuMath.flyOutAlpha(progress.value)
+            }
+    ) {
+        content()
     }
 }
 
