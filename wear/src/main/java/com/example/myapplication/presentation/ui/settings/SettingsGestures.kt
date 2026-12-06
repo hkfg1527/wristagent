@@ -84,38 +84,47 @@ internal fun Modifier.settingsGestureBack(
             var dy = 0f
             var axis = Axis.None
             var releasedAt = down.uptimeMillis
+            var shouldBack = false
 
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Main)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) {
-                    releasedAt = change.uptimeMillis
-                    break
-                }
-                dx = change.position.x - down.position.x
-                dy = change.position.y - down.position.y
-                if (axis == Axis.None) {
-                    // 先到先锁：锁定后另一轴不再改判，斜滑不会两边同时成立。
-                    if (abs(dx) > slop && abs(dx) > abs(dy) * AxisBias) {
-                        axis = Axis.Horizontal
-                    } else if (abs(dy) > slop && abs(dy) > abs(dx) * AxisBias) {
-                        axis = Axis.Vertical
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) {
+                        releasedAt = change.uptimeMillis
+                        break
+                    }
+                    dx = change.position.x - down.position.x
+                    dy = change.position.y - down.position.y
+                    if (axis == Axis.None) {
+                        // 先到先锁：锁定后另一轴不再改判，斜滑不会两边同时成立。
+                        // 横轴额外要求"还没被消费"——子控件（例如会吃横向拖动的控件）
+                        // 先消费了就不该再由这里判成返回。
+                        // **纵轴不能加这个判断**：列表在顶部下拉时 overscroll 会消费增量，
+                        // 加了下拉退出就永远不会生效。
+                        if (abs(dx) > slop && abs(dx) > abs(dy) * AxisBias) {
+                            if (!change.isConsumed) axis = Axis.Horizontal
+                        } else if (abs(dy) > slop && abs(dy) > abs(dx) * AxisBias) {
+                            axis = Axis.Vertical
+                        }
+                    }
+                    if (axis == Axis.Vertical && startedAtTop) {
+                        pullProgress.floatValue = (dy / pullDistance).coerceIn(0f, 1f)
                     }
                 }
-                if (axis == Axis.Vertical && startedAtTop) {
-                    pullProgress.floatValue = (dy / pullDistance).coerceIn(0f, 1f)
-                }
-            }
 
-            val elapsed = releasedAt - down.uptimeMillis
-            val shouldBack = when (axis) {
-                // 左滑：手指往左，dx 为负。
-                Axis.Horizontal -> dx <= -backDistance
-                // 猛下滑：既有足够位移，又够快（慢拖只当普通回弹，不误退）。
-                Axis.Vertical -> startedAtTop && dy >= pullDistance && elapsed <= PullFastWindowMs
-                Axis.None -> false
+                val elapsed = releasedAt - down.uptimeMillis
+                shouldBack = when (axis) {
+                    // 左滑：手指往左，dx 为负。
+                    Axis.Horizontal -> dx <= -backDistance
+                    // 猛下滑：既有足够位移，又够快（慢拖只当普通回弹，不误退）。
+                    Axis.Vertical -> startedAtTop && dy >= pullDistance && elapsed <= PullFastWindowMs
+                    Axis.None -> false
+                }
+            } finally {
+                // 协程被取消（节点离开组合、key 变化）时也要复位，否则顶部箭头会永久残留。
+                pullProgress.floatValue = 0f
             }
-            pullProgress.floatValue = 0f
             if (shouldBack) latestBack.value()
         }
     }
