@@ -15,11 +15,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -27,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -35,6 +33,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
@@ -206,38 +205,41 @@ internal fun Modifier.settingsChordWidth(minScale: Float = 0.76f): Modifier {
 }
 
 /**
- * 分区页 / 详情页顶部的标题条：**长得和第一层那张分区卡一模一样，只是不能点**。
+ * 分区页 / 详情页顶部的标题条：**容器与第一层那张分区卡完全相同**，[onClick] 非空时可点。
  *
- * 必须逐项对齐官方 `Card` 的容器（`SurfaceContainer` + `CornerLarge` +
- * `CardDefaults.ContentPadding` + `OnSurfaceVariant` 文字），否则共享元素落地那一刻会
- * 露出色差或高差 —— 那正是"变形"最容易穿帮的地方。
+ * 直接复用官方 `Card` 的两个重载（带 `onClick` 的可点版 / 不带的静态版），不再自绘：
+ * 自绘要自己补形状、容器色、内边距三件，任一项对不上，共享元素落地那一刻就会露出色差或高差 ——
+ * 那正是"变形"最容易穿帮的地方。可点版还白拿官方涟漪与按钮语义。
  *
  * 高度刻意用 `heightIn(min = SettingsLayout.RowMinHeight)` 而**不是** `CardDefaults.Height`：
- * 官方卡片的 `defaultMinSize(64dp)` 在 `heightIn(48dp)` 之内是空操作，真机量到的行高就是 48dp，
- * 照抄 64dp 会让标题条比源卡片高 16dp，落地时往上一弹。
- *
- * 之所以自绘而不是复用 `Card`：Wear 的 `Card` 在这个版本里只有**可点击**的重载，
- * 一个点了没反应的卡片比没卡片更糟；自绘的容器没有涟漪、没有可点语义。
+ * 官方卡片的 `defaultMinSize(64dp)` 在 `heightIn(48dp)` 之内是空操作，真机量到的行高就是 48dp
+ * （与 [SettingsNavRow] 同宽同高），照抄 64dp 会让标题条比源卡片高 16dp，落地时往上一弹。
  */
 @Composable
 internal fun SettingsHeaderCard(
     title: String,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
-    val colors = CardDefaults.cardColors()
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = SettingsLayout.RowMinHeight)
-            .clip(CardDefaults.shape)
-            .background(colors.containerColor)
-            .padding(CardDefaults.ContentPadding),
-        contentAlignment = Alignment.CenterStart,
+    val sizing = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight)
+    if (onClick == null) {
+        Card(modifier = sizing) { SettingsHeaderTitle(title) }
+    } else {
+        Card(onClick = onClick, modifier = sizing) { SettingsHeaderTitle(title) }
+    }
+}
+
+/** 标题文字：只做"一行、省略号、垂直居中"，容器与外边距交给官方 `Card`。 */
+@Composable
+private fun SettingsHeaderTitle(title: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
-            color = colors.contentColor,
+            color = CardDefaults.cardColors().contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth(),
@@ -279,6 +281,7 @@ internal fun SettingsFittedRow(
  * 那会让它在容器落位的同时才浮上来，看起来像"晚了一拍"。边缘淡出同理留给下面的行。
  *
  * [sharedKey] 非空时这一条就是共享元素的落点；第一层那张同名卡是起点。
+ * [onBack] 非空时整条可点 —— 它本来就在列表最顶上，点它回去比再找月牙键快。
  */
 @Composable
 internal fun SettingsHeaderRow(
@@ -286,12 +289,13 @@ internal fun SettingsHeaderRow(
     motion: SilkyMotion,
     scope: SettingsSharedScope? = null,
     sharedKey: String? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     SettingsFittedRow(
         minScale = motion.edgeScaleMin,
         sharedScope = scope,
         sharedKey = sharedKey,
     ) {
-        SettingsHeaderCard(title = title)
+        SettingsHeaderCard(title = title, onClick = onBack)
     }
 }

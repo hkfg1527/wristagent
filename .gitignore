@@ -79,6 +79,10 @@ docs/STATUS-*.md
 docs/P5-UI-REDESIGN.md
 docs/SESSION-STATE.md
 docs/HANDOFF-K3.md
+# 交给上一轮开发者的问答单：一次性草稿，不随代码演进
+docs/QUESTIONS-FOR-PREVIOUS-DEV.md
+# 本地截图（真机取证），不入库
+.dsh-shots/
 docs/keycheck.sh
 docs/netcheck.sh
 CRITIQUE_AND_RETROSPECTIVE.md

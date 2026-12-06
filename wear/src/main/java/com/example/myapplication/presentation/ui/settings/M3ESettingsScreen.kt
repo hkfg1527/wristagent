@@ -1,14 +1,19 @@
 package com.example.myapplication.presentation.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import com.example.myapplication.R
@@ -42,6 +47,10 @@ fun M3ESettingsScreen(
     var values by remember { mutableStateOf(store.snapshot()) }
     val sections = remember(values) { buildSettingsSections(values) }
     var route by remember { mutableStateOf<M3ERoute>(M3ERoute.Sections) }
+    // 第一层的列表状态提到这里：手势要在**起手那一刻**判断"列表是否已在顶部"，
+    // 而那个判断发生在页面之外（见 settingsGestureBack 的 isAtTop）。
+    val sectionsState = rememberTransformingLazyColumnState()
+    val pullProgress = remember { mutableFloatStateOf(0f) }
 
     fun refresh() {
         values = store.snapshot()
@@ -54,7 +63,8 @@ fun M3ESettingsScreen(
         onDispose { RotaryBus.release(M3EValveOwner) }
     }
 
-    BackHandler {
+    // 返回动作只有一个：物理返回键、标题胶囊点击、左滑、顶部猛下滑都收敛到这里。
+    val goBack: () -> Unit = {
         route = when (val current = route) {
             M3ERoute.Sections -> {
                 onBack()
@@ -65,13 +75,28 @@ fun M3ESettingsScreen(
                 ?: M3ERoute.Sections
         }
     }
+    BackHandler(onBack = goBack)
 
-    // 三层之间的切换由 SettingsRouteHost 接管：它同时保留出、入两页，让第一层的分区卡
-    // 变成第二层的标题条（容器变形），其余内容只做轻淡入淡出。
-    SettingsRouteHost(target = route) { current, scope ->
+    // 手势挂在 SettingsRouteHost 的**外层**（它把这个 modifier 传给 SharedTransitionLayout）。
+    // 不能挂进 content：AnimatedContent 在转场期间会同时保留出、入两页、content 被调用两次，
+    // 手势节点会重复注册，一次左滑触发两次返回。
+    SettingsRouteHost(
+        target = route,
+        modifier = Modifier
+            .fillMaxSize()
+            .settingsGestureBack(
+                enabled = true,
+                // 下拉退出只在第一层、且列表已在顶部时成立；其余层级一律 false。
+                isAtTop = { route == M3ERoute.Sections && !sectionsState.canScrollBackward },
+                onBack = goBack,
+                pullProgress = pullProgress,
+            ),
+    ) { current, scope ->
         when (current) {
             M3ERoute.Sections -> M3ESectionsPage(
                 sections = sections,
+                state = sectionsState,
+                pullProgress = pullProgress,
                 onOpen = { route = M3ERoute.Section(it) },
                 onBack = onBack,
                 scope = scope,
@@ -152,35 +177,39 @@ fun M3ESettingsScreen(
 @Composable
 private fun M3ESectionsPage(
     sections: List<SettingSection>,
+    state: TransformingLazyColumnState,
+    pullProgress: MutableFloatState,
     onOpen: (SettingsSectionId) -> Unit,
     onBack: () -> Unit,
     scope: SettingsSharedScope?,
 ) {
-    val state = rememberTransformingLazyColumnState()
-
-    SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
-        item(key = "header") {
-            SettingsRowFrame(index = 0, motion = motion) {
-                SettingsGroupLabel(stringResource(R.string.settings_title))
+    Box(modifier = Modifier.fillMaxSize()) {
+        SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
+            item(key = "header") {
+                SettingsRowFrame(index = 0, motion = motion) {
+                    SettingsGroupLabel(stringResource(R.string.settings_title))
+                }
             }
-        }
-        itemsIndexed(sections, key = { _, section -> section.id.name }) { index, section ->
-            // fit = false：这一行的收边交给布局宽度（见 settingsChordWidth），
-            // 因为共享元素只认布局边界，认不出 graphicsLayer 缩放。
-            SettingsRowFrame(index = index + 1, motion = motion, fit = false) {
-                SettingsFittedRow(
-                    minScale = motion.edgeScaleMin,
-                    sharedScope = scope,
-                    sharedKey = SettingsSharedKeys.section(section.id),
-                ) {
-                    SettingsNavRow(
-                        title = stringResource(section.titleRes),
-                        value = stringResource(R.string.settings_section_items, section.items.size),
-                        onClick = { onOpen(section.id) },
-                    )
+            itemsIndexed(sections, key = { _, section -> section.id.name }) { index, section ->
+                // fit = false：这一行的收边交给布局宽度（见 settingsChordWidth），
+                // 因为共享元素只认布局边界，认不出 graphicsLayer 缩放。
+                SettingsRowFrame(index = index + 1, motion = motion, fit = false) {
+                    SettingsFittedRow(
+                        minScale = motion.edgeScaleMin,
+                        sharedScope = scope,
+                        sharedKey = SettingsSharedKeys.section(section.id),
+                    ) {
+                        SettingsNavRow(
+                            title = stringResource(section.titleRes),
+                            value = stringResource(R.string.settings_section_items, section.items.size),
+                            onClick = { onOpen(section.id) },
+                        )
+                    }
                 }
             }
         }
+        // 贴在圆屏正上方的下拉提示：只在第一层、且真的在往下拉时淡入。
+        SettingsPullExitHint(pullProgress)
     }
 }
 
@@ -202,6 +231,7 @@ private fun M3ESectionPage(
                 motion = motion,
                 scope = scope,
                 sharedKey = SettingsSharedKeys.section(section.id),
+                onBack = onBack,
             )
         }
         itemsIndexed(section.items, key = { _, item -> item.key.name }) { index, item ->
