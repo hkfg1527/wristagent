@@ -134,10 +134,14 @@ fun WearMaterialTheme(content: @Composable () -> Unit) {
             // 官方动效体系（Wear M3 自带 MotionScheme）：组件内部（SwitchButton、Slider、Picker…）
             // 的时间曲线从此由这套令牌统一决定，而不是各组件自己拍脑袋。
             //
-            // 选 standard 而不是 expressive：expressive 的 spatial 档带过冲（阻尼 < 1），
-            // 而"凡是改变 scale 的动画必须不过冲"是用户定的硬约束 —— 组件内部谁在用 scale 我们控制不了，
-            // 所以整棵树的默认动效必须是不过冲的那一套。我们自己需要弹性时按组件单独传 spec。
-            motionScheme = MotionScheme.standard(),
+            // P-M3E M1（用户"全量 UI 转 M3 Expressive"指令）起改用 expressive：expressive 的
+            // spatial 档带过冲（M0 javap 实证 1.7.1 = spring(0.75/350, 0.7/800, 0.8/200)），
+            // 品牌与弹性时刻由此拿到官方弹性；effect 档 spring(1.0/500/1400/260) 不过冲。
+            // 过冲分流：凡是 scale 路径（行边缘缩放、CircleFit、坍缩里的尺寸分量）不得依赖本
+            // scheme 的默认档 —— 由 Wear.Motion.scaleSafe() / micro() 显式锁稳（决策表 =
+            // M3eMotionRouting，纯函数已测）。依据是"凡是改变 scale 的动画必须不过冲"这条用户
+            // 硬约束（见 WearTokens.kt:104 注释）；standard() 整树锁稳的旧做法就此退役。
+            motionScheme = MotionScheme.expressive(),
             content = content
         )
     }

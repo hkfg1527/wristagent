@@ -13,6 +13,16 @@
 
 ## [未发布]
 
+### M3 Expressive 动效地基（0.0.0.301）
+- 全局主题接入 `MotionScheme.expressive()`（Wear material3 1.7.1）：空间档 spring(0.75/350)
+  允许过冲，效果档 spring(1.0/500) 锁稳；按"scale 必不过冲"硬约束做**过冲分流**——
+  品牌时刻（两翼位移、点阵顶开幅度）吃 expressive，尺寸/透明度路径一律锁稳。
+- 主键坍缩/展开重做：弧条绘制收口纯函数 `CurvedBottomHandleMath.drawSpec`（sweep 18→48°），
+  alpha 改 0.10 起连续软坡（废除 0.55 硬门跳变）；坍缩时间线走锁稳弹簧。
+- 两翼滑入重做：左右两条独立 Animatable，呼出左先右后 40ms 错峰、收回对称；
+  位移吃 expressive 过冲，scale/alpha 在 graphicsLayer 钳制。
+- 新增决策表 `M3eMotionRouting` 与令牌 `expressiveSpatial()`/`scaleSafe()`；新测试 17 条，基线 1200/172。
+
 ### 首页空态：快捷入口与连接警示（0.0.0.300）
 - 空会话问候卡下方新增两枚可点入口：「配置连接」（深跳设置页连接分区，设置入口新增可选
   `initialSection` 参数）与「打开设置」（设置根页）；入口不进消息判定域，不触发消息入场判定。

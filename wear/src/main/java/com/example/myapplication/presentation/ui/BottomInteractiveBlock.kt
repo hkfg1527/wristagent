@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -83,6 +82,7 @@ import com.example.myapplication.agent.contract.RiskLevel
 import com.example.myapplication.R
 import com.example.myapplication.presentation.ui.theme.Wear
 import com.example.myapplication.presentation.ui.theme.accentRailOf
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -179,14 +179,44 @@ fun BottomInteractiveBlock(
 
     // 分裂展开状态与两翼弹性动量
     var isSplitExpanded by remember { mutableStateOf(false) }
-    val splitProgress = remember { Animatable(0f) }
+    // 两翼各持一条进度（0..1，允许弹性过冲）：呼出左先右后错峰 40ms、收回右先左后对称撤退，
+    // 错峰表由 [M3eMotionRouting.wingStaggerDelays] 给出（纯函数已测）。位移吃 expressive 空间档
+    // （Wear.Motion.expressiveSpatial，M0 javap：0.75/350）—— 位移不是 scale，允许过冲；
+    // scale/alpha 分量在绘制处被 clamp 回 0..1，过冲只留在位移上（分流规则，WearTokens.kt:104）。
+    val wingLeftProgress = remember { Animatable(0f) }
+    val wingRightProgress = remember { Animatable(0f) }
+    var wingsMotionJob by remember { mutableStateOf<Job?>(null) }
+
+    // 两翼动效的唯一驱动：弹簧规格由分流表 [M3eMotionRouting.springFor] 选出。
+    // 上一次动效未收尾就再次呼出/收回时先取消旧协程，避免错峰延迟里残留一个反向动画。
+    val launchWingMotion: (Boolean) -> Unit = { expand ->
+        wingsMotionJob?.cancel()
+        wingsMotionJob = scope.launch {
+            val delays = M3eMotionRouting.wingStaggerDelays(expanding = expand)
+            val elastic = motionSpec(
+                animationsEnabled,
+                M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+            )
+            if (expand) {
+                launch { wingLeftProgress.animateTo(1f, elastic) }
+                delay(delays.rightStartMs)
+                wingRightProgress.animateTo(1f, elastic)
+            } else {
+                launch { wingRightProgress.animateTo(0f, elastic) }
+                delay(delays.leftStartMs)
+                wingLeftProgress.animateTo(0f, elastic)
+            }
+        }
+    }
 
     // 收起时两翼必须先收干净，否则会从翼间掉下来；主键本身的尺寸/圆角跟随外部传入的
     // [collapseProgress]（与 ChatScreen 的弧条共用同一时间线）。
     LaunchedEffect(collapsed) {
-        if (collapsed && (isSplitExpanded || splitProgress.value > 0f)) {
+        if (collapsed &&
+            (isSplitExpanded || wingLeftProgress.value > 0f || wingRightProgress.value > 0f)
+        ) {
             isSplitExpanded = false
-            splitProgress.animateTo(0f, motionSpec(animationsEnabled, Wear.Motion.micro()))
+            launchWingMotion(false)
         }
     }
 
@@ -206,9 +236,13 @@ fun BottomInteractiveBlock(
             mode == BottomBlockMode.RECORDING -> 1.08f
             else -> 1.0f
         },
-        // 这条动画改的是 scale：硬约束要求"凡是改变 scale 的动画必须不过冲"，所以阻尼固定 1.0。
-        // 原来的 0.62 会过冲一下（按下时鼓过头再回弹），在 52dp 的键上能看出来 —— 已按要求改掉。
-        animationSpec = motionSpec(animationsEnabled, spring(dampingRatio = 1f, stiffness = 420f)),
+        // 这条动画改的是 scale：分流规则要求它走 DimensionalScale（damping 1.0 必不过冲 +
+        // expressive 效果档刚度 500，M0 javap），决策表 = M3eMotionRouting。
+        // 原来的 0.62 阻尼会过冲一下（按下时鼓过头再回弹），在 52dp 的键上能看出来 —— 早已按要求改掉。
+        animationSpec = motionSpec(
+            animationsEnabled,
+            M3eMotionRouting.springFor(M3eMotionRole.DimensionalScale)
+        ),
         label = "orbRecordScale"
     )
 
@@ -305,15 +339,13 @@ fun BottomInteractiveBlock(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
                             if (isHorizontalDrag) {
-                                scope.launch {
-                                    if (isSplitExpanded) {
-                                        // 反向横滑：收回两翼（方向不限）
-                                        isSplitExpanded = false
-                                        splitProgress.animateTo(0f, motionSpec(animationsEnabled, Wear.Motion.micro()))
-                                    } else {
-                                        isSplitExpanded = true
-                                        splitProgress.animateTo(1f, motionSpec(animationsEnabled, Wear.Motion.micro()))
-                                    }
+                                if (isSplitExpanded) {
+                                    // 反向横滑：收回两翼（方向不限）
+                                    isSplitExpanded = false
+                                    launchWingMotion(false)
+                                } else {
+                                    isSplitExpanded = true
+                                    launchWingMotion(true)
                                 }
                             }
                             break
@@ -336,13 +368,17 @@ fun BottomInteractiveBlock(
         if (!isApproval && mode != BottomBlockMode.THINKING_STOP) {
             // ================= 左右副键：左滑/右滑以弹性弹射出 (Spring Overshoot) =================
             if (!isBusy) {
-                val wingScale = (0.4f + 0.6f * splitProgress.value).coerceIn(0f, 1f)
-                val wingAlpha = splitProgress.value.coerceIn(0f, 1f)
+                // 两翼错峰后各看各的进度：呼出时左翼先显形，右翼晚 40ms；
+                // scale/alpha 分量 clamp 回 0..1（位移吃弹性、几何分量锁稳，见上方分流注释）
+                val leftProgress = wingLeftProgress.value
+                val leftAlpha = leftProgress.coerceIn(0f, 1f)
+                val rightProgress = wingRightProgress.value
+                val rightAlpha = rightProgress.coerceIn(0f, 1f)
 
                 // 左副键：打开文字输入对话框。输入方式的二选一状态已删除 ——
                 // 左翼本身就是"改用键盘"那条路，不必先切模式再回主键上点第二下。
-                if (wingAlpha > 0.02f) {
-                    val leftOffsetDp = (-50.dp * splitProgress.value)
+                if (leftAlpha > 0.02f) {
+                    val leftOffsetDp = (-50.dp * leftProgress)
                     // 纯图标副键：没有可见文字，无障碍名称只能由 contentDescription 提供
                     val leftWingDescription = stringResource(R.string.ui_bottom_open_keyboard)
                     Box(
@@ -359,7 +395,7 @@ fun BottomInteractiveBlock(
                                 onClick = {
                                     scope.launch {
                                         isSplitExpanded = false
-                                        splitProgress.animateTo(0f, motionSpec(animationsEnabled, Wear.Motion.micro()))
+                                        launchWingMotion(false)
                                     }
                                     onLeftKeyboardClick()
                                 }
@@ -371,7 +407,11 @@ fun BottomInteractiveBlock(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { scaleX = wingScale; scaleY = wingScale; this.alpha = wingAlpha }
+                                .graphicsLayer {
+                                    scaleX = 0.4f + 0.6f * leftAlpha
+                                    scaleY = 0.4f + 0.6f * leftAlpha
+                                    this.alpha = leftAlpha
+                                }
                                 .clip(CircleShape)
                                 .background(Wear.Palette.SurfaceAlt)
                                 .border(1.dp, Wear.Palette.Border, CircleShape),
@@ -383,8 +423,8 @@ fun BottomInteractiveBlock(
                 }
 
                 // 右副键：固定打开会话抽屉 (横向手势已被系统占用，不再按偏好渲染三种图标)
-                if (wingAlpha > 0.02f) {
-                    val rightOffsetDp = (50.dp * splitProgress.value)
+                if (rightAlpha > 0.02f) {
+                    val rightOffsetDp = (50.dp * rightProgress)
                     val rightWingDescription = stringResource(R.string.ui_bottom_open_sessions)
                     Box(
                         modifier = Modifier
@@ -397,7 +437,7 @@ fun BottomInteractiveBlock(
                                 onClick = {
                                     scope.launch {
                                         isSplitExpanded = false
-                                        splitProgress.animateTo(0f, motionSpec(animationsEnabled, Wear.Motion.micro()))
+                                        launchWingMotion(false)
                                     }
                                     onRightActionClick()
                                 }
@@ -409,7 +449,11 @@ fun BottomInteractiveBlock(
                             // 视觉层：缩放/透明度只影响画面，命中区仍是完整 Touch（见左翼注释）
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { scaleX = wingScale; scaleY = wingScale; this.alpha = wingAlpha }
+                                .graphicsLayer {
+                                    scaleX = 0.4f + 0.6f * rightAlpha
+                                    scaleY = 0.4f + 0.6f * rightAlpha
+                                    this.alpha = rightAlpha
+                                }
                                 .clip(CircleShape)
                                 .background(Wear.Palette.SurfaceAlt)
                                 .border(1.dp, Wear.Palette.Border, CircleShape),
@@ -424,7 +468,7 @@ fun BottomInteractiveBlock(
             // ================= 核心单体主按键 (手势感应、弹性伸缩、长按录音) =================
             // 收起进度 → 尺寸与圆角：56dp×8dp/4dp 的白色小条 <-> 52dp 圆形主键
             // 平方缓动：让主键在收起的**前半段**就迅速退到最小尺寸，
-            // 避免中间态停在一块"宽圆角矩形"上（那会和随后淡入的弧条同时出现，看起来像被拆成两个东西）。
+            // 让中段视觉让位给正在连续成形的弧条（P-M3E M1：弧条与坍缩进度连续插值，见 ChatScreen）。
             val collapseProgressRaw = collapseProgress.coerceIn(0f, 1f)
             val collapseFraction = collapseProgressRaw * collapseProgressRaw
             // 收起态（< 0.5）时触摸归贴底白条：主键只剩 56×8dp 的视觉条，
@@ -483,31 +527,15 @@ fun BottomInteractiveBlock(
                                             onSwipeUpSettings() // 触发跟手上滑进入设置
                                         }
                                     } else if (isDraggingX) {
-                                        // 水平滑动：弹性弹射出两翼按钮
-                                        scope.launch {
-                                            isSplitExpanded = true
-                                            splitProgress.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = motionSpec(
-                                                    animationsEnabled,
-                                                    Wear.Motion.micro()
-                                                )
-                                            )
-                                        }
+                                        // 水平滑动：错峰弹性滑入两翼（expressive 位移档）
+                                        isSplitExpanded = true
+                                        launchWingMotion(true)
                                     } else {
                                         // 轻触单击：
                                         if (isSplitExpanded) {
                                             // 已展开状态下轻触一次弹性收起
-                                            scope.launch {
-                                                isSplitExpanded = false
-                                                splitProgress.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec = motionSpec(
-                                                        animationsEnabled,
-                                                        Wear.Motion.micro()
-                                                    )
-                                                )
-                                            }
+                                            isSplitExpanded = false
+                                            launchWingMotion(false)
                                         } else if (isCollapsed) {
                                             // 收起态的轻触交给贴底白条，主键不抢
                                         } else if (mode == BottomBlockMode.RECORDING) {

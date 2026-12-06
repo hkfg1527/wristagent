@@ -1,0 +1,96 @@
+package com.example.myapplication.presentation.ui
+
+import com.example.myapplication.readProjectFile
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * P-M3E M1 动效分流决策表的 TDD 锁定。
+ *
+ * 分流规则（docs/PROJECT-2026-12-06.md §9 M1 + WearTokens.kt:104 硬约束
+ * "凡是改变 scale 的动画必须不过冲"）：
+ *   ElasticDisplacement（位移/描边/弹性时刻）→ expressive 空间档 spring(0.75/350)，允许过冲；
+ *   DimensionalScale（尺寸/scale/几何分量）  → damping 1.0 + expressive 效果档刚度 500，必不过冲。
+ * M0 javap 实证 1.7.1：spatial = spring(0.75/350, 0.7/800, 0.8/200)、effects = spring(1.0/500/1400/260)。
+ */
+class M3eMotionRoutingTest {
+
+    @Test
+    fun elasticDisplacementTakesTheExpressiveSpatialSpring() {
+        val spec = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+        assertEquals("位移类弹性时刻取 expressive 空间档首档（M0 javap）", 0.75f, spec.dampingRatio, 0f)
+        assertEquals(350f, spec.stiffness, 0f)
+        assertTrue("阻尼 < 1 才有官方弹性过冲", spec.dampingRatio < 1f)
+    }
+
+    @Test
+    fun dimensionalScaleNeverOvershoots() {
+        val spec = M3eMotionRouting.springFor(M3eMotionRole.DimensionalScale)
+        assertEquals("scale 路径阻尼必须钉死 1.0（WearTokens.kt:104 硬约束）", 1f, spec.dampingRatio, 0f)
+        assertEquals("刚度取 expressive 效果档首档 500（M0 javap）", 500f, spec.stiffness, 0f)
+    }
+
+    @Test
+    fun expandStaggersLeftFirstThenRightByTheMotionStagger() {
+        assertEquals(
+            WingStaggerDelays(leftStartMs = 0L, rightStartMs = 40L),
+            M3eMotionRouting.wingStaggerDelays(expanding = true)
+        )
+    }
+
+    @Test
+    fun collapseStaggersRightFirstForASymmetricRetreat() {
+        assertEquals(
+            WingStaggerDelays(leftStartMs = 40L, rightStartMs = 0L),
+            M3eMotionRouting.wingStaggerDelays(expanding = false)
+        )
+    }
+
+    @Test
+    fun zeroOrNegativeStaggerKeepsBothWingsInPhase() {
+        assertEquals(
+            WingStaggerDelays(leftStartMs = 0L, rightStartMs = 0L),
+            M3eMotionRouting.wingStaggerDelays(expanding = true, staggerMs = 0L)
+        )
+        assertEquals(
+            WingStaggerDelays(leftStartMs = 0L, rightStartMs = 0L),
+            M3eMotionRouting.wingStaggerDelays(expanding = false, staggerMs = -5L)
+        )
+    }
+
+    // ================= 分流落点守护（源码级，仓库既有守护风格） =================
+
+    @Test
+    fun theGlobalThemeNowUsesExpressiveMotionScheme() {
+        val theme = readProjectFile(
+            "src/main/java/com/example/myapplication/presentation/ui/theme/WearMaterialTheme.kt"
+        )
+        assertTrue(
+            "全局 MotionScheme 必须换成 expressive（P-M3E M1）；standard() 是改造前的状态",
+            theme.contains("MotionScheme.expressive()")
+        )
+    }
+
+    @Test
+    fun theCollapseTimelineIsLockedToTheNonOvershootingSpec() {
+        val chat = readProjectFile(
+            "src/main/java/com/example/myapplication/presentation/ui/chat/ChatScreen.kt"
+        )
+        assertTrue(
+            "坍缩时间线同时驱动主键宽高（scale 路径），必须走 DimensionalScale 分流锁稳",
+            chat.contains("M3eMotionRouting.springFor(M3eMotionRole.DimensionalScale)")
+        )
+    }
+
+    @Test
+    fun theWingsRideTheElasticDisplacementSpring() {
+        val bottom = readProjectFile(
+            "src/main/java/com/example/myapplication/presentation/ui/BottomInteractiveBlock.kt"
+        )
+        assertTrue(
+            "两翼滑入是位移不是 scale，必须吃 ElasticDisplacement（expressive 弹性）",
+            bottom.contains("M3eMotionRole.ElasticDisplacement")
+        )
+    }
+}

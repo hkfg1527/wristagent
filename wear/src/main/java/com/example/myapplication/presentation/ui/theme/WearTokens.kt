@@ -107,6 +107,20 @@ object Wear {
          */
         fun <T> micro(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 700f)
 
+        /**
+         * M3E 弹性位移档 = expressive 空间档首档（M0 javap 实证 1.7.1：damping 0.75 / stiffness 350）。
+         * **允许过冲** —— 只给位移/透明度/描边这类品牌弹性时刻用（两翼滑入、点阵顶开）；
+         * 绝不喂给任何 scale 路径："凡是改变 scale 的动画必须不过冲"是硬约束（本行上方 micro 的注释）。
+         */
+        fun <T> expressiveSpatial(): SpringSpec<T> = spring(dampingRatio = 0.75f, stiffness = 350f)
+
+        /**
+         * 尺寸 / scale 路径专用档：damping 1.0（必不过冲）+ expressive **效果档**刚度 500
+         * （M0 javap 实证 expressive effects = spring(1.0/500/1400/260)，取首档）。
+         * 与 [micro] 的差别只在刚度：同样的无过冲手感，节奏对齐官方 expressive 基准。
+         */
+        fun <T> scaleSafe(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 500f)
+
         /** 微交互：按下反馈、行内淡入淡出、遮罩显隐的快速档。140ms。 */
         fun <T> quick(): TweenSpec<T> = tween(durationMillis = 140, easing = FastOutSlowInEasing)
 

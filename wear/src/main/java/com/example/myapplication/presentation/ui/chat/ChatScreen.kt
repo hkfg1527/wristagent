@@ -16,7 +16,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -86,6 +85,9 @@ import com.example.myapplication.presentation.ui.CameraIdle
 import com.example.myapplication.presentation.ui.CollapsedStripHeight
 import com.example.myapplication.presentation.ui.IdleBlockHeight
 import com.example.myapplication.presentation.ui.BottomInteractiveBlock
+import com.example.myapplication.presentation.ui.CurvedBottomHandleMath
+import com.example.myapplication.presentation.ui.M3eMotionRole
+import com.example.myapplication.presentation.ui.M3eMotionRouting
 import com.example.myapplication.presentation.ui.ReadingCamera
 import com.example.myapplication.presentation.ui.ReadingCameraEvent
 import com.example.myapplication.presentation.ui.ReadingAnchor
@@ -157,8 +159,13 @@ fun ChatScreen(
     LaunchedEffect(isOrbPressed) {
         orbPressAnim.animateTo(
             targetValue = if (isOrbPressed) 1f else 0f,
-            // 与主键自身的压下手感同一组弹簧参数：点阵和键是同一个动作的两个面
-            animationSpec = motionSpec(animationsEnabled, spring(dampingRatio = 0.62f, stiffness = 420f))
+            // 与主键自身的压下手感同一组参数：点阵和键是同一个动作的两个面。
+            // P-M3E M1 分流：点阵顶开是**位移**不是 scale（径向推开点，不改任何尺寸），
+            // 属品牌弹性时刻 —— 吃 expressive 空间档（0.75/350，M0 javap），允许过冲。
+            animationSpec = motionSpec(
+                animationsEnabled,
+                M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+            )
         )
     }
     val keyPressAmplitude = if (animationsEnabled) orbPressAnim.value else 0f
@@ -342,8 +349,15 @@ fun ChatScreen(
     LaunchedEffect(bottomBarMode) {
         collapseProgress.animateTo(
             targetValue = if (bottomBarMode == BottomBarMode.Collapsed) 0f else 1f,
-            // 阻尼 0.62：只允许一次轻微过冲（有弹性但不来回弹两下）
-            animationSpec = Wear.Motion.micro()
+            // P-M3E M1 分流：这条时间线同时驱动主键宽高/圆角（scale 路径），必须锁稳不过冲 ——
+            // 走 DimensionalScale（damping 1.0 + expressive 效果档刚度 500，决策表 M3eMotionRouting；
+            // 硬约束依据 WearTokens.kt:104，M0 javap 效果档 = spring(1.0/500)）。
+            // 旧的 0.62 阻尼弹性在这里会被 scale 路径禁掉；颜色/alpha/描边分量的弹性
+            // 在弧条插值曲线（CurvedBottomHandleMath）与 OrbEdgeHighlight 里表达。
+            animationSpec = motionSpec(
+                animationsEnabled,
+                M3eMotionRouting.springFor(M3eMotionRole.DimensionalScale)
+            )
         )
     }
 
@@ -1039,32 +1053,31 @@ private fun isContentEndVisible(
  * 为什么是弧：Wear 的界面元素都以表盘圆心为基准成弧（曲面文字/曲面列表同理），
  * 直角矩形小条贴在圆屏底部会啃进圆周、像贴纸；弧线与机身外缘同心，才像是长在表盘上。
  * Canvas 角度约定 0° = 3 点、90° = 6 点，因此 42° ~ 138° 正好覆盖底部约 96° 的一段。
+ *
+ * P-M3E M1：全部插值参数（张角 18°→48°、半径系数、alpha 软坡）收口到
+ * [CurvedBottomHandleMath.drawSpec]（纯函数，CurvedBottomHandleMathTest 锁定）；
+ * 旧的 ">0.55 才淡入"硬门已废除 —— 弧条与坍缩进度**连续插值**，
+ * 主键收起与弧条成形是同一个形变的两个面，不再是两段割裂的动效。
  */
 private fun DrawScope.drawCurvedBottomHandle(progress: Float) {
-    val p = progress.coerceIn(0f, 1f)
-    if (p <= 0.001f) return
-    fun mix(from: Float, to: Float) = from + (to - from) * p
-
     // ★ 硬约束：这条弧**永远是一小段细线**，绝不参与"从球插值"。
     // 之前让线宽 52dp→4.5dp、弧长 360°→48° 一起插值，中间态就是一块半屏粗弧（用户看到"两个巨大圆弧闪一下"）。
     // 现在：线宽恒 5dp、弧长最大 48°、圆心固定在屏幕中心（只让半径长大），几何上不可能再糊住屏幕。
+    val spec = CurvedBottomHandleMath.drawSpec(progress)
+    if (spec.alpha <= 0.001f) return
     val strokePx = 5.dp.toPx()
-    val sweep = mix(18f, 48f)
     // 半径从主键附近（48dp ⇒ 弧顶 y≈144dp）长到贴底（84dp ⇒ y≈180dp）：
     // 视觉上是"从按钮位置往下弯过去贴边"，全程停留在屏幕下半部。
     val startRadius = 48.dp.toPx()
     val endRadius = size.minDimension / 2f - 12.dp.toPx()
-    val radius = mix(startRadius, endRadius)
+    val radius = startRadius + (endRadius - startRadius) * spec.radiusMix
     val centerX = size.width / 2f
     val centerY = size.height / 2f
-    // 主键先把体积收掉，弧条再淡入：两者不同时出现，避免叠色
-    // 弧条必须等主键基本收完再出现（p>0.55），否则会和正在缩小的按钮叠成两个形状
-    val alpha = ((p - 0.55f) / 0.30f).coerceIn(0f, 1f) * 0.62f
 
     drawArc(
-        color = Wear.Palette.Orb.copy(alpha = alpha),
-        startAngle = 90f - sweep / 2f,
-        sweepAngle = sweep,
+        color = Wear.Palette.Orb.copy(alpha = spec.alpha),
+        startAngle = 90f - spec.sweepDegrees / 2f,
+        sweepAngle = spec.sweepDegrees,
         useCenter = false,
         topLeft = Offset(centerX - radius, centerY - radius),
         size = Size(radius * 2f, radius * 2f),
