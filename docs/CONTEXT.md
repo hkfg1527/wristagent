@@ -11,9 +11,9 @@
 **报告必须和事实一致**——说修好了就是真机上修好了，说没验证就不假装验证过。
 
 **现在在哪**（截至 2026-11-20 03:20）：
-- 内部版 `0.0.0.292` / versionCode = 330；发布点 `v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
+- 内部版 `0.0.0.293` / versionCode = 331；发布点 `v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
 - 单测基线 **1119 条全绿**（2026-12-05 实测；0.0.0.290 删掉 59 条设置页 UI 测试后重新计数，旧文档的 1413 已过期）。
-- **设置页已重建为两套外观**（0.0.0.291 起，0.0.0.292 扩到 36 项）：M3E（官方组件 + 百分比 padding + 三层导航）与终端（逐行按弦长取宽的圆屏网格），共用 `ui/settings/SettingsSpec.kt` 一份数据。
+- **设置页已重建为两套外观**（0.0.0.291 起，0.0.0.292 扩到 36 项，0.0.0.293 加容器变形）：M3E（官方组件 + 百分比 padding + 三层导航 + 分区卡变标题条的共享元素转场）与终端（逐行按弦长取宽的圆屏网格），共用 `ui/settings/SettingsSpec.kt` 一份数据。
 - **S1 已跨过拦路石**：官方滑杆的标签与区间现在挂在同一个可调节节点上（`OfficialSliderAccessibilityTest` 钉住），
   BALLOON 已切到官方 `SwitchButton` / `Slider(segmented)` / `RadioButton`。
 - **进度表（十套风格重构，截至 0.0.0.128）**：
@@ -51,11 +51,14 @@
 3. 环境配方：`docs/HANDOFF-0.05.md`（无 shell 工具、gradle env、adb、GUI、git push 的坑）
 4. 跑一次 `./gradlew :wear:testDebugUnitTest` 确认基线（以 §0.5 的数字为准，别再在这里写死一份）
 
-## 0.5 运行中状态（每轮覆盖这一段，别追加）· 最后更新 2026-12-05 20:00
+## 0.5 运行中状态（每轮覆盖这一段，别追加）· 最后更新 2026-12-06 13:10
 
 **版本与基线**
-- 内部版 `0.0.0.292`（versionCode = 330）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
-- 单测基线 **1413** 条 / **219** 套件全绿（2026-11-26 22:19 实测 `:wear:testDebugUnitTest`；此前文档写过 1416/220、1408/219、1382/215，都是过期数，已按实测改写）。
+- 内部版 `0.0.0.293`（versionCode = 331）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
+- 单测基线 **1119** 条 / **160** 套件全绿（2026-12-06 13:05 实测 `:wear:testDebugUnitTest`，0 失败 0 错误 0 跳过）。
+- 发布自检 `node docs/tools/release-check.mjs` = **4 段 9 条判据**；控制台页面 E2E **72 条**断言。
+- 待用户验收的一项：设置页容器变形（0.0.0.293，预览版）。用户已明示"有意思就保留，没意思就抛弃"，
+  所以这一版是**独立一次提交**，丢弃时 `git revert` 单个 commit 即可。
 - 发布自检 `node docs/tools/release-check.mjs` = **4 段 9 条判据**；控制台页面 E2E **72 条**断言。
 
 **0.0.0.270 追加 · 「禁止横向形变」补上 V2 守卫**
@@ -1308,6 +1311,32 @@
   2. 终端顶栏版本号不上屏：代码里 `wristagent v` + `BuildConfig.VERSION_NAME`（dex 里已是 `wristagent v0.0.0.291` 字面量），
      设备上只显示前缀；拆成两段后仍如此，未定位。
 - 下一步：①查上面两条；②233dp（TicWatch）上复测两套外观；③`release-check.mjs` 里依赖旧设置页的检查需要按新 UI 改写。
+
+**0.0.0.293 追加 · 设置页容器变形（预览版，用户验收后决定留/弃）**
+- 变成什么：第一层的分区卡与第二层的标题条是**同一个容器**。点卡片 → 卡片自己升到页顶、
+  收窄成标题条、右侧"6 项"化掉；返回 → 落回原来的槽位。官方三层接线：
+  `SharedTransitionLayout` → `AnimatedContent` → 两端各挂一次
+  `Modifier.sharedBounds(rememberSharedContentState(key), animatedVisibilityScope, resizeMode = RemeasureToBounds)`。
+  **1.10.4 里这些 API 已转正，一个 `@OptIn` 都不用加**（全量扫 `classes.jar` 只有注解类自身带
+  `ExperimentalSharedTransitionApi` 字符串；官方 samples 也没有 `@OptIn`）。
+- 真机踩到的两个坑（都在第一版）：
+  1. `CircleFit` 用 `graphicsLayer` 缩放，lookahead 看到的仍是没缩过的布局宽 → 共享元素起点先跳再走。
+     解法：参与变形的行改用 `settingsChordWidth`（比例仍是弦长÷屏宽，但改成**布局宽度**），
+     `fillMaxWidth(比例)` 是从起点收的，必须再套一层 `Box(fillMaxWidth, contentAlignment = Center)`，
+     否则整行左偏（实测 288 宽的卡贴在 x=20，右边缘只到 308）。
+  2. `CardDefaults.Height`（64dp）不能照抄到标题条上：官方 `Card` 的 `defaultMinSize(64dp)` 落在
+     `heightIn(48dp)` 之内是空操作，真机量到的行高就是 96px（48dp）。抄 64dp 会让标题条高 32px，
+     落地时往上一弹。标题条因此用 `heightIn(min = SettingsLayout.RowMinHeight)`。
+- 标题条是**自绘容器**（`Clip` + `background(containerColor)` + `CardDefaults.ContentPadding`），
+  逐项对齐官方 `Card` 的颜色/形状/内边距。不复用 `Card` 的原因：这个版本里 Wear 的 `Card`
+  只有可点击重载，一个点了没反应的卡片比没卡片更糟。
+- 只接了第一层→第二层。第二层是导航行 + 开关行混排，只给导航行收窄会破坏"胶囊尺寸统一"，
+  所以第二层→第三层仍是轻淡入淡出（150ms 淡入 / 90ms 淡出，延迟 60ms，不抢容器的戏）。
+- 验证方式：`settings put global animator_duration_scale 10` 把弹簧放慢 10 倍，
+  连拍抓到 6 帧轨迹（起点在拍击位置、终点与静止态逐像素一致、返回方向同样成立），
+  随后把 scale 复原。冷启动到底层页两次截图 hash 一致。
+- 判据：单测仍 **1119 条 0 红**（动效属 TDD 豁免项，未新增用例）；logcat 无异常。
+- 未做：`SettingsHeaderCard` 未参与第二层→第三层的变形；`docs/tools/release-check.mjs` 仍待改写。
 
 **0.0.0.292 追加 · 设置页按真机反馈重做：三层导航 + 复用 SilkyScroll**
 - 结构：设置项 25 → **36 项 / 8 个分区**，三层（分区列表 → 分区 → 单项详情页）。三层共用

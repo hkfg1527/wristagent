@@ -157,15 +157,23 @@ fun SettingsEdgeBackButton(onBack: () -> Unit) {
  * 这条分工在 `SilkyScroll.kt` 的注释里写死了：再乘一次缩放就是双重压缩，行会被压扁。
  *
  * @param index 行序号，决定入场错峰的延迟
+ * @param fit 是否交给 [CircleFit] 用 `graphicsLayer` 收边。
+ *   参与容器变形的行必须传 `false`，改用 [settingsChordWidth] 的**布局宽度**收边 ——
+ *   否则共享元素读到的是没缩过的边界，动画起点会先跳一下。
  */
 @Composable
 fun SettingsRowFrame(
     index: Int,
     motion: SilkyMotion,
+    fit: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxWidth().silkyRow(index, motion)) {
-        CircleFit(minScale = motion.edgeScaleMin) { content() }
+        if (fit) {
+            CircleFit(minScale = motion.edgeScaleMin) { content() }
+        } else {
+            content()
+        }
     }
 }
 

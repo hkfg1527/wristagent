@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.presentation.RotaryBus
 
@@ -67,75 +66,81 @@ fun M3ESettingsScreen(
         }
     }
 
-    when (val current = route) {
-        M3ERoute.Sections -> M3ESectionsPage(
-            sections = sections,
-            onOpen = { route = M3ERoute.Section(it) },
-            onBack = onBack,
-        )
+    // 三层之间的切换由 SettingsRouteHost 接管：它同时保留出、入两页，让第一层的分区卡
+    // 变成第二层的标题条（容器变形），其余内容只做轻淡入淡出。
+    SettingsRouteHost(target = route) { current, scope ->
+        when (current) {
+            M3ERoute.Sections -> M3ESectionsPage(
+                sections = sections,
+                onOpen = { route = M3ERoute.Section(it) },
+                onBack = onBack,
+                scope = scope,
+            )
 
-        is M3ERoute.Section -> {
-            val section = sections.firstOrNull { it.id == current.id }
-            if (section == null) {
-                route = M3ERoute.Sections
-            } else {
-                M3ESectionPage(
-                    section = section,
-                    onToggle = { key, on ->
-                        store.applyToggle(key, on)
-                        refresh()
-                    },
-                    onOpenDetail = { route = M3ERoute.Detail(it) },
-                    onBack = { route = M3ERoute.Sections },
-                )
-            }
-        }
-
-        is M3ERoute.Detail -> {
-            val item = sections.itemOf(current.key)
-            if (item == null) {
-                route = M3ERoute.Sections
-            } else {
-                val back = {
-                    route = sections.sectionOfKey(item.key)?.let { M3ERoute.Section(it.id) }
-                        ?: M3ERoute.Sections
+            is M3ERoute.Section -> {
+                val section = sections.firstOrNull { it.id == current.id }
+                if (section == null) {
+                    route = M3ERoute.Sections
+                } else {
+                    M3ESectionPage(
+                        section = section,
+                        onToggle = { key, on ->
+                            store.applyToggle(key, on)
+                            refresh()
+                        },
+                        onOpenDetail = { route = M3ERoute.Detail(it) },
+                        onBack = { route = M3ERoute.Sections },
+                        scope = scope,
+                    )
                 }
-                when (val control = item.control) {
-                    is SettingControl.Number -> M3ENumberPage(
-                        item = item,
-                        control = control,
-                        onValueChange = { next ->
-                            store.applyNumber(item.key, next)
-                            refresh()
-                        },
-                        onBack = back,
-                    )
+            }
 
-                    is SettingControl.Choice -> M3EChoicePage(
-                        item = item,
-                        control = control,
-                        onPick = { picked ->
-                            store.applyChoice(item.key, picked)
-                            refresh()
-                            back()
-                        },
-                        onBack = back,
-                    )
-
-                    is SettingControl.Text -> M3ETextPage(
-                        item = item,
-                        onSave = { text ->
-                            store.applyText(item.key, text)
-                            refresh()
-                            back()
-                        },
-                        onBack = back,
-                    )
-
-                    is SettingControl.Toggle -> {
-                        // 开关没有详情页：它只有一个值，行上就能拨
+            is M3ERoute.Detail -> {
+                val item = sections.itemOf(current.key)
+                if (item == null) {
+                    route = M3ERoute.Sections
+                } else {
+                    val back = {
                         route = sections.sectionOfKey(item.key)?.let { M3ERoute.Section(it.id) }
                             ?: M3ERoute.Sections
+                    }
+                    when (val control = item.control) {
+                        is SettingControl.Number -> M3ENumberPage(
+                            item = item,
+                            control = control,
+                            onValueChange = { next ->
+                                store.applyNumber(item.key, next)
+                                refresh()
+                            },
+                            onBack = back,
+                        )
+
+                        is SettingControl.Choice -> M3EChoicePage(
+                            item = item,
+                            control = control,
+                            onPick = { picked ->
+                                store.applyChoice(item.key, picked)
+                                refresh()
+                                back()
+                            },
+                            onBack = back,
+                        )
+
+                        is SettingControl.Text -> M3ETextPage(
+                            item = item,
+                            onSave = { text ->
+                                store.applyText(item.key, text)
+                                refresh()
+                                back()
+                            },
+                            onBack = back,
+                        )
+
+                        is SettingControl.Toggle -> {
+                            // 开关没有详情页：它只有一个值，行上就能拨
+                            route = sections.sectionOfKey(item.key)?.let { M3ERoute.Section(it.id) }
+                                ?: M3ERoute.Sections
+                        }
                     }
                 }
             }
@@ -143,12 +148,13 @@ fun M3ESettingsScreen(
     }
 }
 
-/** 第一层：分区列表。每张卡一个分区，右侧是条目数。 */
+/** 第一层：分区列表。每张卡一个分区，右侧是条目数。卡就是变形元素的起点。 */
 @Composable
 private fun M3ESectionsPage(
     sections: List<SettingSection>,
     onOpen: (SettingsSectionId) -> Unit,
     onBack: () -> Unit,
+    scope: SettingsSharedScope?,
 ) {
     val state = rememberTransformingLazyColumnState()
 
@@ -159,12 +165,20 @@ private fun M3ESectionsPage(
             }
         }
         itemsIndexed(sections, key = { _, section -> section.id.name }) { index, section ->
-            SettingsRowFrame(index = index + 1, motion = motion) {
-                SettingsNavRow(
-                    title = stringResource(section.titleRes),
-                    value = stringResource(R.string.settings_section_items, section.items.size),
-                    onClick = { onOpen(section.id) },
-                )
+            // fit = false：这一行的收边交给布局宽度（见 settingsChordWidth），
+            // 因为共享元素只认布局边界，认不出 graphicsLayer 缩放。
+            SettingsRowFrame(index = index + 1, motion = motion, fit = false) {
+                SettingsFittedRow(
+                    minScale = motion.edgeScaleMin,
+                    sharedScope = scope,
+                    sharedKey = SettingsSharedKeys.section(section.id),
+                ) {
+                    SettingsNavRow(
+                        title = stringResource(section.titleRes),
+                        value = stringResource(R.string.settings_section_items, section.items.size),
+                        onClick = { onOpen(section.id) },
+                    )
+                }
             }
         }
     }
@@ -177,14 +191,18 @@ private fun M3ESectionPage(
     onToggle: (SettingsKey, Boolean) -> Unit,
     onOpenDetail: (SettingsKey) -> Unit,
     onBack: () -> Unit,
+    scope: SettingsSharedScope?,
 ) {
     val state = rememberTransformingLazyColumnState()
 
     SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
         item(key = "header") {
-            SettingsRowFrame(index = 0, motion = motion) {
-                SettingsGroupLabel(stringResource(section.titleRes))
-            }
+            SettingsHeaderRow(
+                title = stringResource(section.titleRes),
+                motion = motion,
+                scope = scope,
+                sharedKey = SettingsSharedKeys.section(section.id),
+            )
         }
         itemsIndexed(section.items, key = { _, item -> item.key.name }) { index, item ->
             SettingsRowFrame(index = index + 1, motion = motion) {

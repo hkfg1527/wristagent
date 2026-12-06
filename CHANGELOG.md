@@ -13,6 +13,20 @@
 
 ## [未发布]
 
+### 设置页容器变形（预览版）
+- 第一层的分区卡与第二层的标题条现在是**同一个容器**：点卡片，卡片自己升到页面顶部变成标题条，
+  退出时再落回原位。用官方 `SharedTransitionLayout` + `AnimatedContent` + `Modifier.sharedBounds` 接线，
+  不需要任何 `@OptIn`。
+- M3E 的圆屏收边拆成两种：参与变形的行改用**布局宽度**（`settingsChordWidth`，比例仍取弦长 ÷ 屏宽，
+  画出来与 `CircleFit` 逐像素一致），其余行保持 `graphicsLayer` 缩放。原因是共享元素只认 lookahead
+  布局边界，认不出缩放，混用会让动画起点先跳一下再走。
+- 标题条自绘容器并与官方 `Card` 逐项对齐（`SurfaceContainer` / `CornerLarge` /
+  `CardDefaults.ContentPadding` / `OnSurfaceVariant` / 48dp 下限）。没有复用 `Card` 是因为这个版本里
+  Wear 的 `Card` 只有可点击重载，一个点了没反应的卡片比没卡片更糟。
+- 第一层 → 第二层之外的两级切换（第二层 → 第三层）仍是轻淡入淡出，没有接共享元素：第二层是
+  导航行与开关行混排，只给导航行收窄会破坏"胶囊尺寸统一"。
+- 版本 0.0.0.293。
+
 ### 设置页重建：M3E 三层导航 + 终端圆屏网格
 - 设置项从 25 项扩到 36 项、分 8 个分区；分区列表 → 分区 → 单项详情页三层结构，三层共用同一个脚手架（返回键、滚动指示器、边距、表冠手感一致）。
 - M3E 的滚动、圆屏收边与入场复用 `presentation/ui/scroll/SilkyScroll.kt`：`silkyRotary` 接表冠（与触摸同一套吸附）、`CircleFit` 只缩一次、`silkyRow` 负责错峰入场与边缘淡出。

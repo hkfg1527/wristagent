@@ -97,9 +97,7 @@ fun M3ENumberPage(
         userScrollEnabled = false,
     ) { motion ->
         item(key = "title") {
-            SettingsRowFrame(index = 0, motion = motion) {
-                SettingsGroupLabel(stringResource(item.titleRes))
-            }
+            SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion)
         }
         item(key = "value") {
             SettingsRowFrame(index = 1, motion = motion) {
@@ -185,9 +183,7 @@ fun M3EChoicePage(
 
     SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
         item(key = "header") {
-            SettingsRowFrame(index = 0, motion = motion) {
-                SettingsGroupLabel(stringResource(item.titleRes))
-            }
+            SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion)
         }
         itemsIndexed(control.options, key = { _, option -> option.value }) { index, option ->
             SettingsRowFrame(index = index + 1, motion = motion) {
@@ -241,9 +237,7 @@ fun M3ETextPage(
 
     SettingsScreenScaffold(state = state, onBack = onBack, centered = true) { motion ->
         item(key = "title") {
-            SettingsRowFrame(index = 0, motion = motion) {
-                SettingsGroupLabel(stringResource(item.titleRes))
-            }
+            SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion)
         }
         item(key = "field") {
             SettingsRowFrame(index = 1, motion = motion) {
