@@ -93,3 +93,8 @@ docs/ref/*.txt
 
 # Local build logs (never commit)
 build-logs/
+
+# 误入库的系统文件与本地状态（2026-12-07 清理）
+%SystemDrive%/
+.local/
+compile_out.txt
