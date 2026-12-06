@@ -111,12 +111,13 @@ object ContextCompactor {
             .toMutableList()
 
         // 预算不许因为剔除而缩水：从窗口之前更早的消息里补回同等条数。
-        // 回执本身不单独补 —— 补进来的回执同样缺发起方，等于把同一个 bug 换个位置。
+        // 跳过 TOOL 与带 toolCalls 的 ASSISTANT，避免在窗口前端补出没有回执配对的孤立 ASSISTANT(toolCalls)。
         var refill = windowStart - 1
         while (kept.size < limit && refill >= 0) {
             val candidate = dialog[refill]
             refill--
             if (candidate.role == AgentRole.TOOL) continue
+            if (candidate.role == AgentRole.ASSISTANT && !candidate.toolCalls.isNullOrEmpty()) continue
             kept.add(0, candidate)
         }
         return head + kept

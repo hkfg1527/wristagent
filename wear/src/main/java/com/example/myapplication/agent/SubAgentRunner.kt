@@ -98,11 +98,12 @@ class SubAgentRunner(
         )
         val tools = availableTools().filter { it.name != SubAgentPolicy.TOOL_NAME }
 
-        val report = withTimeoutOrNull(timeoutMs) { loop(history, tools, startedAt) }
+        val executedCounter = intArrayOf(0)
+        val report = withTimeoutOrNull(timeoutMs) { loop(history, tools, startedAt, executedCounter) }
         return report ?: errorReport(
             type = SubAgentReport.ERROR_TIMEOUT,
             message = "子代理超过 " + timeoutMs + "ms 未收口，已按超时结束",
-            executed = 0,
+            executed = executedCounter[0],
             startedAt = startedAt
         )
     }
@@ -110,11 +111,13 @@ class SubAgentRunner(
     private suspend fun loop(
         history: MutableList<ChatMessage>,
         tools: List<ToolDefinition>,
-        startedAt: Long
+        startedAt: Long,
+        executedCounter: IntArray
     ): SubAgentReport {
         var executed = 0
         var consecutiveToolTurns = 0
         var energyHinted = false
+        var lastNudgeSig: String? = null
         val spinDetector = IdleSpinDetector(idleSpinStopAfter)
 
         // 无轮数上限：退出只看取消 / 无工具 / 异常 / 提示后空转 / 超时
@@ -184,6 +187,7 @@ class SubAgentRunner(
                     )
                 }
                 executed += 1
+                executedCounter[0] = executed
                 history.add(
                     ChatMessage(
                         role = AgentRole.TOOL,
@@ -205,11 +209,27 @@ class SubAgentRunner(
                     )
                 )
             }
+            if (spin == IdleSpinDecision.CONTINUE) {
+                lastNudgeSig = null
+            } else if (spin == IdleSpinDecision.NUDGE) {
+                val sig = AgentLoopPolicy.signatureOf(calls)
+                if (lastNudgeSig != sig) {
+                    lastNudgeSig = sig
+                    history.add(
+                        ChatMessage(
+                            role = AgentRole.USER,
+                            content = AgentLoopPolicy.idleSpinText(
+                                calls.first().name,
+                                AgentLoopPolicy.IDLE_SPIN_NUDGE_AFTER
+                            )
+                        )
+                    )
+                }
+            }
             if (spin == IdleSpinDecision.STOP) {
                 return errorReport(
                     type = SubAgentReport.ERROR_IDLE_SPIN,
-                    message = "子代理连续 " + AgentLoopPolicy.IDLE_SPIN_STOP_AFTER +
-                        " 次重复同一份调用，已收口",
+                    message = "子代理连续 " + idleSpinStopAfter + " 次重复同一份调用，已收口",
                     executed = executed,
                     startedAt = startedAt
                 )

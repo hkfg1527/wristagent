@@ -10,6 +10,8 @@ import androidx.annotation.StringRes
 import com.example.myapplication.R
 import com.example.myapplication.agent.AgentExecutionState
 import com.example.myapplication.agent.AgentGateway
+import com.example.myapplication.agent.GestureAction
+import com.example.myapplication.agent.GestureRequestQueue
 import com.example.myapplication.agent.ReplySpeech
 import com.example.myapplication.agent.ReplySpeaker
 import com.example.myapplication.agent.VoiceDraftGate
@@ -29,6 +31,7 @@ import com.example.myapplication.presentation.ui.chat.StreamingTail
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,6 +77,9 @@ class ChatViewModel(
 
     /** 审批挂起项的续体：放行/拒绝/停止/返回键都通过它交回结论。 */
     private var pendingContinuation: CancellableContinuation<Boolean>? = null
+    private var executionJob: Job? = null
+    private var executionEpoch: Long = 0L
+    private var cancelledEpoch: Long = -1L
     private var noticeJob: Job? = null
     private var consumedExternalSeq: Long? = null
 
@@ -230,9 +236,12 @@ class ChatViewModel(
         throttle.reset()
         _uiState.update { it.copy(isStreamingBurst = false) }
 
-        workScope.launch {
+        val previousJob = executionJob
+        val myEpoch = ++executionEpoch
+        executionJob = workScope.launch {
+            previousJob?.cancelAndJoin()
             gateway.send(prompt, existingBlocks) { newState ->
-                onAgentStateUpdate(newState, updatedTitle)
+                onAgentStateUpdate(newState, updatedTitle, myEpoch)
             }
         }
         return true
@@ -242,7 +251,9 @@ class ChatViewModel(
     fun stopAgent() {
         // 决策锁：塌缩动画期间"放行"已经生效，停止键不允许再把它改写成拒绝
         if (_uiState.value.isApprovalCollapsing) return
+        cancelledEpoch = executionEpoch
         gateway.stop()
+        executionJob?.cancel()
         pendingContinuation?.resume(false)
         pendingContinuation = null
         _uiState.update {
@@ -258,11 +269,21 @@ class ChatViewModel(
         }
     }
 
+    /** 硬件手势分派入口：STOP_TURN 立即触发 stopAgent() 中断在途请求与审批。 */
+    fun onGestureAction(action: GestureAction) {
+        when (action) {
+            GestureAction.NONE -> Unit
+            GestureAction.STOP_TURN -> stopAgent()
+            else -> GestureRequestQueue.post(action)
+        }
+    }
+
     /**
      * 流式回调的唯一落点：逐 token 提交等于每来一个字就重排整列正文，只按节拍提交；
      * 终态（一轮结束 / 报错）强制落地，绝不能被节流窗口挡掉。
      */
-    private fun onAgentStateUpdate(newState: AgentExecutionState, updatedTitle: String) {
+    private fun onAgentStateUpdate(newState: AgentExecutionState, updatedTitle: String, epoch: Long) {
+        if (epoch != executionEpoch) return
         val emitNow = throttle.accept(
             newText = StreamingTail.of(newState.conversationBlocks),
             nowMs = uptimeMs(),
@@ -298,13 +319,15 @@ class ChatViewModel(
         }
 
         if (newState.isFinished) {
-            speakReplyIfEnabled(newState.conversationBlocks)
+            val wasCancelled = (epoch == cancelledEpoch)
+            if (!wasCancelled) {
+                speakReplyIfEnabled(newState.conversationBlocks)
+            }
             _uiState.update {
                 it.copy(
                     isExecuting = false,
                     isThinkingActive = false,
-                    // 触发 30 度表镜掠影反光
-                    isTaskCompleted = true
+                    isTaskCompleted = !wasCancelled
                 )
             }
         } else if (!newState.isThinking && !newState.isExecutingTool) {
@@ -416,9 +439,29 @@ class ChatViewModel(
 
     // ======================== 会话 ========================
 
+    private fun abortActiveExecutionForSessionSwitch() {
+        val st = _uiState.value
+        if (st.isExecuting || st.pendingApproval != null || executionJob?.isActive == true) {
+            executionEpoch += 1
+            gateway.stop()
+            executionJob?.cancel()
+            pendingContinuation?.resume(false)
+            pendingContinuation = null
+            _uiState.update {
+                it.copy(
+                    pendingApproval = null,
+                    bottomBlockMode = BottomBlockMode.IDLE,
+                    isExecuting = false,
+                    isThinkingActive = false
+                )
+            }
+        }
+    }
+
     fun switchToSession(id: String) {
         val current = _uiState.value
         val target = current.sessions.find { it.id == id } ?: return
+        abortActiveExecutionForSessionSwitch()
         gateway.loadSession(target.history)
         _uiState.update {
             it.copy(
@@ -434,6 +477,7 @@ class ChatViewModel(
     }
 
     fun createNewSession() {
+        abortActiveExecutionForSessionSwitch()
         val newSession = ChatSession(
             title = "新对话",
             conversationBlocks = listOf(
@@ -460,6 +504,9 @@ class ChatViewModel(
     }
 
     fun deleteSession(id: String) {
+        if (_uiState.value.activeSessionId == id) {
+            abortActiveExecutionForSessionSwitch()
+        }
         val remaining = _uiState.value.sessions.filter { it.id != id }
         if (remaining.isEmpty()) {
             createNewSession()

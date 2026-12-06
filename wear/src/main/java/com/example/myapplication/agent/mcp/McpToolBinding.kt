@@ -67,7 +67,8 @@ class McpToolBinding(
      * （`isError=true` 的 `McpCallResult`）；而"传输层抛异常"这条路径会走到下面的
      * catch 分支（正是它曾经清空整份清单），没有接缝就一条用例也写不出来。
      */
-    private val callToolOverride: (suspend (McpClient, String, McpJson.Obj) -> McpCallResult)? = null
+    private val callToolOverride: (suspend (McpClient, String, McpJson.Obj) -> McpCallResult)? = null,
+    private val maxToolPagesSource: (() -> Int)? = null
 ) : Closeable {
 
     @Volatile
@@ -78,6 +79,8 @@ class McpToolBinding(
 
     @Volatile
     private var session: McpClient? = null
+    @Volatile
+    private var sessionMaxToolPages: Int = -1
 
     private val refreshLock = Mutex()
 
@@ -321,13 +324,19 @@ class McpToolBinding(
     }
 
     private suspend fun sessionFor(endpoint: McpEndpoint): McpClient = sessionLock.withLock {
+        val targetPages = maxToolPagesSource?.invoke() ?: maxToolPages
         val existing = session
-        if (existing != null && existing.endpoint.url == endpoint.url) {
+        if (existing != null && existing.endpoint.url == endpoint.url && sessionMaxToolPages == targetPages) {
             existing
         } else {
             existing?.close()
-            val created = clientFactory(endpoint)
+            val created = if (maxToolPagesSource != null) {
+                McpClient(endpoint, timeouts, maxToolPages = targetPages)
+            } else {
+                clientFactory(endpoint)
+            }
             session = created
+            sessionMaxToolPages = targetPages
             created
         }
     }

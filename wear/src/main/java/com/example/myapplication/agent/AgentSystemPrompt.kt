@@ -46,8 +46,17 @@ object AgentSystemPrompt {
  * 这两项是会话内**可变**的（remember_fact 随时能写、设置页随时能关），
  * 其余输入（四段资源、遥测）在会话内不再变化，因此键只由它们两个组成。
  */
-internal fun memoryPromptRevision(enabled: Boolean, notes: String): String =
-    (if (enabled) "memory=on" else "memory=off") + "\n" + notes
+internal fun memoryPromptRevision(
+    enabled: Boolean,
+    notes: String,
+    replyStyle: String = ReplyStyle.DEFAULT_STORAGE,
+    customSystemPrompt: String = ""
+): String = buildString {
+    append(if (enabled) "memory=on" else "memory=off")
+    append('\n').append(notes)
+    append('\n').append(replyStyle)
+    append('\n').append(customSystemPrompt.trim())
+}
 
 /**
  * 会话系统提示词的重建闸门。
@@ -80,6 +89,11 @@ class SessionSystemPrompt(
         val message = ChatMessage(role = AgentRole.SYSTEM, content = fresh)
         if (headIndex >= 0) history[headIndex] = message else history.add(0, message)
         return true
+    }
+
+    /** 使修订缓存失效（恢复历史会话等外部灌入 history 后强制重检 SYSTEM 头）。 */
+    fun invalidate() {
+        builtForRevision = null
     }
 
     /** 最近一次装配结果；从未装配过时为空串。 */

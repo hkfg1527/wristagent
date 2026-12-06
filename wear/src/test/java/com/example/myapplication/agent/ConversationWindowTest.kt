@@ -88,4 +88,46 @@ class ConversationWindowTest {
             ConversationWindow.trimRecentTurns(orphanLed, 10).map { it.role }
         )
     }
+
+    @Test
+    fun trimRecentTurns_preservesTrailingToolGroupInsteadOfReturningEmpty() {
+        val history = listOf(
+            user("u1"),
+            assistantCalls("c1", "c2", "c3", "c4"),
+            toolReceipt("c1"),
+            toolReceipt("c2"),
+            toolReceipt("c3"),
+            toolReceipt("c4")
+        )
+        val trimmed = ConversationWindow.trimRecentTurns(history, limit = 3)
+        assertTrue("末尾整组工具数>=limit 时不得返回空列表", trimmed.isNotEmpty())
+        assertEquals("首条必须是发起工具调用的 ASSISTANT，不能是 TOOL", AgentRole.ASSISTANT, trimmed.first().role)
+        assertEquals(5, trimmed.size)
+    }
+
+    @Test
+    fun compactorRefill_neverLeavesOrphanAssistantToolCallsWithoutReceipts() {
+        // 构造：前部含完整的 old tool_calls + tool，后部截断窗口丢掉了一个孤儿 tool 后触发 refill
+        val history = listOf(
+            ChatMessage(role = AgentRole.SYSTEM, content = "sys"),
+            user("u0"),
+            assistantCalls("old_1"),
+            toolReceipt("old_1"),
+            assistantCalls("c2"),
+            toolReceipt("c2"),
+            toolReceipt("orphan_tail"),
+            user("u_end"),
+            ChatMessage(role = AgentRole.ASSISTANT, content = "done")
+        )
+        val compacted = ContextCompactor.trimToMessages(history, keepMessages = 3)
+        // 检查结果中每一条带 toolCalls 的 ASSISTANT 后面都有匹配的 TOOL
+        compacted.forEachIndexed { idx, msg ->
+            if (msg.role == AgentRole.ASSISTANT && !msg.toolCalls.isNullOrEmpty()) {
+                val ids = msg.toolCalls.map { it.id }.toSet()
+                val trailingTools = compacted.drop(idx + 1).takeWhile { it.role == AgentRole.TOOL }
+                    .mapNotNull { it.toolCallId }.toSet()
+                assertTrue("不得出现缺少 TOOL 回执的孤立 ASSISTANT(toolCalls): $ids in $compacted", ids.all { it in trailingTools })
+            }
+        }
+    }
 }

@@ -13,6 +13,12 @@
 
 ## [未发布]
 
+### M3.8 后端 Agent 循环、自循环、上下文修剪与并发取消修复（0.0.0.308）
+- 取消与并发串行：`ChatViewModel` 保存 `executionJob` 与 `executionEpoch`，停跑/重发前先 `cancelAndJoin` 并拒绝过期轮次回调；切换/新建/删除会话前先中止当前执行并清审批态；硬件手势 `STOP_TURN` 通过 `MainActivity -> ChatViewModel.onGestureAction` 即时打断在途网络流与审批。
+- 调度器网络与取消收口：`AgentDispatcher` 将主链路、`requestSubAgentTurn` 与 `requestNarration` 统一纳入 `activeConnections`，`cancelCurrentExecution()` 同步断开全部阻塞连接；修复非流式断流误报假网络错、SSE 取消误写半截/空 `ASSISTANT`、审批中取消走拒绝退潮延迟的缺陷。
+- 空转防呆与子代理：主循环与 `SubAgentRunner` 按空转窗口消费 `IdleSpinDecision.NUDGE`，命中 `STOP` 时在执行重复工具前前置阻断并附带解释文本；子代理动态读取最新 `idleSpinStopAfter`/`subagentMaxDepth`，超时保留已执行次数，请求体限流、仅 WiFi 策略与重试与主链路对齐。
+- 上下文与工具：`ConversationWindow.trimRecentTurns` 末尾整组工具超限不再返回空列表；`ContextCompactor` refill 不再前置无回执孤立 `ASSISTANT(toolCalls)`；`loadConversationHistory` 失效旧修订缓存以同步风格/自定义提示词；`SelfDefinedToolBook.BuiltInToolNames` 补全 `remember_fact`/`provider_web_search`/`run_subagent`；`McpToolBinding` 支持动态 `mcpMaxToolPages`；`executeTool` 对错误状态标记 `isError = true`，`executeWebSearch` 补全 `finally { disconnect() }`。
+
 ### M3 主界面聊天框 Google M3E 重构 + 点阵 Google 化 + 空态精准判定（0.0.0.307）
 - 聊天卡片 Google M3E 重构：`ChatScreen` 根部接入 `WearMaterialTheme` 注入莫奈动态色与 `MotionScheme.expressive()`；`AgentSquareBlurBox` 改用官方 Wear M3 `Card` 与 `CardDefaults.cardColors`（方正 14dp 圆角 + 组间 4dp 合缝 + 12dp×10dp 对称内边距），移除厚渐变背景与 2dp 左竖线，把全部横向宽度让给正文；`UserChatBubble` 同步去渐变改用方正干净实体容器。
 - 文字展示宽度提升：`ConversationList` 列表水平安全边距对齐 Wear M3E 官方 `PaddingDefaults` 5.2%（192dp 屏内容宽从 160dp 扩至 172dp、助手卡片净正文宽从 130dp 扩至 148dp+）。

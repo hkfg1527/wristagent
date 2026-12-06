@@ -60,7 +60,14 @@ class AgentDispatcher(
      * 两个回调读的都是"现读"值，因此 remember_fact 一旦落盘，下一次 sync 就能看见新内容。
      */
     private val sessionPrompt = SessionSystemPrompt(
-        revision = { memoryPromptRevision(preferences.memoryEnabled, memory.longTermNotes) },
+        revision = {
+            memoryPromptRevision(
+                enabled = preferences.memoryEnabled,
+                notes = memory.longTermNotes,
+                replyStyle = preferences.replyStyle,
+                customSystemPrompt = preferences.customSystemPrompt
+            )
+        },
         assemble = { composeSystemPrompt() }
     )
 
@@ -86,12 +93,17 @@ class AgentDispatcher(
      */
     @Volatile
     private var activeConnection: HttpURLConnection? = null
+    private val activeConnections = java.util.Collections.synchronizedSet(HashSet<HttpURLConnection>())
 
-    /**
-     * 子代理执行器：请求轮与工具执行都复用本类既有链路，但上下文与 [conversationHistory] 完全隔离
-     * （子代理在自己的 history 里跑），工具集由注册表按"去掉 run_subagent"给出。
-     */
-    private val subAgentRunner = SubAgentRunner(
+    private fun registerConnection(conn: HttpURLConnection) {
+        activeConnections.add(conn)
+    }
+
+    private fun unregisterConnection(conn: HttpURLConnection?) {
+        if (conn != null) activeConnections.remove(conn)
+    }
+
+    private fun newSubAgentRunner(): SubAgentRunner = SubAgentRunner(
         requestTurn = { history, tools -> requestSubAgentTurn(history, tools) },
         executeTool = { call -> executeSubAgentTool(call) },
         availableTools = { toolRegistry.getToolDefinitions() },
@@ -108,7 +120,7 @@ class AgentDispatcher(
         toolRegistry.bindMemory(memory)
         // run_subagent 的执行体要用网络层 + 工具执行层，只有调度器具备：把嵌套循环接到工具层上
         toolRegistry.bindSubAgentRunner { task, focus, parentDepth ->
-            subAgentRunner.run(
+            newSubAgentRunner().run(
                 parentDepth = parentDepth,
                 systemPrompt = buildSubAgentSystemPrompt(),
                 task = task,
@@ -121,14 +133,16 @@ class AgentDispatcher(
     /**
      * 取消当前一轮。
      *
-     * 光置 `isCancelled` 不够：流式读是阻塞在 socket 上的，循环里那两处检查要等下一行到达才会跑到 ——
-     * 真表上就是"点了取消，请求仍跑满读超时（默认 40s，可设到 180s）"，表继续耗电、请求继续计费。
-     * 所以这里顺手把在途连接断掉，让 `readLine()` 立刻抛 IOException 退出。
+     * 光置 `isCancelled` 不够：流式/非流式/子代理/风险说明的 read 都阻塞在 socket 上，
+     * 这里同步断开全部在途 HttpURLConnection，让所有阻塞读立刻退出。
      */
     fun cancelCurrentExecution() {
         isCancelled = true
         runCatching { activeConnection?.disconnect() }
         activeConnection = null
+        val snapshot = synchronized(activeConnections) { activeConnections.toList() }
+        snapshot.forEach { conn -> runCatching { conn.disconnect() } }
+        activeConnections.clear()
     }
 
     fun resetConversation() {
@@ -204,6 +218,8 @@ class AgentDispatcher(
         }
     }
 
+    internal fun syncSystemPromptNowForTest() = syncSystemMessageWithMemory()
+
     /** 清空长期记忆并按新会话重建系统头（与既有"清空即重置"的语义保持一致）。 */
     fun clearLongTermMemory() {
         memory.longTermNotes = ""
@@ -222,6 +238,7 @@ class AgentDispatcher(
             initSystemMessage()
         } else {
             conversationHistory.addAll(history)
+            sessionPrompt.invalidate()
         }
     }
 
@@ -292,7 +309,7 @@ class AgentDispatcher(
         var turn = 0
         var consecutiveToolTurns = 0
         var energyHintInjected = false
-        var spinNudgeInjected = false
+        var spinNudgeSignature: String? = null
         val spinDetector = IdleSpinDetector(preferences.idleSpinStopAfter)
 
         while (!isCancelled) {
@@ -311,7 +328,17 @@ class AgentDispatcher(
             )
 
             if (turnResult.isFailure) {
-                val err = turnResult.exceptionOrNull()?.message ?: "网络通信异常"
+                val ex = turnResult.exceptionOrNull()
+                if (isCancelled || ex is CancellationException) {
+                    currentState = currentState.copy(
+                        isThinking = false,
+                        isExecutingTool = false,
+                        isFinished = true
+                    )
+                    onStateUpdate(currentState)
+                    return
+                }
+                val err = ex?.message ?: "网络通信异常"
                 Log.e(TAG, "API 调用失败 (第 $turn 轮): $err")
                 // 只说人话：err 里是 provider 的原始 JSON，绝不进气泡（映射规则见 ErrorMessage）
                 val errorBlock = ConversationBlock.Text(
@@ -335,20 +362,10 @@ class AgentDispatcher(
             // 检查是否有工具调用
             if (currentCalls.isNotEmpty()) {
 
-                // 空转检测：连续同一份调用（名字 + 入参全同）先提示一次，第 5 次才收口。
-                // 这不是轮数上限——换了调用立刻归零。
-                val spin = spinDetector.observe(AgentLoopPolicy.signatureOf(currentCalls))
-                if (spin == IdleSpinDecision.NUDGE && !spinNudgeInjected) {
-                    spinNudgeInjected = true
-                    conversationHistory.add(
-                        ChatMessage(
-                            role = AgentRole.USER,
-                            content = AgentLoopPolicy.idleSpinText(
-                                currentCalls.first().name,
-                                AgentLoopPolicy.IDLE_SPIN_NUDGE_AFTER
-                            )
-                        )
-                    )
+                val currentSignature = AgentLoopPolicy.signatureOf(currentCalls)
+                val spin = spinDetector.observe(currentSignature)
+                if (spin == IdleSpinDecision.CONTINUE) {
+                    spinNudgeSignature = null
                 }
 
                 // 将 assistant 的消息记录加入历史
@@ -359,6 +376,30 @@ class AgentDispatcher(
                         toolCalls = currentCalls
                     )
                 )
+
+                if (spin == IdleSpinDecision.STOP) {
+                    Log.w(
+                        TAG,
+                        "空转收口：同一份调用连续重复 " + preferences.idleSpinStopAfter + " 次"
+                    )
+                    handleCancelledTools(currentCalls)
+                    val explainText = "同一调用已连续重复 ${preferences.idleSpinStopAfter} 次，已自动停止以避免空转。"
+                    blocks.add(
+                        ConversationBlock.Text(
+                            id = UUID.randomUUID().toString(),
+                            content = explainText
+                        )
+                    )
+                    conversationHistory.add(ChatMessage(role = AgentRole.ASSISTANT, content = explainText))
+                    currentState = currentState.copy(
+                        isThinking = false,
+                        isExecutingTool = false,
+                        isFinished = true,
+                        conversationBlocks = blocks.toList()
+                    )
+                    onStateUpdate(currentState)
+                    return
+                }
 
                 // 遍历执行工具
                 for (call in currentCalls) {
@@ -523,6 +564,18 @@ class AgentDispatcher(
                         // 在 onCleared 里会把它置空 —— 于是 ViewModel 被回收的瞬间，
                         // 正在排队的审批点直接自动通过，含破坏性命令。安全闸门的默认值必须是"关"。
                         val allowed = onRequireConfirmation?.invoke(call.name, actionDesc, evaluatedRisk) ?: false
+                        if (isCancelled) {
+                            handleCancelledTools(currentCalls)
+                            currentState = currentState.copy(
+                                approvalVisualState = ApprovalVisualState.NONE,
+                                pendingRiskAssessment = null,
+                                isThinking = false,
+                                isExecutingTool = false,
+                                isFinished = true
+                            )
+                            onStateUpdate(currentState)
+                            return
+                        }
 
                         if (allowed) {
                             // 批准转绿
@@ -629,6 +682,18 @@ class AgentDispatcher(
                     onStateUpdate(currentState)
                 }
 
+                if (spin == IdleSpinDecision.NUDGE && spinNudgeSignature != currentSignature) {
+                    spinNudgeSignature = currentSignature
+                    conversationHistory.add(
+                        ChatMessage(
+                            role = AgentRole.USER,
+                            content = AgentLoopPolicy.idleSpinText(
+                                currentCalls.first().name,
+                                AgentLoopPolicy.IDLE_SPIN_NUDGE_AFTER
+                            )
+                        )
+                    )
+                }
                 consecutiveToolTurns += 1
                 // 能量保护：连续 40 轮工具只提示一次，不做硬中断（主人要的是无上限，不是 5 轮）
                 if (AgentLoopPolicy.shouldInjectEnergyHint(consecutiveToolTurns, energyHintInjected)) {
@@ -640,13 +705,6 @@ class AgentDispatcher(
                             content = AgentLoopPolicy.energyHintText(consecutiveToolTurns)
                         )
                     )
-                }
-                if (spin == IdleSpinDecision.STOP) {
-                    Log.w(
-                        TAG,
-                        "空转收口：同一份调用连续重复 " + AgentLoopPolicy.IDLE_SPIN_STOP_AFTER + " 次"
-                    )
-                    break
                 }
 
                 // 进入下一轮，将工具结果喂给模型二次反思与自主决策
@@ -855,6 +913,8 @@ class AgentDispatcher(
     }
 
     private suspend fun requestNarration(prompt: String): String? = withContext(Dispatchers.IO) {
+        if (isCancelled) return@withContext null
+        if (preferences.wifiOnlyRequests && !hasWifiNetwork()) return@withContext null
         var conn: HttpURLConnection? = null
         try {
             val endpoint = if (preferences.baseUrl.endsWith("/")) {
@@ -871,6 +931,7 @@ class AgentDispatcher(
                 readTimeout = NARRATION_SOCKET_TIMEOUT_MS
                 doOutput = true
             }
+            registerConnection(conn)
             val body = JSONObject().apply {
                 put("model", requestModelName(preferences))
                 put("temperature", 0)
@@ -894,6 +955,7 @@ class AgentDispatcher(
             Log.w(TAG, "AI 风险说明请求失败: ${e.javaClass.simpleName}")
             null
         } finally {
+            unregisterConnection(conn)
             conn?.disconnect()
         }
     }
@@ -1116,8 +1178,13 @@ class AgentDispatcher(
                         }
                         sb.append(current)
                     }
+                } catch (e: IOException) {
+                    if (!isCancelled) throw e
                 } finally {
                     runCatching { reader.close() }
+                }
+                if (isCancelled) {
+                    return@withContext Result.failure(CancellationException("cancelled"))
                 }
                 if (tooLarge) {
                     return@withContext Result.failure(
@@ -1142,6 +1209,10 @@ class AgentDispatcher(
                         )
                     )
                 }
+            }
+
+            if (isCancelled) {
+                return@withContext Result.failure(CancellationException("cancelled"))
             }
 
             // 收尾：思考胶囊从"思考中"翻到"思考完成 · Ns"；正文块摘掉流式光标
@@ -1258,6 +1329,10 @@ class AgentDispatcher(
         history: List<ChatMessage>,
         tools: List<ToolDefinition>
     ): SubAgentTurn = withContext(Dispatchers.IO) {
+        if (isCancelled) throw CancellationException("cancelled")
+        if (preferences.wifiOnlyRequests && !hasWifiNetwork()) {
+            throw IllegalStateException("已开启「仅 WiFi 请求」：当前没有可用的 WiFi 网络")
+        }
         var conn: HttpURLConnection? = null
         try {
             val endpoint = if (preferences.baseUrl.endsWith("/")) {
@@ -1265,24 +1340,68 @@ class AgentDispatcher(
             } else {
                 preferences.baseUrl + "/chat/completions"
             }
-            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("Authorization", "Bearer " + preferences.apiKey.trim())
-                connectTimeout = SUB_AGENT_CONNECT_TIMEOUT_MS
-                readTimeout = preferences.subagentReadTimeoutMs.toInt()
-                doOutput = true
-            }
+            var retriesLeft = preferences.requestRetries
             val body = buildSubAgentRequestBody(preferences, history, tools)
-            OutputStreamWriter(conn.outputStream, "UTF-8").use { it.write(body.toString()) }
-
-            val responseCode = conn.responseCode
-            if (responseCode !in 200..299) {
-                val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+            while (true) {
+                if (isCancelled) throw CancellationException("cancelled")
+                unregisterConnection(conn)
+                runCatching { conn?.disconnect() }
+                val activeConn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Authorization", "Bearer " + preferences.apiKey.trim())
+                    connectTimeout = SUB_AGENT_CONNECT_TIMEOUT_MS
+                    readTimeout = preferences.subagentReadTimeoutMs.toInt()
+                    doOutput = true
+                }
+                conn = activeConn
+                registerConnection(activeConn)
+                val responseCode = try {
+                    OutputStreamWriter(activeConn.outputStream, "UTF-8").use { it.write(body.toString()) }
+                    activeConn.responseCode
+                } catch (e: IOException) {
+                    if (isCancelled) throw CancellationException("cancelled")
+                    if (retriesLeft > 0) {
+                        retriesLeft--
+                        if (preferences.retryBackoffMs > 0) delay(preferences.retryBackoffMs.toLong())
+                        continue
+                    }
+                    throw e
+                }
+                if (responseCode in 200..299) break
+                val errorBody = activeConn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                if (responseCode >= 500 && retriesLeft > 0) {
+                    retriesLeft--
+                    if (preferences.retryBackoffMs > 0) delay(preferences.retryBackoffMs.toLong())
+                    continue
+                }
                 throw IllegalStateException("HTTP " + responseCode + ": " + errorBody.take(200))
             }
-            val payload = conn.inputStream.bufferedReader().use { it.readText() }
+            val reader = BufferedReader(InputStreamReader(conn!!.inputStream, "UTF-8"))
+            val sb = java.lang.StringBuilder()
+            var line: String?
+            var tooLarge = false
+            try {
+                while (reader.readLine().also { line = it } != null) {
+                    if (isCancelled) throw CancellationException("cancelled")
+                    val current = line ?: continue
+                    if (sb.length + current.length > MAX_RESPONSE_CHARS) {
+                        tooLarge = true
+                        break
+                    }
+                    sb.append(current)
+                }
+            } catch (e: IOException) {
+                if (isCancelled) throw CancellationException("cancelled")
+                throw e
+            } finally {
+                runCatching { reader.close() }
+            }
+            if (tooLarge) {
+                throw IOException("子代理响应体超过 " + (MAX_RESPONSE_CHARS / 1024) + "K 字符")
+            }
+            val payload = sb.toString()
             val message = JSONObject(payload)
                 .optJSONArray("choices")
                 ?.optJSONObject(0)
@@ -1298,7 +1417,8 @@ class AgentDispatcher(
                 toolCalls = accumulator.toolCalls()
             )
         } finally {
-            conn?.disconnect()
+            unregisterConnection(conn)
+            runCatching { conn?.disconnect() }
         }
     }
 

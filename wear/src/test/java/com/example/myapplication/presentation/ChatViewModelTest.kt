@@ -7,6 +7,8 @@ import com.example.myapplication.agent.AgentGateway
 import com.example.myapplication.agent.AgentPreferences
 import com.example.myapplication.agent.ApprovalGate
 import com.example.myapplication.agent.ChatMessage
+import com.example.myapplication.agent.GestureAction
+import com.example.myapplication.agent.GestureRequestQueue
 import com.example.myapplication.agent.ShellDanger
 import com.example.myapplication.agent.ShellPolicy
 import com.example.myapplication.agent.ToolDefinition
@@ -34,7 +36,7 @@ import java.nio.file.Files
 /**
  * 只 mock 外部协作者（AgentGateway）：会话、草稿、审批、底部模式等状态迁移都跑真实 ViewModel。
  */
-private class FakeAgentGateway : AgentGateway {
+private open class FakeAgentGateway : AgentGateway {
 
     override var onRequireConfirmation: (suspend (toolName: String, actionText: String, risk: RiskAssessment) -> Boolean)? = null
 
@@ -53,7 +55,7 @@ private class FakeAgentGateway : AgentGateway {
 
     private var lastUpdate: ((AgentExecutionState) -> Unit)? = null
 
-    override suspend fun send(
+    open override suspend fun send(
         prompt: String,
         existingBlocks: List<ConversationBlock>,
         onStateUpdate: (AgentExecutionState) -> Unit
@@ -624,5 +626,101 @@ class ChatViewModelTest {
 
         assertFalse("写盘成功不得误报失败", vm.uiState.value.sessionSaveFailed)
         assertTrue("三角验证：这份出口确实写出了文件，否则上面的断言只是没跑", store.load() != null)
+    }
+
+    // ============ 7. 并发取消、切会话安全与手势急停 ============
+
+    @Test
+    fun `stopAgent 后立刻重发必须先等上一轮执行结束不得并发重叠`() = runTest {
+        val overlapCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val concurrentMax = java.util.concurrent.atomic.AtomicInteger(0)
+        val firstGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val firstEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gateway = object : FakeAgentGateway() {
+            var calls = 0
+            override suspend fun send(
+                prompt: String,
+                existingBlocks: List<ConversationBlock>,
+                onStateUpdate: (AgentExecutionState) -> Unit
+            ) {
+                calls += 1
+                val cur = overlapCount.incrementAndGet()
+                concurrentMax.updateAndGet { maxOf(it, cur) }
+                try {
+                    if (calls == 1) {
+                        firstEntered.complete(Unit)
+                        try {
+                            firstGate.await()
+                        } finally {
+                            // 取消后慢速收尾，不得污染第二轮
+                            onStateUpdate(
+                                AgentExecutionState(
+                                    prompt = prompt,
+                                    conversationBlocks = existingBlocks,
+                                    isFinished = true
+                                )
+                            )
+                        }
+                    } else {
+                        onStateUpdate(
+                            AgentExecutionState(
+                                prompt = prompt,
+                                conversationBlocks = existingBlocks + ConversationBlock.Text("ok", "second"),
+                                isFinished = true
+                            )
+                        )
+                    }
+                } finally {
+                    overlapCount.decrementAndGet()
+                }
+            }
+        }
+        val vm = viewModel(gateway)
+        assertTrue(vm.triggerAgent("第一轮"))
+        // 推进协程直到第一轮挂在 firstGate.await()
+        testScheduler.runCurrent()
+        assertTrue(firstEntered.isCompleted)
+
+        vm.stopAgent()
+        assertTrue(vm.triggerAgent("第二轮"))
+        // 放行第一轮慢速退出前，第二轮不应该并行闯入 send()
+        testScheduler.runCurrent()
+        assertEquals("绝不允许两个 send() 同时并发运行", 1, concurrentMax.get())
+        firstGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, gateway.calls)
+        assertEquals("最终停留在第二轮完成态", false, vm.uiState.value.isExecuting)
+    }
+
+    @Test
+    fun `执行中切换会话必须先停止当前任务并清审批状态`() = runTest {
+        val gateway = FakeAgentGateway()
+        val vm = viewModel(gateway)
+        val originalId = vm.uiState.value.activeSessionId
+        vm.createNewSession()
+        val secondId = vm.uiState.value.activeSessionId
+
+        vm.triggerAgent("执行中任务")
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isExecuting)
+
+        vm.switchToSession(originalId)
+        assertEquals("切换会话前必须调用 gateway.stop() 中止旧任务", 1, gateway.stopCount)
+        assertFalse("切过去后新会话不得残留执行态", vm.uiState.value.isExecuting)
+        assertFalse(secondId == vm.uiState.value.activeSessionId)
+    }
+
+    @Test
+    fun `手势 STOP_TURN 入口必须立即触发 stopAgent 打断当前执行`() = runTest {
+        GestureRequestQueue.clear()
+        val gateway = FakeAgentGateway()
+        val vm = viewModel(gateway)
+        vm.triggerAgent("跑起来")
+        testScheduler.runCurrent()
+
+        vm.onGestureAction(GestureAction.STOP_TURN)
+        assertEquals("STOP_TURN 必须立即停掉正在执行的任务", 1, gateway.stopCount)
+        assertFalse(vm.uiState.value.isExecuting)
+        GestureRequestQueue.clear()
     }
 }

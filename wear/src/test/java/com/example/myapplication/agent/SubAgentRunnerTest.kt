@@ -131,4 +131,52 @@ class SubAgentRunnerTest {
         assertEquals(0, requested)
         assertEquals(0, executed)
     }
+
+    @Test
+    fun idleSpinNudgeInjectsPromptIntoNextSubAgentTurnHistory() = runTest {
+        var req = 0
+        val histories = mutableListOf<List<ChatMessage>>()
+        val subject = runner(
+            requestTurn = { history, _ ->
+                histories += history.toList()
+                req += 1
+                if (req <= 3) {
+                    SubAgentTurn(content = "", toolCalls = listOf(toolSpec("get_device_status", "same=1")))
+                } else {
+                    SubAgentTurn(content = "收到提醒并收口")
+                }
+            }
+        )
+
+        val report = subject.run(0, "sys", "task", null)
+
+        assertEquals(SubAgentReport.STATUS_SUCCESS, report.status)
+        val fourthHistory = histories[3]
+        assertTrue(
+            "第 3 次重复触发 NUDGE 后，第 4 次请求上下文应注入空转提醒",
+            fourthHistory.any { it.role == AgentRole.USER && it.content?.contains("重复") == true }
+        )
+    }
+
+    @Test
+    fun timeoutReportPreservesAlreadyExecutedToolCallsCount() = runTest {
+        var turn = 0
+        val subject = runner(
+            requestTurn = { _, _ ->
+                turn += 1
+                if (turn == 1) {
+                    SubAgentTurn(content = "", toolCalls = listOf(toolSpec("t1"), toolSpec("t2")))
+                } else {
+                    kotlinx.coroutines.delay(5_000)
+                    SubAgentTurn(content = "late")
+                }
+            },
+            timeoutMs = 150L
+        )
+
+        val report = subject.run(0, "sys", "task", null)
+
+        assertEquals(SubAgentReport.ERROR_TIMEOUT, report.errorType)
+        assertEquals("超时前已执行 2 次工具，不能强行归零", 2, report.toolCalls)
+    }
 }

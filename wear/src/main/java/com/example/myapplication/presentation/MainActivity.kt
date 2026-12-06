@@ -437,7 +437,7 @@ class MainActivity : ComponentActivity() {
 
     /** 判据的结论落地：要投递的入队，欠着双击窗口的排一个到期回调。 */
     private fun deliverGesture(decision: GestureKeyDecision, bindings: GestureBindings) {
-        decision.event?.let { GestureRequestQueue.post(GestureBindingGate.actionFor(bindings, it)) }
+        decision.event?.let { chatViewModel.onGestureAction(GestureBindingGate.actionFor(bindings, it)) }
         decision.deferral?.let { scheduleWindowSettlement(it) }
     }
 

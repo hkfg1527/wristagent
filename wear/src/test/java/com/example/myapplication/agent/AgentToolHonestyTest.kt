@@ -73,4 +73,14 @@ class AgentToolHonestyTest {
         )
         assertFalse("非空关键词不该被当成空：" + ok.output, ok.output.contains("搜索关键词不可为空"))
     }
+
+    @Test
+    fun unknownToolAndErrorJsonMarkResultAsIsErrorTrue() = runBlocking {
+        val registry = registry()
+        val unknown = registry.executeTool(ToolCall(id = "c4", name = "totally_unknown_tool", arguments = "{}"))
+        assertTrue("未知工具回执必须标 isError=true", unknown.isError)
+
+        val emptySearch = registry.executeTool(ToolCall(id = "c5", name = "web_search", arguments = "{\"query\":\"\"}"))
+        assertTrue("返回 status=error 的回执必须标 isError=true", emptySearch.isError)
+    }
 }

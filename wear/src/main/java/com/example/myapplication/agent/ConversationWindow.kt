@@ -74,8 +74,16 @@ internal object ConversationWindow {
     fun trimRecentTurns(messages: List<ChatMessage>, limit: Int): List<ChatMessage> {
         if (limit <= 0) return emptyList()
         if (messages.size <= limit) return messages.dropWhile { it.role == AgentRole.TOOL }
-        var start = messages.size - limit
+        val rawStart = messages.size - limit
+        var start = rawStart
         while (start < messages.size && messages[start].role == AgentRole.TOOL) start++
-        return messages.subList(start, messages.size).toList()
+        if (start < messages.size) {
+            return messages.subList(start, messages.size).toList()
+        }
+        // 末尾整组工具回执条数 >= limit 时，回退囊括发起那组调用的 ASSISTANT，避免返回空上下文
+        var fallback = rawStart - 1
+        while (fallback > 0 && messages[fallback].role == AgentRole.TOOL) fallback--
+        if (messages[fallback].role != AgentRole.ASSISTANT) return emptyList()
+        return messages.subList(fallback, messages.size).toList()
     }
 }

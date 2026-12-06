@@ -71,7 +71,8 @@ class AgentToolRegistry(
         McpToolBinding(
             endpointSource = { preferences?.mcpEndpoint ?: "" },
             enabledSource = { preferences?.isMcpEnabled ?: false },
-            maxToolPages = preferences?.mcpMaxToolPages ?: McpClient.MAX_TOOL_PAGES
+            maxToolPages = preferences?.mcpMaxToolPages ?: McpClient.MAX_TOOL_PAGES,
+            maxToolPagesSource = { preferences?.mcpMaxToolPages ?: McpClient.MAX_TOOL_PAGES }
         )
     }
 
@@ -293,11 +294,12 @@ class AgentToolRegistry(
                     }
                 }
             }
+            val resultStatus = resultJson.optString("status", "")
             ToolResult(
                 toolCallId = call.id,
                 toolName = call.name,
                 output = resultJson.toString(),
-                isError = false
+                isError = resultStatus == "error" || resultStatus == "http_error" || resultStatus == "rejected"
             )
         } catch (e: Exception) {
             // 错误回执自己不许再炸：宿主 org.json 退化（单测桩 / 极端裁剪）时 toString() 会返回 null，
@@ -423,14 +425,16 @@ class AgentToolRegistry(
             }
         }
 
+        var conn: java.net.HttpURLConnection? = null
         return try {
             val encoded = java.net.URLEncoder.encode(trimmedQuery, "UTF-8")
             val url = java.net.URL("https://api.duckduckgo.com/?q=$encoded&format=json&no_html=1&skip_disambig=1")
-            val conn = url.openConnection() as java.net.HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 7000
-            conn.setRequestProperty("User-Agent", "WearAgent/1.0 (Android Wear OS)")
+            conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 7000
+                setRequestProperty("User-Agent", "WearAgent/1.0 (Android Wear OS)")
+            }
 
             val responseCode = conn.responseCode
             if (responseCode in 200..299) {
@@ -491,6 +495,8 @@ class AgentToolRegistry(
                 put("query", trimmedQuery)
                 put("message", "网络检索失败: ${e.localizedMessage ?: "连接超时或网络未就绪"}")
             }
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 

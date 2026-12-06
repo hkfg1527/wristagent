@@ -71,10 +71,13 @@ object SelfDefinedToolBook {
         "set_system_power_mode",
         "query_time_weather",
         "web_search",
+        SearchToolGate.TOOL_PROVIDER_SEARCH,
+        ShellPolicy.TOOL_REMEMBER_FACT,
         ShellPolicy.TOOL_RUN_SHELL,
         ShellPolicy.TOOL_DEFINE_TOOL,
         ShellPolicy.TOOL_LIST_TOOLS,
-        ShellPolicy.TOOL_REMOVE_TOOL
+        ShellPolicy.TOOL_REMOVE_TOOL,
+        SubAgentPolicy.TOOL_NAME
     )
 
     private val namePattern = Regex("^[a-z][a-z0-9_]{2,31}$")

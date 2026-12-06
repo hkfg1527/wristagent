@@ -106,4 +106,18 @@ class SelfDefinedToolsTest {
         assertEquals(listOf(killApp), SelfDefinedToolBook.remove(tools, "disk_usage"))
         assertEquals(tools, SelfDefinedToolBook.remove(tools, "not_exists"))
     }
+
+    @Test
+    fun builtInToolNamesProtectsMemoryProviderSearchAndSubagent() {
+        listOf(
+            ShellPolicy.TOOL_REMEMBER_FACT,
+            SearchToolGate.TOOL_PROVIDER_SEARCH,
+            SubAgentPolicy.TOOL_NAME
+        ).forEach { reserved ->
+            assertNotNull(
+                "内置工具名 $reserved 必须受 BuiltInToolNames 保护不得被自写覆盖",
+                SelfDefinedToolBook.validate(reserved, "desc", "echo ok")
+            )
+        }
+    }
 }
