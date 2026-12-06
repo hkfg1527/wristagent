@@ -123,6 +123,32 @@ object TerminalGrid {
         val lines = (total / linePx).toInt()
         return RotaryStep(total - lines * linePx, lines)
     }
+
+    /**
+     * 光标只能停在可操作的设置行上：分区头不是选项，落在它上面既不能拨也不能确认。
+     *
+     * [direction] 是这一步的移动方向：正 = 往后翻，负 = 往前翻，0 = 没有移动（就地吸附）。
+     * 落在分区头上时**先顺着移动方向找**，找不到再反向 —— 固定"先下后上"会让往上翻一格
+     * 正好落在分区头上的光标被吸回原行，列表永远翻不回去（真机实测连续上翻 13 次零位移）。
+     */
+    fun nearestItemRow(size: Int, index: Int, direction: Int, isItem: (Int) -> Boolean): Int {
+        if (size <= 0) return 0
+        val clamped = index.coerceIn(0, size - 1)
+        if (isItem(clamped)) return clamped
+        val forward = direction >= 0
+        for (step in 1..size) {
+            val down = clamped + step
+            val up = clamped - step
+            if (forward) {
+                if (down < size && isItem(down)) return down
+                if (up >= 0 && isItem(up)) return up
+            } else {
+                if (up >= 0 && isItem(up)) return up
+                if (down < size && isItem(down)) return down
+            }
+        }
+        return clamped
+    }
 }
 
 /** 表冠滚动的结果：剩余像素 + 这一步该走几行（正 = 向下翻）。 */

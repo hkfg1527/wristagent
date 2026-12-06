@@ -240,7 +240,7 @@
     <string name="settings_summary_base_url">http(s)://主机，不带末尾路径</string>
     <string name="settings_summary_api_key">永不回显原文</string>
     <string name="settings_summary_model">从接口地址实拉的模型清单</string>
-    <string name="settings_summary_timeout">秒，10–180</string>
+    <string name="settings_summary_timeout">单次请求最多等这么久</string>
     <string name="settings_summary_request_retries">网络失败后重试几次，0 = 不重试</string>
     <string name="settings_summary_wifi_only">蜂窝网络下就地给回执，不发请求</string>
     <string name="settings_summary_mcp_enabled">接入外部 MCP 工具服务</string>
@@ -262,7 +262,7 @@
     <string name="settings_summary_tts_volume">再压一层，系统媒体音量仍然生效</string>
     <string name="settings_summary_tts_queue">打断上一条，或排在它后面</string>
     <string name="settings_summary_style">只换外壳，数据是同一份</string>
-    <string name="settings_summary_rotary_gain">每格刻度 0.5–3.0 倍</string>
+    <string name="settings_summary_rotary_gain">表冠每转一格滚动的倍数</string>
     <string name="settings_summary_compact">压掉次要装饰与说明行</string>
     <string name="settings_summary_memory_enabled">关闭后不读也不写长期记忆</string>
     <string name="settings_summary_system_prompt">追加在内置提示词之后，留空 = 不加</string>
@@ -311,4 +311,6 @@
     <!-- ===== 密钥清空二次确认 ===== -->
     <string name="settings_text_error_clear_confirm">再点一次保存即清空密钥</string>
     <string name="settings_action_save_clear">清空密钥？</string>
+    <string name="settings_text_placeholder">在此输入</string>
+    <string name="settings_text_placeholder_secret">输入新密钥</string>
 </resources>

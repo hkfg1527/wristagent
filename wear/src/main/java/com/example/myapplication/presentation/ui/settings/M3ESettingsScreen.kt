@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.MaterialTheme
 import com.example.myapplication.R
 import com.example.myapplication.presentation.RotaryBus
 
@@ -215,6 +216,8 @@ private fun M3ESectionsPage(
                             title = stringResource(section.titleRes),
                             value = stringResource(R.string.settings_section_items, section.items.size),
                             onClick = { onOpen(section.id) },
+                            titleMaxLines = 2,
+                            titleStyle = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }

@@ -168,6 +168,39 @@ class TerminalGridTest {
         assertEquals(0f, step.remainder, 1e-4f)
     }
 
+    /**
+     * 光标跨过分区头时必须**顺着移动方向**落到下一条设置行。
+     *
+     * 真机实测：光标在 `Long-term memory`（第 4 行）往上翻一格正好落在 `# Memory & prompt`
+     * （第 3 行）上，"先下后上"的就近吸附把它吸回第 4 行 —— 连续上翻 13 次零位移，
+     * 上面 35 行全部够不着。
+     */
+    @Test
+    fun cursorSkipsHeadersInTheDirectionOfTravel() {
+        // 行：0 头 / 1 项 / 2 项 / 3 头 / 4 项
+        val isItem = { i: Int -> i == 1 || i == 2 || i == 4 }
+
+        // 往上翻一格落在分区头（3）上：继续往上到 2，而不是吸回 4
+        assertEquals(2, TerminalGrid.nearestItemRow(5, 3, -1, isItem))
+
+        // 往下翻一格落在分区头（0）上：继续往下到 1
+        assertEquals(1, TerminalGrid.nearestItemRow(5, 0, 1, isItem))
+
+        // 本来就在设置行上：原地不动
+        assertEquals(4, TerminalGrid.nearestItemRow(5, 4, -1, isItem))
+        assertEquals(1, TerminalGrid.nearestItemRow(5, 1, 1, isItem))
+
+        // 没有移动方向（就地吸附）：保持"先下后上"
+        assertEquals(1, TerminalGrid.nearestItemRow(5, 0, 0, isItem))
+
+        // 越界先夹取，再按方向吸附
+        assertEquals(4, TerminalGrid.nearestItemRow(5, 99, 1, isItem))
+        assertEquals(1, TerminalGrid.nearestItemRow(5, -5, -1, isItem))
+
+        // 空列表不能越界
+        assertEquals(0, TerminalGrid.nearestItemRow(0, 3, 1) { true })
+    }
+
     // ===================== 字符协议 =====================
 
     @Test

@@ -2,6 +2,7 @@ package com.example.myapplication.presentation.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +77,7 @@ private const val NudgeCellDp = 22f
  * 3. 只在终端上 `RotaryBus.acquire/release`，`DisposableEffect` 里成对。
  *
  * 交互口径：表冠 / 上下键逐行（长按由 Activity 层换算成一屏）；光标行反白显示；
- * 确认键执行光标行；数值行左右滑调值；文本行确认后进页内编辑。
+ * 确认键或**点这一行**执行；数值行左右滑调值；文本行确认后进页内编辑。
  */
 @Composable
 fun TerminalSettingsScreen(
@@ -142,19 +144,10 @@ fun TerminalSettingsScreen(
         /**
          * 光标只能停在**可操作的设置行**上：分区头不是选项，落在它上面既不能拨也不能确认，
          * 屏幕上还会出现一整条绿色横条（实测第一印象就是"报错"）。
-         * 这里把落在分区头上的光标就近挪到相邻的设置行。
+         * 规则与测试都在 [TerminalGrid.nearestItemRow]（纯函数，有红绿测试钉住）。
          */
-        fun nearestItemRow(index: Int): Int {
-            val clamped = index.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
-            if (rows.getOrNull(clamped)?.item != null) return clamped
-            for (step in 1..rows.size) {
-                val down = clamped + step
-                if (down < rows.size && rows[down].item != null) return down
-                val up = clamped - step
-                if (up >= 0 && rows[up].item != null) return up
-            }
-            return clamped
-        }
+        fun nearestItemRow(index: Int, direction: Int = 0): Int =
+            TerminalGrid.nearestItemRow(rows.size, index, direction) { rows[it].item != null }
 
         // 光标是**独立状态**，视口跟着光标走：先把光标尽量放在中点，到两端时贴边。
         val cursor = nearestItemRow(cursorState.intValue)
@@ -179,7 +172,7 @@ fun TerminalSettingsScreen(
             val step = TerminalGrid.rotaryLines(remainderState.floatValue, delta, linePx)
             remainderState.floatValue = step.remainder
             if (step.lines == 0) return
-            val next = nearestItemRow(cursorState.intValue + step.lines)
+            val next = nearestItemRow(cursorState.intValue + step.lines, step.lines)
             if (next != cursorState.intValue) {
                 cursorState.intValue = next
                 context.vibrateTick()
@@ -235,6 +228,14 @@ fun TerminalSettingsScreen(
             context.vibrateTick()
         }
 
+        // 点行与确认键走同一条路。包一层 rememberUpdatedState：pointerInput 的协程只在
+        // index / row.item 变化时重启，直接闭包会把过期的 rows 抓进去，点到的就不是眼前这一行。
+        val onRowTap = rememberUpdatedState { tapped: Int ->
+            val target = nearestItemRow(tapped)
+            cursorState.intValue = target
+            activate(target)
+        }
+
         // 表冠 / 确认键：只订阅，不依赖 Compose 焦点（真机上焦点经常被别处拿走）
         // 用 collectLatest 与 M3E 两页保持一致：这里虽然是同步函数、不会排队动画，
         // 但一旦将来有人把逐行位移改成动画，collect 就会变成"一格滚到底"。
@@ -288,25 +289,40 @@ fun TerminalSettingsScreen(
                             style = bodyStyle,
                             dimStyle = bodyStyle.copy(color = TerminalPalette.ForegroundDim),
                             cells = cells(screenRow, bodyCharPx),
-                            modifier = if (row.item?.control is SettingControl.Number) {
-                                Modifier.pointerInput(index, row.item) {
-                                    val cell = NudgeCellDp * densityScale
-                                    var acc = 0f
-                                    detectHorizontalDragGestures(onDragEnd = { acc = 0f }) { _, dx ->
-                                        acc += dx
-                                        while (acc >= cell) {
-                                            acc -= cell
-                                            nudge(index, 1)
+                            modifier = Modifier
+                                // 点行 = 光标移过去并执行（等同确认键）。不给涟漪：
+                                // 终端外观没有 Material 反馈层，选中反白已经是反馈。
+                                // 分区头（item == null）不可点：它不是可选行，点了会误触发最近的那一行。
+                                .then(
+                                    if (row.item != null) {
+                                        Modifier.clickable(interactionSource = null, indication = null) {
+                                            onRowTap.value(index)
                                         }
-                                        while (acc <= -cell) {
-                                            acc += cell
-                                            nudge(index, -1)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .then(
+                                    if (row.item?.control is SettingControl.Number) {
+                                        Modifier.pointerInput(index, row.item) {
+                                            val cell = NudgeCellDp * densityScale
+                                            var acc = 0f
+                                            detectHorizontalDragGestures(onDragEnd = { acc = 0f }) { _, dx ->
+                                                acc += dx
+                                                while (acc >= cell) {
+                                                    acc -= cell
+                                                    nudge(index, 1)
+                                                }
+                                                while (acc <= -cell) {
+                                                    acc += cell
+                                                    nudge(index, -1)
+                                                }
+                                            }
                                         }
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            },
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         )
                     }
                 }

@@ -38,13 +38,11 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Slider
-import androidx.wear.compose.material3.StepperLevelIndicator
 import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.presentation.RotaryBus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlin.math.roundToInt
 
 /**
  * M3E 的第三层：单个设置项的详情页。
@@ -58,7 +56,7 @@ import kotlin.math.roundToInt
  * - 文本页：表冠不动（键盘/光标属于系统）。
  */
 
-/** 数值详情页：标题 + 大号读数 + 官方滑杆 + 档位进度 + 区间 + 说明。 */
+/** 数值详情页：标题 + 大号读数 + 官方滑杆 + 区间 + 说明。 */
 @Composable
 fun M3ENumberPage(
     item: SettingItem,
@@ -88,19 +86,13 @@ fun M3ENumberPage(
     val state = rememberTransformingLazyColumnState()
     val summaryRes = item.summaryRes
     val summary = if (summaryRes != null) stringResource(summaryRes) else null
-    // 当前档位：滑杆与进度条共用同一份栅格，所以两者永远一致
-    val step = if (control.step <= 0f) {
-        0
-    } else {
-        ((control.value - control.min) / control.step).roundToInt().coerceIn(0, control.intervals)
-    }
 
     SettingsScreenScaffold(
         state = state,
         onBack = onBack,
         centered = true,
         rotaryTarget = false,
-        // 内容（标题 + 读数 + 滑杆 + 档位 + 区间 + 说明）比 192dp 的屏高，
+        // 内容（标题 + 读数 + 滑杆 + 区间 + 说明）比 192dp 的屏高，
         // 关掉触摸滚动会让区间与说明两行永远不被组合出来 —— 表冠归读数，触摸负责滚。
         userScrollEnabled = true,
     ) { motion ->
@@ -131,23 +123,11 @@ fun M3ENumberPage(
                 )
             }
         }
-        // 档位进度：官方 StepperLevelIndicator，把"第几档 / 共几档"画成一圈分段弧
-        if (control.intervals in 1..32) {
-            item(key = "level") {
-                SettingsRowFrame(index = 3, motion = motion) {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        StepperLevelIndicator(
-                            value = { step },
-                            valueProgression = 0..control.intervals,
-                            enabled = item.enabled,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
+        // 这一行曾经放过官方 StepperLevelIndicator 档位弧：它是整屏 Stepper 的配套件，
+        // 塞进列表行会画成贴左缘的一条 214px 细弧、中间全空，还把摘要行挤进圆弧裁边。
+        // 档位信息由读数 + 滑杆（≤8 档自动分段）+ 区间行已经给全，不再单独占一行。
         item(key = "range") {
-            SettingsRowFrame(index = 4, motion = motion) {
+            SettingsRowFrame(index = 3, motion = motion) {
                 Text(
                     text = stringResource(
                         R.string.settings_detail_range,
@@ -164,7 +144,7 @@ fun M3ENumberPage(
         }
         if (summary != null) {
             item(key = "summary") {
-                SettingsRowFrame(index = 5, motion = motion) {
+                SettingsRowFrame(index = 4, motion = motion) {
                     Text(
                         text = summary,
                         style = MaterialTheme.typography.bodySmall,
@@ -287,6 +267,29 @@ fun M3ETextPage(
                             focusManager.clearFocus()
                             submit()
                         }),
+                        // 空输入框必须自证是输入框：没有占位时它就是一条空白胶囊，
+                        // 密钥页尤其要命（那一页的草稿永远从空开始）。
+                        decorationBox = { innerTextField ->
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                if (draft.isEmpty()) {
+                                    Text(
+                                        text = stringResource(
+                                            if (secret) {
+                                                R.string.settings_text_placeholder_secret
+                                            } else {
+                                                R.string.settings_text_placeholder
+                                            },
+                                        ),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                     )
                 }
@@ -308,12 +311,12 @@ fun M3ETextPage(
         }
         item(key = "save") {
             SettingsRowFrame(index = 3, motion = motion) {
-                SettingsNavRow(
-                    // 上膛后按钮自己改口：用户盯着的是这个按钮，提示行在圆屏下缘未必看得见
+                // 保存是一个动作而不是"标题 + 取值"两列，所以用标题卡（文字居中，与页头一致）；
+                // 上膛后按钮自己改口 —— 用户盯着的是这个按钮，提示行在圆屏下缘未必看得见
+                SettingsHeaderCard(
                     title = stringResource(
                         if (armed) R.string.settings_action_save_clear else R.string.settings_action_save,
                     ),
-                    value = "",
                     onClick = {
                         focusManager.clearFocus()
                         submit()

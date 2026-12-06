@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +28,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -180,8 +183,14 @@ fun SettingsRowFrame(
 /**
  * 导航行：标题在左、取值在右。
  *
- * 高度只给 [SettingsLayout.RowMinHeight] 下限。两列各占一半、都单行省略：
- * 取值长的时候两侧一起收，而不是把标题挤没。
+ * 高度只给 [SettingsLayout.RowMinHeight] 下限。取值列**按内容取宽、最多占一半**，
+ * 剩下的整段宽度归标题：240dp 的边缘行半列只有 135–179px，两列对半分时
+ * `Request timeout` / `Temperature` 这类标题必被截断，而它们的取值其实只有 `40 s`。
+ * 取值确实很长（接口地址）时照旧省略，完整值在详情页里。
+ *
+ * @param titleMaxLines 标题允许几行。第一层分区卡传 2：`Memory & prompt` 在半列里放不下。
+ * @param titleStyle 标题字号。第一层分区卡传 `bodyMedium`：边缘卡的标题列只有 167px，
+ *   `Connection` / `Generation` 用 `bodyLarge` 会在词中间折行（`Connectio` / `n`）。
  */
 @Composable
 fun SettingsNavRow(
@@ -190,33 +199,38 @@ fun SettingsNavRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    titleMaxLines: Int = 1,
+    titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
     Card(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f),
-            )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val valueMaxWidth = maxWidth * 0.5f
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    maxLines = titleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(max = valueMaxWidth),
+                )
+            }
         }
     }
 }

@@ -241,7 +241,7 @@
     <string name="settings_summary_base_url">http(s)://host — no trailing path</string>
     <string name="settings_summary_api_key">Never read back in plain text</string>
     <string name="settings_summary_model">Models fetched from the endpoint</string>
-    <string name="settings_summary_timeout">Seconds, 10–180</string>
+    <string name="settings_summary_timeout">How long a single request may wait</string>
     <string name="settings_summary_request_retries">Retries after a network failure, 0 = never</string>
     <string name="settings_summary_wifi_only">On cellular, answer locally without sending</string>
     <string name="settings_summary_mcp_enabled">Attach an external MCP tool server</string>
@@ -263,7 +263,7 @@
     <string name="settings_summary_tts_volume">Extra layer, system media volume still applies</string>
     <string name="settings_summary_tts_queue">Interrupt the previous reply or queue behind it</string>
     <string name="settings_summary_style">Shell only, the data is the same</string>
-    <string name="settings_summary_rotary_gain">Per notch, 0.5–3.0×</string>
+    <string name="settings_summary_rotary_gain">Scroll distance per crown notch</string>
     <string name="settings_summary_compact">Drop secondary decoration and hint lines</string>
     <string name="settings_summary_memory_enabled">Off means no reads and no writes</string>
     <string name="settings_summary_system_prompt">Appended to the built-in prompt; empty means none</string>
@@ -318,4 +318,6 @@
          第一次只提示并把保存按钮换成下面这句，第二次才真的清空。 -->
     <string name="settings_text_error_clear_confirm">Tap Save again to clear the key</string>
     <string name="settings_action_save_clear">Clear key?</string>
+    <string name="settings_text_placeholder">Type here</string>
+    <string name="settings_text_placeholder_secret">Enter new key</string>
 </resources>
