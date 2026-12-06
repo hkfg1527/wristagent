@@ -13,6 +13,12 @@
 
 ## [未发布]
 
+### M3 主界面聊天框 Google M3E 重构 + 点阵 Google 化 + 空态精准判定（0.0.0.307）
+- 聊天卡片 Google M3E 重构：`ChatScreen` 根部接入 `WearMaterialTheme` 注入莫奈动态色与 `MotionScheme.expressive()`；`AgentSquareBlurBox` 改用官方 Wear M3 `Card` 与 `CardDefaults.cardColors`（方正 14dp 圆角 + 组间 4dp 合缝 + 12dp×10dp 对称内边距），移除厚渐变背景与 2dp 左竖线，把全部横向宽度让给正文；`UserChatBubble` 同步去渐变改用方正干净实体容器。
+- 文字展示宽度提升：`ConversationList` 列表水平安全边距对齐 Wear M3E 官方 `PaddingDefaults` 5.2%（192dp 屏内容宽从 160dp 扩至 172dp、助手卡片净正文宽从 130dp 扩至 148dp+）。
+- 点阵 Google 化：`VoxelMatrixEffect` 替换基色/绿/红为 Google M3E 中性柔和色调，并通过 `googleDotShockColor` 让脉冲高光融入表盘动态强调色（保持 `DotLattice` 几何不变）。
+- 空态防误判修复：`EmptyStatePolicy.isGreetingTurn` 限定仅 `"init_0"` 槽位或 `DEFAULT_SESSION_PROMPT` 文本才触发空态问候，不再将单条错误提示或普通助手回复误判为空态卡片；同步修复 `AnimatedMessageCard` 入场 `coroutineScope` 等待（防止动画未播先取消冻在 `alpha=0`）与 `EmptyStatePolicy.initialCenterItemIndex` 首屏锚定问候卡。
+
 ### 左翼形变修复 + 圆屏底翼零裁切 + 设置首屏居中与轻标题动画（0.0.0.306）
 - 左翼→输入框形变修复：`TextInputDialog` 改用 `WingDialogCardMetrics.cardRectDp` 预计算 `endRect` 消除首帧中心卡片跳变；将 `positionProgress`/`sizeProgress` 读取推迟至 `graphicsLayer`/`drawBehind` 避免形变期逐帧重组；为左翼残影的 `MinimalistKeyboardIcon` 增加 `iconCounterScale`（1/scale 反缩放）实现图标连续大小归位；`ChatScreen` 仅在稳态 `Open` 期间卸载底栏、开合途中隐藏静翼且阻止重挂载重播融球珠，消除闪烁与重影。
 - 圆屏底栏防裁切：底栏底距从 `12dp` 抬至 `18dp`、翼水平偏移收至 `49dp`，在 192dp（384px）小圆屏含 5% 过冲时两翼外缘距圆心 ≤93.1dp < 96dp（零裁切）；审批记忆条带 `RememberAndAllowBand` 按底缘圆弦限宽。

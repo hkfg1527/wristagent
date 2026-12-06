@@ -11,8 +11,8 @@
 **报告必须和事实一致**——说修好了就是真机上修好了，说没验证就不假装验证过。
 
 **现在在哪**（截至 2026-11-20 03:20）：
-- 内部版 `0.0.0.306` / versionCode = 344；发布点 `v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
-- 单测基线 **1269 条 / 183 套件全绿**（2026-12-07 实测，M2.6 左翼形变+圆屏防裁切+设置居中与轻标题之后）。
+- 内部版 `0.0.0.307` / versionCode = 345；发布点 `v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
+- 单测基线 **1275 条 / 183 套件全绿**（2026-12-07 实测，M3 Google M3E 聊天框+点阵+空态修复之后）。
 - **设置页已重建为两套外观**（0.0.0.291 起，0.0.0.292 扩到 36 项，0.0.0.293 加容器变形，0.0.0.294 加手势返回，0.0.0.295 恢复网页控制台入口到 37 项）：M3E（官方组件 + 百分比 padding + 三层导航 + 分区卡变标题条的共享元素转场）与终端（逐行按弦长取宽的圆屏网格），共用 `ui/settings/SettingsSpec.kt` 一份数据。
 - **S1 已跨过拦路石**：官方滑杆的标签与区间现在挂在同一个可调节节点上（`OfficialSliderAccessibilityTest` 钉住），
   BALLOON 已切到官方 `SwitchButton` / `Slider(segmented)` / `RadioButton`。
@@ -54,8 +54,8 @@
 ## 0.5 运行中状态（每轮覆盖这一段，别追加）· 最后更新 2026-12-06 16:20
 
 **版本与基线**
-- 内部版 `0.0.0.306`（versionCode = 344）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
-- 单测基线 **1269** 条 / **183** 套件全绿（2026-12-07 实测 `:wear:testDebugUnitTest` + `:wear:assembleRelease`；新增 `WingContainerTransformMathTest` +2、`WingDialogCardMetricsTest` +1、`SettingsFirstItemCenterTest` +1、`SettingsTitleSlideTest` +1）。
+- 内部版 `0.0.0.307`（versionCode = 345）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送。
+- 单测基线 **1275** 条 / **183** 套件全绿（2026-12-07 实测 `:wear:testDebugUnitTest` + `:wear:assembleRelease`；新增 `EmptyStatePolicyTest` +4、`ChatVisualMetricsTest` +1、`VoxelMatrixEffectBucketsTest` +1）。
 - **用户 2026-12-06 21:44 新指令：全部 UI 改 Material 3 Expressive**（`MotionScheme.expressive()` + wear material3 1.7.1）。
   必须保留：三按钮位置关系（左滑呼出/二级两侧翼）与点阵（风格可改 Google 风）。
   动效全部重做（主键坍缩、左右侧滑入、语音↔键盘容器形变、键盘→输入框容器形变）；

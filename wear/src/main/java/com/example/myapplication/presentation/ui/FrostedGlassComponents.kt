@@ -15,6 +15,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +35,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CardDefaults
+import androidx.wear.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -418,56 +423,42 @@ fun SpringStreamingText(
 }
 
 /**
- * 用户输入气泡（右对齐 · 强调色配套面实底 + 1dp 描边 · 最宽 184dp · 内边距 14dp 对称）
- *
- * 1dp 描边是把"1.14:1 看不见的色块"变成真卡片的唯一手段：填充色本身不动，
- * 只加一条与行分隔线同档的边框，气泡边界于是可读。
+ * 用户输入气泡（右对齐 · Google M3E 方正实体容器 · 12dp×10dp 对称内边距）
  */
 @Composable
 fun UserChatBubble(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    // 右下角收成小尾，其余角走大圆角：仍是气泡，但不再是四角等高的大圆角盒子。
     val shape = RoundedCornerShape(
-        topStart = Wear.Radius.Card,
-        topEnd = Wear.Radius.Card,
-        bottomEnd = Wear.Radius.Control / 2,
-        bottomStart = Wear.Radius.Card
+        topStart = 14.dp,
+        topEnd = 14.dp,
+        bottomEnd = 6.dp,
+        bottomStart = 14.dp
     )
-    val padding = ChatVisualMetrics.BubblePaddingDp.dp
+    val container = lerp(Wear.AccentSurface, MaterialTheme.colorScheme.secondaryContainer, 0.35f)
     Box(
         modifier = modifier
-            .widthIn(max = ChatVisualMetrics.userBubbleWidthDp().dp)
             .clip(shape)
-            .background(
-                brush = Brush.linearGradient(
-                    listOf(
-                        Wear.AccentSurface,
-                        lerp(Wear.AccentSurface, Wear.Accent, 0.22f)
-                    )
-                ),
-                shape = shape
+            .background(color = container, shape = shape)
+            .padding(
+                horizontal = ChatVisualMetrics.AgentCardHorizontalPaddingDp.dp,
+                vertical = ChatVisualMetrics.AgentCardVerticalPaddingDp.dp
             )
-            .padding(horizontal = padding + 2.dp, vertical = padding - 2.dp)
     ) {
         content()
     }
 }
 
-/** 回答左侧的品牌竖线宽度：注释里承诺过的 2dp 竖线标记这是回答，现在真的画出来了。 */
-private val AnswerEdgeBarWidth = 2.dp
-
 /**
- * Agent 回复卡片：Surface 实底 + 1dp 描边 + Group 圆角，无 RenderEffect 模糊层。
+ * Agent 回复卡片：官方 Wear M3E Card（方正 14dp 容器 + Group 合缝 4dp + 12dp×10dp 对称内边距）。
+ * 移除渐变背景与左侧 2dp 竖线，把最大横向宽度留给 Agent 正文。
  */
 @Composable
 fun AgentSquareBlurBox(
     modifier: Modifier = Modifier,
     borderColor: Color = Wear.Palette.Border,
-    /** 上一条也是助手回复：本卡上缘不再独立收口，两块合成一个"连续的面"。 */
     groupedWithPrevious: Boolean = false,
-    /** 下一条也是助手回复：本卡下缘改成同样的 4dp，留出可见缝但不成断点。 */
     groupedWithNext: Boolean = false,
     approvalVisualState: ApprovalVisualState = ApprovalVisualState.NONE,
     isTaskCompletedTrigger: Boolean = false,
@@ -477,55 +468,37 @@ fun AgentSquareBlurBox(
     gridSpacingDp: Float = 16f,
     content: @Composable () -> Unit
 ) {
-    // 回答不用卡片：底色 + 描边是两个最贵的装饰，它们把回复切成了一个盒子，
-    // 还让"用户靠右 / 助手靠左"彻底看不出来。左侧一条 2dp 竖线就够标记"这是回答"。
-    // 回答是一层"面"：实心 Surface + 发丝描边，把正文从背景里托起来。
-    // 曾经为了"去装饰"把面和边一起删掉，结果文字直接浮在纯黑上 —— 没有前后关系，也就没有空间感。
-    // 强调色是 @Composable getter，必须先在组合上下文里取出来，不能进绘制 lambda
-    val edgeAccent = Wear.Accent
-    // 连续列表：同一位说话者的相邻两条共享一个面 —— 相接的那一侧收成 4dp，
-    // 外侧保持完整卡片圆角。这样一屏里读到的是一段"回答"，而不是一堆各自为政的盒子。
     val seam = 4.dp
+    val cardRadius = 14.dp
     val shape = RoundedCornerShape(
-        topStart = if (groupedWithPrevious) seam else Wear.Radius.Card,
-        topEnd = if (groupedWithPrevious) seam else Wear.Radius.Card,
-        bottomStart = if (groupedWithNext) seam else Wear.Radius.Control / 2,
-        bottomEnd = if (groupedWithNext) seam else Wear.Radius.Card
+        topStart = if (groupedWithPrevious) seam else cardRadius,
+        topEnd = if (groupedWithPrevious) seam else cardRadius,
+        bottomStart = if (groupedWithNext) seam else cardRadius,
+        bottomEnd = if (groupedWithNext) seam else cardRadius
     )
     val approvalBorder = if (approvalVisualState == ApprovalVisualState.NONE) {
-        Modifier
+        null
     } else {
-        Modifier.border(1.dp, borderColor, shape)
+        BorderStroke(1.dp, borderColor)
     }
+    val containerColor = lerp(
+        MaterialTheme.colorScheme.surfaceContainer,
+        Wear.Palette.Surface,
+        0.5f
+    )
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(
-                brush = Brush.verticalGradient(
-                    listOf(Wear.Palette.Surface, Wear.Palette.SurfaceAlt)
-                ),
-                shape = shape
-            )
-            .then(approvalBorder)
-            // 品牌重心：回答的左缘一条 2dp 强调色竖线。它是整页唯一"属于品牌"的视觉锚点，
-            // 也是"这是回答、不是你说的"的最便宜标记（比整卡染色省、比图标不抢字）。
-            .drawBehind {
-                val barWidth = AnswerEdgeBarWidth.toPx()
-                drawRoundRect(
-                    color = edgeAccent,
-                    topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
-                    size = androidx.compose.ui.geometry.Size(barWidth, size.height),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f)
-                )
-            }
-            .padding(
-                start = Wear.Space.Md + AnswerEdgeBarWidth + 4.dp,
-                end = Wear.Space.Md,
-                top = Wear.Space.Md + 2.dp,
-                bottom = Wear.Space.Md + 2.dp
-            )
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        border = approvalBorder,
+        contentPadding = PaddingValues(
+            horizontal = ChatVisualMetrics.AgentCardHorizontalPaddingDp.dp,
+            vertical = ChatVisualMetrics.AgentCardVerticalPaddingDp.dp
+        )
     ) {
         content()
     }

@@ -91,11 +91,14 @@ private class MatrixBatches(val dotCount: Int) {
     }
 }
 
-private val COLOR_DOT_BASE = Color(0xFFE2E8F0)
-private val COLOR_DOT_SHOCK = Color(0xFFFFFFFF) // 纯净亮白微晶光芒，彻底消除廉价土味蓝
-private val COLOR_DOT_GREEN = Color(0xFF10B981)
-private val COLOR_DOT_CASCADE = Color(0xFFEF4444)
-private val COLOR_DOT_WHITE = Color.White
+private val COLOR_DOT_BASE = Color(0xFFD8DCE3)
+private val COLOR_DOT_SHOCK = Color(0xFFFFFFFF)
+private val COLOR_DOT_GREEN = Wear.Palette.Success
+private val COLOR_DOT_CASCADE = Wear.Palette.Danger
+private val COLOR_DOT_WHITE = Color(0xFFF8FAFC)
+
+/** Google M3E 点阵脉冲高光：以高亮度中性白为基底融入表盘动态强调色。 */
+internal fun googleDotShockColor(accent: Color): Color = lerp(Color(0xFFFFFFFF), accent, 0.52f)
 
 // 组绘制只改 Paint 的 alpha 通道，颜色通道按类别预先取好，绘制期只做一次位或
 private val RGB_DOT_GREEN = COLOR_DOT_GREEN.toArgb() and 0x00FFFFFF
@@ -454,6 +457,10 @@ fun UnifiedMatrixCanvas(
         // 按压幅度在组合期收敛一次：动效总开关关闭时钉成 0（关掉动效就不该留下位移残影），
         // 0 时下面整条按压路径都不执行，绘制指令与不传该参数时逐像素相同。
         val pressAmplitude = if (animationsEnabled) keyPressAmplitude.coerceIn(0f, 1f) else 0f
+        val accent = Wear.Accent
+        val googleShockRgb = remember(accent) {
+            googleDotShockColor(accent).toArgb() and 0x00FFFFFF
+        }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val count = grid.count
@@ -543,7 +550,7 @@ fun UnifiedMatrixCanvas(
             categoryRgb[DOT_CAT_GREEN] = RGB_DOT_GREEN
             categoryRgb[DOT_CAT_CASCADE] = RGB_DOT_CASCADE
             categoryRgb[DOT_CAT_GLINT] = RGB_DOT_WHITE
-            categoryRgb[DOT_CAT_SHOCK] = RGB_DOT_SHOCK
+            categoryRgb[DOT_CAT_SHOCK] = googleShockRgb
 
             // ---- pass 1：逐点分类 + 分桶计数 + 组内累加（本帧唯一需要逐点算三角函数的地方）----
             groupSize.fill(0)

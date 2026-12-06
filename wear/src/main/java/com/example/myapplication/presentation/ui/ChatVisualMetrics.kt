@@ -46,4 +46,23 @@ object ChatVisualMetrics {
         orbDiameterDp: Float = OrbDiameterDp,
         glyphDp: Float = OrbGlyphDp
     ): Float = if (orbDiameterDp <= 0f) 0f else (glyphDp / orbDiameterDp).coerceAtMost(1f)
+
+    /** 列表水平安全边距比例：Google Wear M3E PaddingDefaults（5.2%）。 */
+    const val ListHorizontalPaddingRatio = 0.052f
+
+    /** M3E 方正助手卡片统一水平/垂直内边距（dp）。 */
+    const val AgentCardHorizontalPaddingDp = 12f
+    const val AgentCardVerticalPaddingDp = 10f
+
+    fun listHorizontalPaddingDp(screenWidthDp: Float): Float =
+        if (screenWidthDp <= 0f) 0f else screenWidthDp * ListHorizontalPaddingRatio
+
+    fun listContentWidthDp(screenWidthDp: Float): Float =
+        (screenWidthDp - listHorizontalPaddingDp(screenWidthDp) * 2f).coerceAtLeast(0f)
+
+    fun agentTextWidthDp(containerWidthDp: Float): Float =
+        (containerWidthDp - AgentCardHorizontalPaddingDp * 2f).coerceAtLeast(0f)
+
+    fun agentCardMaxWidthDp(screenWidthDp: Float): Float =
+        listContentWidthDp(screenWidthDp).coerceAtMost(204f)
 }

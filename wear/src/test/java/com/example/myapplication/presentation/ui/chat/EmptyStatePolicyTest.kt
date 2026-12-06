@@ -83,6 +83,37 @@ class EmptyStatePolicyTest {
         assertTrue(EmptyStatePolicy.isGreetingTurn(greetingTurn(content = "自定义开场白")))
     }
 
+    @Test
+    fun greetingTurn_acceptsNewSessionPromptEvenWithRandomUuidBlockId() {
+        val newSessionPrompt = greetingTurn(
+            key = "uuid-session-1",
+            blockId = "uuid-session-1",
+            content = DEFAULT_SESSION_PROMPT,
+        )
+        assertTrue(EmptyStatePolicy.isGreetingTurn(newSessionPrompt))
+    }
+
+    @Test
+    fun greetingTurn_rejectsSingleErrorOrAssistantReplyWithNonInitId() {
+        assertFalse(
+            "单条错误提示不得误判为问候卡",
+            EmptyStatePolicy.isGreetingTurn(
+                assistantReply(text = "未配置 API Key，请按住底栏上滑或点击右副键进入设置填入密钥。", id = "err_no_key")
+            )
+        )
+        assertFalse(
+            "单条普通助手回复不得误判为问候卡",
+            EmptyStatePolicy.isGreetingTurn(assistantReply(text = "电量充足", id = "a_1"))
+        )
+    }
+
+    @Test
+    fun notGreetingOnly_whenScreenHasOnlySingleErrorOrReply() {
+        val errorOnly = listOf(assistantReply(text = "请求超时，请检查网络后重试", id = "err_timeout"))
+        assertFalse(EmptyStatePolicy.isGreetingOnly(errorOnly))
+        assertEquals(EmptyStateGuidance.Hidden, EmptyStatePolicy.resolve(errorOnly, apiKeySet = false))
+    }
+
     // ==================== isGreetingOnly：整屏空态判定 ====================
 
     @Test
@@ -141,5 +172,13 @@ class EmptyStatePolicyTest {
     fun resolve_hiddenConstantMatchesNoRender() {
         assertEquals(false, EmptyStateGuidance.Hidden.entriesVisible)
         assertEquals(false, EmptyStateGuidance.Hidden.connectionWarningVisible)
+    }
+
+    @Test
+    fun initialCenterItemIndex_startsAtZeroForFreshEmptyStateAndKeepsLastForConversation() {
+        val freshEmpty = EmptyStatePolicy.resolve(listOf(greetingTurn()), apiKeySet = false)
+        assertEquals(0, EmptyStatePolicy.initialCenterItemIndex(Int.MAX_VALUE, freshEmpty))
+        assertEquals(Int.MAX_VALUE, EmptyStatePolicy.initialCenterItemIndex(Int.MAX_VALUE, EmptyStateGuidance.Hidden))
+        assertEquals(3, EmptyStatePolicy.initialCenterItemIndex(3, freshEmpty))
     }
 }

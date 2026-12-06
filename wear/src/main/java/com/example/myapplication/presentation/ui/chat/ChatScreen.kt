@@ -102,6 +102,7 @@ import com.example.myapplication.presentation.ui.VoiceListeningOverlay
 import com.example.myapplication.presentation.ui.components.Tone
 import com.example.myapplication.presentation.ui.components.WearBanner
 import com.example.myapplication.presentation.ui.theme.Wear
+import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
 import com.example.myapplication.voice.AsrProviderId
 import com.example.myapplication.voice.VoiceInputManager
 import kotlinx.coroutines.delay
@@ -180,9 +181,20 @@ fun ChatScreen(
         label = "thinkingIntensity"
     )
 
-    // 用 ViewModel 保存的位置初始化：否则从设置页返回时列表会跳回顶部（用户看到"内容错位/抽搐"）
+    val conversationItems = remember(state.blocks) {
+        ConversationGrouping.groupBlocks(state.blocks)
+    }
+
+    // ================= 空态引导判定（EmptyStatePolicy，唯一判定来源，R2-1） =================
+    val apiKeySet = preferences.apiKey.isNotBlank()
+    val emptyStateGuidance = EmptyStatePolicy.resolve(conversationItems, apiKeySet)
+
+    // 用 ViewModel 保存的位置初始化：空态且未保存位置时锚定第 0 项（问候卡）避免被末尾入口顶出屏顶
     val listState = rememberScalingLazyListState(
-        initialCenterItemIndex = viewModel.savedCenterItemIndex,
+        initialCenterItemIndex = EmptyStatePolicy.initialCenterItemIndex(
+            savedIndex = viewModel.savedCenterItemIndex,
+            guidance = emptyStateGuidance
+        ),
         initialCenterItemScrollOffset = viewModel.savedCenterItemScrollOffset
     )
     val mainFocusRequester = remember { FocusRequester() }
@@ -312,16 +324,7 @@ fun ChatScreen(
         onDispose { }
     }
 
-    val conversationItems = remember(state.blocks) {
-        ConversationGrouping.groupBlocks(state.blocks)
-    }
-
-    // ================= 空态引导判定（EmptyStatePolicy，唯一判定来源，R2-1） =================
-    // 入口与警示都不进 conversationItems（入场判定只认消息条目 key）；判定是纯函数，
-    // apiKey 真值 = AgentPreferences.apiKey（每次重组现读，SharedPreferences 是内存缓存，
-    // 从设置页配好密钥返回时无需任何总线通知就能消失）。
-    val apiKeySet = preferences.apiKey.isNotBlank()
-    val emptyStateGuidance = EmptyStatePolicy.resolve(conversationItems, apiKeySet)
+    // emptyStateGuidance 已在 listState 前算好；入场队列如下：
 
     // ================= 消息入场判定（MessageEntranceState，唯一判定来源） =================
     // 冷启动/翻历史会话恢复出的整份历史按"旧消息"渲染，一条都不入场；
@@ -760,6 +763,7 @@ fun ChatScreen(
     // 曾经算过一个 matrixActive 想只在活动态显示，但那个变量从未被消费 —— 已删除，
     // 免得注释和行为对不上。
 
+    WearMaterialTheme {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1037,6 +1041,7 @@ fun ChatScreen(
                 }
             )
         }
+    }
     }
 }
 

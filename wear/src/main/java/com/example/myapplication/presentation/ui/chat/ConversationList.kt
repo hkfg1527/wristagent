@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -52,14 +53,6 @@ private val GroupSeamDp = 2.dp
 
 /** 跨组的常规间距（与原先的 Space.Sm 一致：2dp + 10dp = 12dp）。 */
 private val GroupGapDp = 10.dp
-
-/**
- * 对话卡片宽度上限：184dp（见 [ChatVisualMetrics]）。
- *
- * 旧值 200dp = 屏宽 85.8%，最外墨迹半径 113.1dp / 116.5dp —— 只剩 3.4dp 余量，贴边。
- * 收到 184dp 后左右各留 24.5dp，长回复与用户气泡都不会碰圆周。
- */
-private val ConversationCardMaxWidth = ChatVisualMetrics.BubbleMaxWidthDp.dp
 
 /**
  * 顶部时钟带遮罩色：不是纯黑，留约 14% 透明让内容隐约透出（用户要求"别那么黑"）。
@@ -116,6 +109,11 @@ internal fun ConversationList(
     modifier: Modifier = Modifier
 ) {
     val body = ChatBodyGeometry.of(compactMode)
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val horizontalPaddingDp = ChatVisualMetrics.listHorizontalPaddingDp(screenWidthDp).dp
+    val listContentWidthDp = ChatVisualMetrics.listContentWidthDp(screenWidthDp)
+    val cardMaxWidth = ChatVisualMetrics.agentCardMaxWidthDp(screenWidthDp).dp
+    val userMaxWidth = ChatVisualMetrics.userBubbleWidthDp(listContentWidthDp).dp
 
     ScalingLazyColumn(
         state = listState,
@@ -179,7 +177,7 @@ internal fun ConversationList(
                     }
                 }
             }
-            .padding(horizontal = Wear.Space.Lg)
+            .padding(horizontal = horizontalPaddingDp)
             // 官方 M3E 表冠：刻度→位移、松手惯性(RotaryFlingHandler + RotaryVelocityTracker)、
             // 平台触感(RotaryHapticsType.ScrollTick)全部由 behavior 提供，不再自造增益与震动阈值。
             // 展开后是 rotaryHandler(...).focusRequester(fr).focusTargetWithSemantics()，
@@ -220,7 +218,7 @@ internal fun ConversationList(
                         ) {
                             UserChatBubble(
                                 modifier = Modifier.widthIn(
-                                    max = ChatVisualMetrics.userBubbleWidthDp().dp
+                                    max = userMaxWidth
                                 )
                             ) {
                                 BasicText(
@@ -243,7 +241,7 @@ internal fun ConversationList(
                             contentAlignment = if (hasUserPrompt) Alignment.CenterStart else Alignment.Center
                         ) {
                             AgentSquareBlurBox(
-                                modifier = Modifier.widthIn(max = ConversationCardMaxWidth),
+                                modifier = Modifier.widthIn(max = cardMaxWidth),
                                 // 连续列表：上/下一条也是助手回复时，相接那一侧收口并贴紧
                                 groupedWithPrevious = items.getOrNull(index - 1) is RenderableConversationItem.AssistantTurn,
                                 groupedWithNext = items.getOrNull(index + 1) is RenderableConversationItem.AssistantTurn,

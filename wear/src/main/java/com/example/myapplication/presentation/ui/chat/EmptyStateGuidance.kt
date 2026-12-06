@@ -1,6 +1,7 @@
 package com.example.myapplication.presentation.ui.chat
 
 import com.example.myapplication.agent.contract.ConversationBlock
+import com.example.myapplication.presentation.DEFAULT_SESSION_PROMPT
 import com.example.myapplication.presentation.ui.RenderableConversationItem
 
 /**
@@ -30,12 +31,15 @@ data class EmptyStateGuidance(
  */
 object EmptyStatePolicy {
 
-    /** 单个条目是否是问候回合。 */
+    private const val GREETING_BLOCK_ID = "init_0"
+
+    /** 单个条目是否是问候回合：必须来自初始问候槽位或默认问候文案，避免单条错误/助手回复误触发空态。 */
     fun isGreetingTurn(item: RenderableConversationItem): Boolean {
         val turn = item as? RenderableConversationItem.AssistantTurn ?: return false
         if (turn.blocks.size != 1) return false
-        val block = turn.blocks[0]
-        return block is ConversationBlock.Text && !block.isUser && !block.isStreaming
+        val block = turn.blocks[0] as? ConversationBlock.Text ?: return false
+        if (block.isUser || block.isStreaming) return false
+        return block.id == GREETING_BLOCK_ID || block.content == DEFAULT_SESSION_PROMPT
     }
 
     /** 整屏是否处于空态：恰好只有问候回合一条。 */
@@ -53,4 +57,8 @@ object EmptyStatePolicy {
             connectionWarningVisible = !apiKeySet,
         )
     }
+
+    /** 未保存过滚动位置且当前为空态时，首屏应锚在第 0 项（问候卡）而非末尾入口卡。 */
+    fun initialCenterItemIndex(savedIndex: Int, guidance: EmptyStateGuidance): Int =
+        if (savedIndex == Int.MAX_VALUE && guidance.entriesVisible) 0 else savedIndex
 }

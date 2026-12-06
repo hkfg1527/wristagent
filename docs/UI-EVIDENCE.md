@@ -886,6 +886,10 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
 - `.dsh-shots/w-306-settings-root.png`：进入设置首屏时「连接 7 项」正居中于屏心（`y=192px`），不再卡在「连接」与「MCP」接缝之间。
 - `.dsh-shots/w-306-settings-section.png`：二级页标题「连接」随转场淡出卡片背景并收缩为轻量居中标题，上方重心显著减轻。
 
+## 0.0.0.307 · M3 聊天框 Google M3E 重构 + 点阵 + 空态精准判定（Pixel Watch 2 / 384×384）
+- `.dsh-shots/w-307-fixed-empty.png` & `w-307-entries.png`：`pm clear` 后跳过迎新直接落在居中的 Google M3E 方正问候卡（`172dp` 容器宽 / `148dp+` 正文），修复 `AnimatedMessageCard` 入场自取消冻死后下方「配置连接」入口正常显影；
+- `.dsh-shots/w-307-chat-card.png` & `w-307-chat-scrolled.png`：发送测试消息触发未配密钥错误提示，用户右对齐方正气泡（暖黄莫奈随表盘变色）+ 助手方正 `Card` 宽敞展示全文，且错误回合下不再误渲染空态入口卡。
+
 
 
 

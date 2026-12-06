@@ -1,5 +1,6 @@
 package com.example.myapplication.presentation.ui
 
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -188,5 +189,13 @@ class VoxelMatrixEffectBucketsTest {
             DOT_CAT_SHOCK,
             dotCategory(0f, approvedGreen = false, inCascade = false, glintAlpha = 0f, shockAlpha = 0.051f),
         )
+    }
+
+    @Test
+    fun googleDotShockColorTintsWithDynamicAccentInsteadOfPureFlatWhite() {
+        val warmGold = Color(0xFFF3C64F)
+        val monoPurple = Color(0xFFD0BCFF)
+        assertNotEquals("脉冲点阵应融入表盘动态强调色而非死白", Color.White, googleDotShockColor(warmGold))
+        assertNotEquals("不同表盘强调色应产出差异化的 Google 脉冲点阵色", googleDotShockColor(warmGold), googleDotShockColor(monoPurple))
     }
 }

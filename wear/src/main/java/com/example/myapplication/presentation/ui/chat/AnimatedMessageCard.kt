@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** 入场位移幅度：新消息从下方 12dp 处上移落位（任务规格上限 12dp）。 */
@@ -61,10 +62,13 @@ internal fun AnimatedMessageCard(
 
     if (playEntrance) {
         LaunchedEffect(key) {
-            // 先落标记再动画：动画中途条目被回收也不会在滚回来时重播
+            // 先落标记再动画：动画中途条目被回收也不会在滚回来时重播；
+            // 必须包在 coroutineScope 内等两个子动画走完再关 playEntrance，否则 launch 返回后会立刻取消 LaunchedEffect 让条目冻死在 alpha=0。
             hasPlayed = true
-            launch { alpha.animateTo(1f, Wear.Motion.base()) }
-            launch { offsetYDp.animateTo(0f, Wear.Motion.quick()) }
+            coroutineScope {
+                launch { alpha.animateTo(1f, Wear.Motion.base()) }
+                launch { offsetYDp.animateTo(0f, Wear.Motion.quick()) }
+            }
             playEntrance = false
         }
     }
