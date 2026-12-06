@@ -75,17 +75,22 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import com.example.myapplication.agent.contract.RiskLevel
 import com.example.myapplication.R
+import com.example.myapplication.presentation.ui.chat.MetaballFieldMath
+import com.example.myapplication.presentation.ui.chat.MetaballLayer
 import com.example.myapplication.presentation.ui.theme.Wear
 import com.example.myapplication.presentation.ui.theme.accentRailOf
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -189,7 +194,43 @@ fun BottomInteractiveBlock(
     // 初始值跟着还原后的展开状态走：重挂载首帧翼就位，不播入场动画、不闪一帧空位。
     val wingLeftProgress = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
     val wingRightProgress = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
+    // 断桥卫星小珠进度（0=刚在断点冒出，1=飞回撞入主球）：展开过阈值时触发回吸
+    val leftBeadProgress = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
+    val rightBeadProgress = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
     var wingsMotionJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(isSplitExpanded, animationsEnabled) {
+        if (!isSplitExpanded) {
+            leftBeadProgress.snapTo(0f)
+            rightBeadProgress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (!animationsEnabled) {
+            leftBeadProgress.snapTo(1f)
+            rightBeadProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        launch {
+            snapshotFlow { wingLeftProgress.value }
+                .filter { MetaballFieldMath.isBrokenOff(it) }
+                .first()
+            leftBeadProgress.snapTo(0f)
+            leftBeadProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+            )
+        }
+        launch {
+            snapshotFlow { wingRightProgress.value }
+                .filter { MetaballFieldMath.isBrokenOff(it) }
+                .first()
+            rightBeadProgress.snapTo(0f)
+            rightBeadProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+            )
+        }
+    }
 
     // 两翼动效的唯一驱动：弹簧规格由分流表 [M3eMotionRouting.springFor] 选出。
     // 上一次动效未收尾就再次呼出/收回时先取消旧协程，避免错峰延迟里残留一个反向动画。
@@ -263,6 +304,7 @@ fun BottomInteractiveBlock(
     val density = LocalDensity.current
     val windowSize = LocalWindowInfo.current.containerSize
     var blockTopPx by remember { mutableFloatStateOf(0f) }
+    var blockSizePx by remember { mutableStateOf(IntSize.Zero) }
 
     // 审批滑块是整行唯一控件，宽度直接取满该 y 处的圆弦长：行顶贴齐底栏顶边，圆心取屏幕正中，
     // R = min(w,h)/2，弦长一半 = sqrt(R² - farEdge²)，于是滑块四角到圆心必然 ≤ R。
@@ -325,7 +367,10 @@ fun BottomInteractiveBlock(
         modifier = modifier
             .fillMaxWidth()
             .height(blockHeight)
-            .onGloballyPositioned { coords -> blockTopPx = coords.positionInRoot().y }
+            .onGloballyPositioned { coords ->
+                blockTopPx = coords.positionInRoot().y
+                blockSizePx = coords.size
+            }
             // 主键之外起手的横向拖动同样弹出两翼，并独占指针流，避免被系统"右滑返回"抢走。
             // 两翼已展开时同一条手势改为反向收回，使"横滑打开"有对称的"横滑收起"。
             .pointerInput(isBusy, mode, isSplitExpanded) {
@@ -370,6 +415,32 @@ fun BottomInteractiveBlock(
         contentAlignment = Alignment.Center
     ) {
         if (!isApproval && mode != BottomBlockMode.THINKING_STOP) {
+            // ================= 绒球/融球底层连线（画在两翼与主键下方，纯 SDF 无 blur） =================
+            val collapseFracForMetaball = collapseProgress.coerceIn(0f, 1f).let { it * it }
+            if (blockSizePx.width > 0 && blockSizePx.height > 0) {
+                val orbRadiusPx = with(density) { (Wear.Size.Orb / 2).toPx() } * collapseFracForMetaball
+                val wingRadiusPx = with(density) { (Wear.Size.Touch / 2).toPx() }
+                val wingOffsetPx = with(density) { 50.dp.toPx() }
+                val metaballSnapshot = MetaballFieldMath.evaluate(
+                    centerX = blockSizePx.width / 2f,
+                    centerY = blockSizePx.height / 2f,
+                    orbBaseRadiusPx = orbRadiusPx,
+                    wingBaseRadiusPx = wingRadiusPx,
+                    wingMaxOffsetPx = wingOffsetPx,
+                    leftProgress = wingLeftProgress.value,
+                    rightProgress = wingRightProgress.value,
+                    leftBeadProgress = leftBeadProgress.value,
+                    rightBeadProgress = rightBeadProgress.value,
+                    animationsEnabled = animationsEnabled && !isBusy && collapseFracForMetaball > 0.8f,
+                )
+                MetaballLayer(
+                    snapshot = metaballSnapshot,
+                    orbColor = Wear.Palette.Orb,
+                    wingColor = Wear.Palette.SurfaceAlt,
+                    accentColor = Wear.Accent,
+                )
+            }
+
             // ================= 左右副键：左滑/右滑以弹性弹射出 (Spring Overshoot) =================
             if (!isBusy) {
                 // 两翼错峰后各看各的进度：呼出时左翼先显形，右翼晚 40ms；

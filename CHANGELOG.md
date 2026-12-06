@@ -13,6 +13,12 @@
 
 ## [未发布]
 
+### 绒球/融球（Metaball）纯 SDF 连线与断桥回弹（0.0.0.305）
+- 新增纯函数层 `MetaballFieldMath`：polynomial `smoothMin`、断桥阈值 `0.42f`、主球拉伸内收（最多 -6%）与卫星珠撞入外鼓（最多 +7%）曲线、位置/半径双弹簧回吸插值；静止态与 `animationsEnabled=false` 自动关闭 shader。
+- 新增 `MetaballLayer`：纯 SDF 无 blur 的 5 场 AGSL `RuntimeShader`（1 主球 + 2 侧翼 + 2 卫星珠），带 `runCatching` 异常退化兜底；过冲仅走 shader 参数，不碰布局 `scale`。
+- 接入 `BottomInteractiveBlock` 两翼与主键下方；Pixel Watch 2（`42021RTJWWP97H`）实测 `dumpsys gfxinfo` 211 帧 Janky 14.22%、p50 18ms、GPU p90 6ms（p95 8ms），同步录制 `audit-305.mp4` 暴露并立项左翼形变闪跳、底翼圆屏裁切与设置居中问题。
+- 新增 `MetaballFieldMathTest`（4 测）与 `MetaballLayerGuardTest`（2 测），基线 **1264 / 183 全绿**。
+
 ### 抽屉模型按钮与官方 M3E 飞出列表（0.0.0.304）
 - 会话抽屉接入 `WearMaterialTheme`：补齐官方 `MotionScheme.expressive()` 与莫奈动态色（修复此前吃到默认静态紫主题的缺口）。
 - 模型切换收口为单颗官方 `FilledTonalButton`（显示当前模型名称与可选总数，带旋转指示箭标）；点按后按需生成全部可用模型（有多少生成多少），由 `TransformingLazyColumnItemScope.animateItem` 配合 `MotionScheme.expressive()` 空间弹性位移从下方逐项错峰飞出（仅位移过冲、透明度钳制、不碰 scale，关动效时直接落位）；下方「新开对话」、会话行与「系统设置」平滑下移让位。

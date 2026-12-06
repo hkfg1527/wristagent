@@ -867,6 +867,21 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
   SQUARE 因为 stagger=0，两行每个采样点都必须相等；TERMINAL 的 enterSlide=0dp，全程必须为 0。
 - 局限：这是测试时钟下的布局位移，不是真机像素帧；真机抽帧不可行（理由见上）。
 
+---
+
+## 0.0.0.304 · 会话抽屉 M3E 模型按钮与飞出列表（Pixel Watch 2 / 384×384）
+- `.dsh-shots/w-304-drawer-collapsed.png`：模型切换收口为单颗官方 `FilledTonalButton`（显示 `Reasoner` + `共 2 个 · 点按切换`，黄系莫奈箭标）。
+- `.dsh-shots/w-304-drawer-expanded.png`：点按后按钮切莫奈 `primaryContainer`，下方按需飞出全部模型（`Chat` / `Reasoner` 官方 `RadioButton`，选中态为黄系）。
+- `.dsh-shots/w-304-after-pick.png` & `w-304-drawer-reopened.png`：点选 `Chat` 后抽屉收起且双翼保持展开原位；重开后触发按钮刷新为 `Chat`。
+
+## 0.0.0.305 · 绒球/融球（Metaball）+ `audit-305.mp4` 实测（Pixel Watch 2 / 384×384）
+- 性能门测（`adb shell dumpsys gfxinfo dev.ghr.wristagent reset` → 5 轮双翼开合后采样）：
+  - `Total frames rendered: 211`、`Janky frames: 30 (14.22%)`
+  - `50th percentile: 18ms`、`90th percentile: 36ms`、`95th percentile: 40ms`
+  - `50th gpu percentile: 2ms`、`90th gpu percentile: 6ms`、`95th gpu percentile: 8ms`、`Slow bitmap uploads: 0`
+- 视频审计 `.dsh-shots/audit-305.mp4`（12s 实机录屏）：暴露 3 项视觉待修（左翼退场弹窗重影闪跳、底栏两翼圆周被 192dp 圆屏裁切、设置进入居中落在两项接缝之间），已全部列入 `PROJECT-2026-12-06.md` §10 的 M2.6 轮次。
+
+
 
 
 
