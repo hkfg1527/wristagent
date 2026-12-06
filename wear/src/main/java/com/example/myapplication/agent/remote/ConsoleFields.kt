@@ -133,6 +133,7 @@ object ConsoleFields {
         ConsoleField("autoSpeakReplies", ConsoleFieldType.BOOLEAN),
         ConsoleField("asrLiveTranscript", ConsoleFieldType.BOOLEAN),
         ConsoleField("defaultThinkingEnabled", ConsoleFieldType.BOOLEAN),
+        ConsoleField("visionEnabled", ConsoleFieldType.BOOLEAN),
         ConsoleField("replyStyle", ConsoleFieldType.ENUM, allowed = ReplyStyle.values().map { it.storageKey }),
         ConsoleField(
             "settingsStyle",

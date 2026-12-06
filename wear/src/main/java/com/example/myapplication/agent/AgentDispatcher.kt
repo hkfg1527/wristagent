@@ -245,14 +245,35 @@ class AgentDispatcher(
     /**
      * 发送用户指令并启动真实多轮 Agent 交错流循环 (支持连贯追加历史对话)
      */
+    /** 发送用户指令（可选附带降采样后的图片 data URLs）。 */
     suspend fun executeUserPrompt(
         prompt: String,
         existingBlocks: List<ConversationBlock> = emptyList(),
         onStateUpdate: (AgentExecutionState) -> Unit
+    ) = executeUserPrompt(
+        prompt = prompt,
+        existingBlocks = existingBlocks,
+        imageDataUrls = emptyList(),
+        onStateUpdate = onStateUpdate
+    )
+
+    suspend fun executeUserPrompt(
+        prompt: String,
+        existingBlocks: List<ConversationBlock> = emptyList(),
+        imageDataUrls: List<String> = emptyList(),
+        onStateUpdate: (AgentExecutionState) -> Unit
     ) = withContext(Dispatchers.IO) {
         isCancelled = false
+        val attachedCount = imageDataUrls.size
         val initialBlocks = existingBlocks.toMutableList().apply {
-            add(ConversationBlock.Text(id = UUID.randomUUID().toString(), content = prompt, isUser = true))
+            add(
+                ConversationBlock.Text(
+                    id = UUID.randomUUID().toString(),
+                    content = prompt,
+                    isUser = true,
+                    imageCount = attachedCount
+                )
+            )
         }
 
         var state = AgentExecutionState(
@@ -263,7 +284,29 @@ class AgentDispatcher(
         )
         onStateUpdate(state)
 
-        conversationHistory.add(ChatMessage(role = AgentRole.USER, content = prompt))
+        if (attachedCount > 0 && !preferences.visionEnabled) {
+            val disabledMsg = "未开启图片识别，请在设置 → 生成与模型中打开「图片识别」。"
+            val errorBlock = ConversationBlock.Text(
+                id = UUID.randomUUID().toString(),
+                content = disabledMsg
+            )
+            state = state.copy(
+                isThinking = false,
+                isFinished = true,
+                errorMessage = disabledMsg,
+                conversationBlocks = initialBlocks + errorBlock
+            )
+            onStateUpdate(state)
+            return@withContext
+        }
+
+        conversationHistory.add(
+            ChatMessage(
+                role = AgentRole.USER,
+                content = prompt,
+                imageDataUrls = imageDataUrls
+            )
+        )
 
         if (preferences.apiKey.isBlank()) {
             val errorBlock = ConversationBlock.Text(
@@ -1591,7 +1634,7 @@ internal fun buildMainRequestBody(
     val dialogMsgs = ConversationWindow.trimRecentTurns(
         history.filter { it.role != AgentRole.SYSTEM },
         turnsLimit * 2
-    )
+    ).let { ImageAttachmentProcessor.stripOlderHistoryImages(it, preferences.visionEnabled) }
     if (systemMsg != null) msgs.put(systemMsg.toJson())
     dialogMsgs.forEach { msgs.put(it.forPayload(preferences.toolResultMaxChars).toJson()) }
     put("messages", msgs)

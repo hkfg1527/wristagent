@@ -89,6 +89,7 @@ class AgentPreferencesSettingsPort(private val preferences: AgentPreferences) : 
         "autoSpeakReplies" to preferences.autoSpeakReplies,
         "asrLiveTranscript" to preferences.asrLiveTranscript,
         "defaultThinkingEnabled" to preferences.defaultThinkingEnabled,
+        "visionEnabled" to preferences.visionEnabled,
         "replyStyle" to preferences.replyStyle,
         "settingsStyle" to preferences.settingsStyle.name,
         "memoryEnabled" to preferences.memoryEnabled,
@@ -162,6 +163,8 @@ class AgentPreferencesSettingsPort(private val preferences: AgentPreferences) : 
             "asrLiveTranscript" -> preferences.asrLiveTranscript =
                 value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
             "defaultThinkingEnabled" -> preferences.defaultThinkingEnabled =
+                value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
+            "visionEnabled" -> preferences.visionEnabled =
                 value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
             "replyStyle" -> {
                 val stored = value as? String ?: return ConsoleWriteResult.READ_ONLY

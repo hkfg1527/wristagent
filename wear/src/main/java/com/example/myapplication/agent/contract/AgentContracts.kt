@@ -6,12 +6,13 @@ package com.example.myapplication.agent.contract
 sealed class ConversationBlock {
     abstract val id: String
 
-    /** 纯文本对话段落 */
+    /** 纯文本对话段落（可选附带已压缩图片数目供气泡提示） */
     data class Text(
         override val id: String,
         val content: String,
         val isStreaming: Boolean = false,
-        val isUser: Boolean = false
+        val isUser: Boolean = false,
+        val imageCount: Int = 0
     ) : ConversationBlock()
 
     /**

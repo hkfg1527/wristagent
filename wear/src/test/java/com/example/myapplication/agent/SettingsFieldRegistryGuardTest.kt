@@ -126,7 +126,7 @@ class SettingsFieldRegistryGuardTest {
         // 字段本身被删了，再要求它们可读写就是在要求一个没有执行路径的开关。
         val newFlags = listOf(
             "AutoSpeakReplies", "AsrLiveTranscript",
-            "ProviderManagedSearchEnabled", "DefaultThinkingEnabled", "MemoryEnabled", "AutoCompressContext",
+            "ProviderManagedSearchEnabled", "DefaultThinkingEnabled", "VisionEnabled", "MemoryEnabled", "AutoCompressContext",
             "CompactMode", "AnimationsEnabled", "SubAgentEnabled", "McpEnabled"
         )
         assertEquals("这些新增开关必须可读写（不在覆盖集里说明被改名或退化成只读）：", emptyList<String>(), newFlags - covered)

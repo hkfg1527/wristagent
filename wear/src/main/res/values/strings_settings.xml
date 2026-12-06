@@ -327,4 +327,7 @@
     <string name="settings_entry_configure_connection">Set up connection</string>
     <string name="settings_entry_open_settings">Open settings</string>
     <string name="settings_connection_warning_unset">API key not set — tap to configure</string>
+
+    <string name="settings_row_vision_enabled">Image recognition</string>
+    <string name="settings_summary_vision_enabled">Attach photos for vision-capable models</string>
 </resources>

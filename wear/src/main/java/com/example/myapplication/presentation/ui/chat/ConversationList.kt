@@ -25,8 +25,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.R
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
@@ -221,12 +223,23 @@ internal fun ConversationList(
                                     max = userMaxWidth
                                 )
                             ) {
-                                BasicText(
-                                    text = item.block.content,
-                                    // CJK 行距 1.43×：旧值继承 bodyMedium 的 1.18 倍，
-                                    // 中文行间墨距只剩 3.5dp，整段读成一堵灰墙；简洁模式再收 2sp
-                                    style = Wear.TextBody.copy(lineHeight = body.lineHeightSp.sp)
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (item.block.imageCount > 0) {
+                                        BasicText(
+                                            text = stringResource(R.string.ui_chat_attached_images, item.block.imageCount),
+                                            style = Wear.TextCaption.copy(
+                                                color = Wear.Accent,
+                                                textAlign = TextAlign.End
+                                            )
+                                        )
+                                    }
+                                    BasicText(
+                                        text = item.block.content,
+                                        // CJK 行距 1.43×：旧值继承 bodyMedium 的 1.18 倍，
+                                        // 中文行间墨距只剩 3.5dp，整段读成一堵灰墙；简洁模式再收 2sp
+                                        style = Wear.TextBody.copy(lineHeight = body.lineHeightSp.sp)
+                                    )
+                                }
                             }
                         }
                     }

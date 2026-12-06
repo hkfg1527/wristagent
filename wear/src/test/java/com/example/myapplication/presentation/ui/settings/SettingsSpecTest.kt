@@ -101,7 +101,7 @@ class SettingsSpecTest {
             SettingsKey.MCP_ENABLED, SettingsKey.MCP_ENDPOINT,
             SettingsKey.TEMPERATURE, SettingsKey.TOP_P, SettingsKey.MAX_OUTPUT,
             SettingsKey.REASONING_EFFORT, SettingsKey.REPLY_STYLE, SettingsKey.DEFAULT_THINKING,
-            SettingsKey.THOUGHT_CHAIN,
+            SettingsKey.THOUGHT_CHAIN, SettingsKey.VISION_ENABLED,
             SettingsKey.CONTEXT_TURNS, SettingsKey.STREAM, SettingsKey.AUTO_COMPRESS,
             SettingsKey.COMPRESS_THRESHOLD,
             SettingsKey.TOOL_DEVICE_STATUS, SettingsKey.TOOL_VIBRATE, SettingsKey.TOOL_WEATHER,
@@ -360,7 +360,7 @@ class SettingsSpecTest {
         assertEquals(SettingsSectionId.MEMORY, sections.sectionOfKey(SettingsKey.SYSTEM_PROMPT)?.id)
         assertEquals(SettingsSectionId.CONNECTION, sections.sectionOfKey(SettingsKey.API_KEY)?.id)
         assertEquals(SettingsKey.STYLE, sections.itemOf(SettingsKey.STYLE)?.key)
-        assertEquals(37, sections.allItems().size)
+        assertEquals(38, sections.allItems().size)
     }
 
     @Test

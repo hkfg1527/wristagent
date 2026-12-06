@@ -318,4 +318,7 @@
     <string name="settings_entry_configure_connection">配置连接</string>
     <string name="settings_entry_open_settings">打开设置</string>
     <string name="settings_connection_warning_unset">尚未配置密钥，点这里配置</string>
+
+    <string name="settings_row_vision_enabled">图片识别（识图）</string>
+    <string name="settings_summary_vision_enabled">开启后可在输入框选图并发送给支持视觉的模型</string>
 </resources>

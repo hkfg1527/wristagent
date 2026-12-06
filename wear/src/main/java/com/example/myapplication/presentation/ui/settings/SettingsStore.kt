@@ -55,6 +55,7 @@ class SettingsStore(context: Context) {
             replyStyle = ReplyStyle.fromStored(prefs.replyStyle),
             defaultThinking = prefs.defaultThinkingEnabled,
             showThoughtChain = prefs.showThoughtChain,
+            visionEnabled = prefs.visionEnabled,
             maxContextTurns = prefs.maxContextTurns,
             stream = prefs.streamMode,
             autoCompress = prefs.autoCompressContext,
@@ -120,6 +121,7 @@ class SettingsStore(context: Context) {
             SettingsKey.MCP_ENABLED -> prefs.isMcpEnabled = on
             SettingsKey.DEFAULT_THINKING -> prefs.defaultThinkingEnabled = on
             SettingsKey.THOUGHT_CHAIN -> prefs.showThoughtChain = on
+            SettingsKey.VISION_ENABLED -> prefs.visionEnabled = on
             SettingsKey.STREAM -> prefs.streamMode = on
             SettingsKey.AUTO_COMPRESS -> prefs.autoCompressContext = on
             SettingsKey.TOOL_DEVICE_STATUS -> prefs.toolDeviceStatusEnabled = on

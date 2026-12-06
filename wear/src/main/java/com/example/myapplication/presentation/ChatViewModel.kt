@@ -213,7 +213,7 @@ class ChatViewModel(
      * 触发一轮 Agent 执行。返回 false 表示正在执行中（本次忽略），
      * 调用方据此决定是否播底栏激荡波纹——被忽略的发送不该有动效。
      */
-    fun triggerAgent(prompt: String): Boolean {
+    fun triggerAgent(prompt: String, imageDataUrls: List<String> = emptyList()): Boolean {
         if (_uiState.value.isExecuting) return false
 
         val existingBlocks = _uiState.value.activeSession.conversationBlocks
@@ -240,7 +240,7 @@ class ChatViewModel(
         val myEpoch = ++executionEpoch
         executionJob = workScope.launch {
             previousJob?.cancelAndJoin()
-            gateway.send(prompt, existingBlocks) { newState ->
+            gateway.send(prompt, existingBlocks, imageDataUrls) { newState ->
                 onAgentStateUpdate(newState, updatedTitle, myEpoch)
             }
         }
@@ -540,11 +540,15 @@ class ChatViewModel(
 
     fun changeDraft(text: String) = reduceDraft(TextInputEvent.Change(text))
 
+    fun addDraftImage(dataUrl: String) = reduceDraft(TextInputEvent.AddImage(dataUrl))
+
+    fun removeDraftImage(index: Int) = reduceDraft(TextInputEvent.RemoveImage(index))
+
     /** 提交草稿：屏幕按钮与输入法 Action 键共用同一条路径。 */
     fun submitDraft() {
         val afterSubmit = _uiState.value.draft.reduce(TextInputEvent.Submit)
         _uiState.update { it.copy(draft = afterSubmit) }
-        afterSubmit.lastSent?.let { triggerAgent(it) }
+        afterSubmit.lastSent?.let { triggerAgent(it, afterSubmit.lastSentImages) }
     }
 
     private fun reduceDraft(event: TextInputEvent) {

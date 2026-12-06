@@ -314,6 +314,7 @@ class ConsoleSettingsMappingTest {
             "autoSpeakReplies",
             "asrLiveTranscript",
             "defaultThinkingEnabled",
+            "visionEnabled",
             "memoryEnabled",
             "autoCompressContext",
         )

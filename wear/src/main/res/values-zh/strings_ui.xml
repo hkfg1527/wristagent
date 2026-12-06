@@ -44,4 +44,10 @@
     <string name="ui_listening">正在倾听...</string>
     <string name="ui_listening_hint">请对准手表说话</string>
     <string name="ui_listening_cancel">取消录音</string>
+
+    <!-- 多模态图片选择器与气泡附图指示。 -->
+    <string name="ui_input_add_image">选图</string>
+    <string name="ui_input_remove_image">已附 %1$d 张图 · 点按移除</string>
+    <string name="ui_chat_attached_images">[附带 %1$d 张图片]</string>
+    <string name="ui_image_load_failed">无法读取所选图片</string>
 </resources>

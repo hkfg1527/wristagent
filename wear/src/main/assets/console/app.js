@@ -28,7 +28,7 @@
     'asrLiveTranscript', 'defaultThinkingEnabled', 'memoryEnabled', 'autoCompressContext',
     'sandboxLevel', 'toolApprovalPolicy', 'historyCompressThreshold',
     'replyStyle', 'settingsStyle', 'requestTimeoutSeconds', 'requestRetries', 'retryBackoffMs',
-    'wifiOnlyRequests', 'hapticsEnabled',
+    'wifiOnlyRequests', 'hapticsEnabled', 'visionEnabled',
     'apiBaseUrl', 'maxTokens', 'systemPrompt', 'memoryRounds', 'longTermMemoryEnabled', 'asrEngine'
   ];
 
@@ -1054,6 +1054,7 @@
           { id: 'defaultThinkingEnabled', type: 'switch', label: '默认深度思考', hint: '新会话默认开启思考链', keys: ['defaultThinkingEnabled'], def: true, kw: 'think 思考 推理 reasoning 默认' },
           { id: 'providerManagedSearchEnabled', type: 'switch', label: '供应商托管搜索', hint: '由服务商执行联网，本机不发搜索请求', keys: ['providerManagedSearchEnabled'], def: false, kw: 'search 搜索 联网 托管 供应商' },
           { id: 'autoCompressContext', type: 'switch', label: '自动压缩上下文', hint: '占用超过压缩阈值后丢弃最旧的对话，系统头固定保留', keys: ['autoCompressContext'], def: true, kw: 'compress 压缩 上下文 摘要 context' },
+          { id: 'visionEnabled', type: 'switch', label: '图片识图', hint: '允许从聊天输入框附带图片发起多模态问答', keys: ['visionEnabled'], def: true, kw: 'vision image 识图 图片 多模态 附件' },
         ]
       }, {
         title: '采样微调', rows: [

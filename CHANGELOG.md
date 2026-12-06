@@ -13,6 +13,11 @@
 
 ## [未发布]
 
+### M3.9 Agent 图片识别（多模态 Vision）基础能力（0.0.0.309）
+- 新增设置项 `visionEnabled`（设置第 38 项，「生成与模型」分区 + 网页控制台 `ConsoleFields`/`AgentPreferencesSettingsPort` 双向同步），默认开启。
+- 新增 `ImageAttachmentProcessor`：按最长边 `768px` 等比缩放与 2 的幂次降采样防 OOM，JPEG 自适应压缩至 `<= 512KB` 并编码为 `data:image/jpeg;base64,...`；在 `buildMainRequestBody` 中自动剥离更早历史轮次的图片只留当前最新一轮的 `image_url`，`visionEnabled = false` 时整单屏蔽并提示用户。
+- 扩展 `ChatMessage`（OpenAI 标准 `content` 多模态数组）、`AgentGateway`/`AgentDispatcher`/`ChatViewModel`/`TextInputState` 支持图文混合或纯图提交，并在 `TextInputDialog` 接入系统相册选择器（`PickVisualMedia`）与附图移除条、`UserChatBubble` 展示附图枚数提示、`ErrorMessage` 映射不支持视觉的模型报错。
+
 ### M3.8 后端 Agent 循环、自循环、上下文修剪与并发取消修复（0.0.0.308）
 - 取消与并发串行：`ChatViewModel` 保存 `executionJob` 与 `executionEpoch`，停跑/重发前先 `cancelAndJoin` 并拒绝过期轮次回调；切换/新建/删除会话前先中止当前执行并清审批态；硬件手势 `STOP_TURN` 通过 `MainActivity -> ChatViewModel.onGestureAction` 即时打断在途网络流与审批。
 - 调度器网络与取消收口：`AgentDispatcher` 将主链路、`requestSubAgentTurn` 与 `requestNarration` 统一纳入 `activeConnections`，`cancelCurrentExecution()` 同步断开全部阻塞连接；修复非流式断流误报假网络错、SSE 取消误写半截/空 `ASSISTANT`、审批中取消走拒绝退潮延迟的缺陷。

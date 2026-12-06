@@ -101,8 +101,11 @@ data class ChatMessage(
     val content: String? = null,
     val toolCalls: List<ToolCall>? = null,
     val toolCallId: String? = null,
-    val name: String? = null
+    val name: String? = null,
+    val imageDataUrls: List<String> = emptyList()
 ) {
+    fun withoutImages(): ChatMessage =
+        if (imageDataUrls.isEmpty()) this else copy(imageDataUrls = emptyList())
     /**
      * 送进请求体之前的视图：只按上限裁剪工具结果，其余角色不动。
      *
@@ -117,7 +120,24 @@ data class ChatMessage(
     fun toJson(): JSONObject {
         val obj = JSONObject()
         obj.put("role", role)
-        if (content != null) obj.put("content", content)
+        if (role == AgentRole.USER && imageDataUrls.isNotEmpty()) {
+            val parts = JSONArray()
+            if (!content.isNullOrBlank()) {
+                parts.put(JSONObject().apply {
+                    put("type", "text")
+                    put("text", content)
+                })
+            }
+            imageDataUrls.forEach { url ->
+                parts.put(JSONObject().apply {
+                    put("type", "image_url")
+                    put("image_url", JSONObject().apply { put("url", url) })
+                })
+            }
+            obj.put("content", parts)
+        } else if (content != null) {
+            obj.put("content", content)
+        }
         if (!toolCalls.isNullOrEmpty()) {
             val arr = JSONArray()
             toolCalls.forEach { arr.put(it.toJson()) }

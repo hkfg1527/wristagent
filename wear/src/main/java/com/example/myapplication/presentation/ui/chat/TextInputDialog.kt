@@ -41,8 +41,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.OutlinedButton
 import androidx.wear.compose.material3.Text
@@ -83,6 +89,9 @@ internal fun TextInputDialog(
     onChange: (String) -> Unit,
     onCancel: () -> Unit,
     onSubmit: () -> Unit,
+    visionEnabled: Boolean = false,
+    onPickImage: () -> Unit = {},
+    onRemoveImage: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
     /** 形变相位回调：(steadyOpen, morphActive) 供 ChatScreen 衔接底栏与左翼显隐，避免开合闪跳。 */
     onMorphPhaseChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
@@ -282,18 +291,56 @@ internal fun TextInputDialog(
                                     .padding(Wear.Space.Md)
                             )
 
-                            if (onVoiceInput != null) {
-                                // 只有用户手指落到这颗按钮上才起麦：弹窗打开本身不触发录音
-                                OutlinedButton(
-                                    onClick = onVoiceInput,
+                            if (visionEnabled && draft.attachedImages.isNotEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.ui_input_remove_image, draft.attachedImages.size),
+                                    style = Wear.TextCaption.copy(color = MaterialTheme.colorScheme.primary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(Wear.Size.Touch)
+                                        .height(36.dp)
+                                        .semantics { role = Role.Button }
+                                        .clickable { onRemoveImage(draft.attachedImages.lastIndex) }
+                                        .padding(horizontal = Wear.Space.Xs, vertical = Wear.Space.Xs)
+                                )
+                            }
+
+                            if (onVoiceInput != null || visionEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Wear.Space.Xs),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.wearchat_dialog_mic),
-                                        maxLines = 1
-                                    )
+                                    if (onVoiceInput != null) {
+                                        // 只有用户手指落到这颗按钮上才起麦：弹窗打开本身不触发录音
+                                        OutlinedButton(
+                                            onClick = onVoiceInput,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(Wear.Size.Touch)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.wearchat_dialog_mic),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (visionEnabled) {
+                                        FilledTonalButton(
+                                            onClick = onPickImage,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(Wear.Size.Touch)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.ui_input_add_image),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -315,6 +362,7 @@ internal fun TextInputDialog(
                                 }
                                 Button(
                                     onClick = { closeWithSnapshot(onSubmit) },
+                                    enabled = draft.text.isNotBlank() || draft.attachedImages.isNotEmpty(),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(Wear.Size.Touch)

@@ -112,6 +112,7 @@ enum class SettingsKey {
     REPLY_STYLE,
     DEFAULT_THINKING,
     THOUGHT_CHAIN,
+    VISION_ENABLED,
 
     CONTEXT_TURNS,
     STREAM,
@@ -209,6 +210,7 @@ data class SettingsValues(
     val replyStyle: ReplyStyle,
     val defaultThinking: Boolean,
     val showThoughtChain: Boolean,
+    val visionEnabled: Boolean = true,
     val maxContextTurns: Int,
     val stream: Boolean,
     val autoCompress: Boolean,
@@ -467,6 +469,12 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 R.string.settings_row_thought_chain,
                 R.string.settings_summary_thought_chain,
                 SettingControl.Toggle(values.showThoughtChain),
+            ),
+            SettingItem(
+                SettingsKey.VISION_ENABLED,
+                R.string.settings_row_vision_enabled,
+                R.string.settings_summary_vision_enabled,
+                SettingControl.Toggle(values.visionEnabled),
             ),
         ),
     ),

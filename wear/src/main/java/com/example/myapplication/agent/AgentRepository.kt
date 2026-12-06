@@ -22,6 +22,13 @@ interface AgentGateway {
         onStateUpdate: (AgentExecutionState) -> Unit
     )
 
+    suspend fun send(
+        prompt: String,
+        existingBlocks: List<ConversationBlock>,
+        imageDataUrls: List<String>,
+        onStateUpdate: (AgentExecutionState) -> Unit
+    ) = send(prompt, existingBlocks, onStateUpdate)
+
     /** 取消当前执行（引擎内的 isCancelled 闸门）。 */
     fun stop()
 
@@ -84,6 +91,18 @@ class AgentRepository(
         onStateUpdate = onStateUpdate
     )
 
+    override suspend fun send(
+        prompt: String,
+        existingBlocks: List<ConversationBlock>,
+        imageDataUrls: List<String>,
+        onStateUpdate: (AgentExecutionState) -> Unit
+    ) = dispatcher.executeUserPrompt(
+        prompt = prompt,
+        existingBlocks = existingBlocks,
+        imageDataUrls = imageDataUrls,
+        onStateUpdate = onStateUpdate
+    )
+
     override fun stop() = dispatcher.cancelCurrentExecution()
 
     override fun clearSession() = dispatcher.resetConversation()
@@ -101,8 +120,9 @@ class AgentRepository(
         streamEmitIntervalMs = preferences.streamEmitIntervalMs,
             streamEmitChars = preferences.streamEmitChars,
         ttsSpeechRate = preferences.ttsSpeechRate,
-            ttsVolume = preferences.ttsVolume,
-            ttsQueueMode = preferences.ttsQueueMode
+        ttsVolume = preferences.ttsVolume,
+        ttsQueueMode = preferences.ttsQueueMode,
+        visionEnabled = preferences.visionEnabled
     )
 
     override fun registeredTools(): List<ToolDefinition> = dispatcher.getRegisteredTools()

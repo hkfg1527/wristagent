@@ -37,6 +37,8 @@ object ErrorMessage {
                 Friendly("连接超时", "检查网络或地址")
             containsAny(lower, "unknownhost", "unable to resolve host", "enabled to resolve") ->
                 Friendly("域名解析失败", "检查 Base URL")
+            containsAny(lower, "does not support image", "image_url", "multimodal", "unsupported image", "vision not supported", "does not support vision") ->
+                Friendly("当前模型不支持识图", "在设置里换一个支持视觉的模型")
             containsAny(lower, "model not found", "does not exist", "no such model") || codeIs(lower, 404) ->
                 Friendly("模型不可用", "在设置里换一个模型")
             else -> Friendly(HEADLINE_FAILED, extract(text))

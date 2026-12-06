@@ -11,6 +11,7 @@ import android.os.Vibrator
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -67,6 +68,7 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.core.content.ContextCompat
 import com.example.myapplication.R
 import com.example.myapplication.agent.AgentPreferences
+import com.example.myapplication.agent.ImageAttachmentProcessor
 import com.example.myapplication.agent.contract.RiskLevel
 import com.example.myapplication.presentation.ApprovalCollapseDurationMs
 import com.example.myapplication.presentation.ApprovalTone
@@ -264,6 +266,18 @@ fun ChatScreen(
             val spokenText = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spokenText.isNullOrBlank()) {
                 viewModel.triggerAgent(spokenText)
+            }
+        }
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                ImageAttachmentProcessor.loadAndCompress(context, uri)
+                    .onSuccess { dataUrl -> viewModel.addDraftImage(dataUrl) }
+                    .onFailure { viewModel.showNotice(R.string.ui_image_load_failed, isError = true) }
             }
         }
     }
@@ -1008,6 +1022,13 @@ fun ChatScreen(
             onChange = { viewModel.changeDraft(it) },
             onCancel = { viewModel.cancelTextInput() },
             onSubmit = { viewModel.submitDraft() },
+            visionEnabled = preferences.visionEnabled,
+            onPickImage = {
+                imagePickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onRemoveImage = { idx -> viewModel.removeDraftImage(idx) },
             onMorphPhaseChanged = { steadyOpen, morphActive ->
                 dialogSteadyOpen = steadyOpen
                 dialogMorphActive = morphActive

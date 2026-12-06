@@ -533,6 +533,11 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
         get() = prefs.getBoolean(KEY_AUTO_COMPRESS_CONTEXT, DEFAULT_AUTO_COMPRESS_CONTEXT)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_COMPRESS_CONTEXT, value).apply()
 
+    /** 图片识别（多模态 Vision）：允许选图并随请求附带降采样 image_url。 */
+    var visionEnabled: Boolean
+        get() = prefs.getBoolean(KEY_VISION_ENABLED, DEFAULT_VISION_ENABLED)
+        set(value) = prefs.edit().putBoolean(KEY_VISION_ENABLED, value).apply()
+
     /**
      * 压缩阈值：上下文占用超过"轮数预算 × 该比例"才开始压缩历史。
      *
@@ -772,6 +777,7 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
         const val KEY_MEMORY_ENABLED = "memoryEnabled"
         const val KEY_AUTO_COMPRESS_CONTEXT = "autoCompressContext"
         const val KEY_COMPACT_MODE = "compactMode"
+        const val KEY_VISION_ENABLED = "visionEnabled"
 
         const val DEFAULT_AUTO_SPEAK_REPLIES = false
         const val DEFAULT_ASR_LIVE_TRANSCRIPT = true
@@ -780,6 +786,7 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
         const val DEFAULT_MEMORY_ENABLED = true
         const val DEFAULT_AUTO_COMPRESS_CONTEXT = true
         const val DEFAULT_COMPACT_MODE = false
+        const val DEFAULT_VISION_ENABLED = true
 
         const val KEY_HISTORY_COMPRESS_THRESHOLD = "historyCompressThreshold"
         const val KEY_TOOL_APPROVAL_POLICY = "toolApprovalPolicy"
