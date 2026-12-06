@@ -46,13 +46,21 @@ class OnboardingPagerTest {
     }
 
     @Test
-    fun everyDescriptionFitsOneLineOfTheContentColumn() {
+    fun everyDescriptionFitsOneLineOfBothCompactAndStandardContentColumns() {
+        val compactSpec = OnboardingGeometry.layoutFor(OnboardingGeometry.CompactCircleDiameterDp)
+        val standardSpec = OnboardingGeometry.layoutFor(OnboardingGeometry.CircleDiameterDp)
         OnboardingPager.Pages.forEachIndexed { index, page ->
-            val estimated = estimatedWidthDp(page.description)
+            val compactEst = estimatedWidthDp(page.description, compactSpec.descriptionFontSp)
             assertTrue(
-                "第 " + (index + 1) + " 页说明按 15sp 估宽 " + estimated + "dp，超过正文列 " +
-                    OnboardingGeometry.ContentWidthDp + "dp 会被省略号截断：" + page.description,
-                estimated <= OnboardingGeometry.ContentWidthDp
+                "第 " + (index + 1) + " 页说明在 192dp 屏按 " + compactSpec.descriptionFontSp + "sp 估宽 " +
+                    compactEst + "dp > " + compactSpec.contentWidthDp + "dp 会截断：" + page.description,
+                compactEst <= compactSpec.contentWidthDp
+            )
+            val stdEst = estimatedWidthDp(page.description, standardSpec.descriptionFontSp)
+            assertTrue(
+                "第 " + (index + 1) + " 页说明在 233dp 屏估宽 " + stdEst + "dp > " +
+                    standardSpec.contentWidthDp + "dp：" + page.description,
+                stdEst <= standardSpec.contentWidthDp
             )
         }
     }
@@ -106,11 +114,11 @@ class OnboardingPagerTest {
         assertTrue(OnboardingPager.SkipLabel.isNotBlank())
     }
 
-    /** 按 15sp 的保守估宽：中日韩字形整格 15dp，其余半格 9dp。 */
-    private fun estimatedWidthDp(text: String): Float {
+    /** 按真实字号的保守估宽：中日韩字形整格 fontSize，其余 0.6 倍字号。 */
+    private fun estimatedWidthDp(text: String, fontSizeSp: Float = 15f): Float {
         var width = 0f
         text.forEach { char ->
-            width += if (char.code > 0x2E80) 15f else 9f
+            width += if (char.code > 0x2E80) fontSizeSp else fontSizeSp * 0.6f
         }
         return width
     }
@@ -118,7 +126,7 @@ class OnboardingPagerTest {
     @Test
     fun copyStillNamesTheRealGestureThresholds() {
         assertEquals("按住说话", OnboardingPager.Pages[0].title)
-        assertEquals("长按 0.34 秒，松手发送", OnboardingPager.Pages[0].description)
+        assertEquals("长按0.34秒，松手发送", OnboardingPager.Pages[0].description)
         assertEquals("轻触主键", OnboardingPager.Pages[1].title)
         assertEquals("单击恒为语音起录", OnboardingPager.Pages[1].description)
         assertEquals("上滑设置", OnboardingPager.Pages[2].title)
@@ -187,6 +195,36 @@ class OnboardingGeometryTest {
                     OnboardingGeometry.farthestCornerRadiusDp(row.widthDp, row.heightDp, row.topDp) +
                     "dp 超过屏幕半径 " + (OnboardingGeometry.CircleDiameterDp / 2f) + "dp",
                 OnboardingGeometry.fitsInCircle(row.widthDp, row.heightDp, row.topDp)
+            )
+        }
+    }
+
+    @Test
+    fun everyRowAlsoFitsInsideSmall192DpAnd240DpRoundWatchesWithoutClipping() {
+        listOf(
+            OnboardingGeometry.CompactCircleDiameterDp,
+            212f,
+            OnboardingGeometry.CircleDiameterDp,
+            OnboardingGeometry.EmulatedCircleDiameterDp
+        ).forEach { diameterDp ->
+            val spec = OnboardingGeometry.layoutFor(diameterDp)
+            val specRows = OnboardingGeometry.rowsFor(spec)
+            specRows.forEach { row ->
+                assertTrue(
+                    row.name + " 在 ${diameterDp}dp 圆屏越界，角点半径 " +
+                        OnboardingGeometry.farthestCornerRadiusDp(row.widthDp, row.heightDp, row.topDp) +
+                        "dp > ${diameterDp / 2f}dp",
+                    OnboardingGeometry.fitsInCircle(
+                        widthDp = row.widthDp,
+                        heightDp = row.heightDp,
+                        topDp = row.topDp,
+                        circleDiameterDp = diameterDp
+                    )
+                )
+            }
+            assertTrue(
+                "${diameterDp}dp 页脚可触达高应 >= 44dp",
+                spec.footerHeightDp >= 44f && spec.skipWidthDp >= 44f
             )
         }
     }
@@ -377,22 +415,26 @@ class OnboardingSourceGuardTest {
         )
         assertTrue(body.contains("Wear.TextTitle"))
         assertTrue(body.contains("Wear.TextBody"))
-        assertTrue(body.contains("fontSize = 15.sp"))
+        assertTrue(body.contains("layout.descriptionFontSp.sp"))
         assertTrue("说明必须降为次级文本，不能与标题抢焦点", body.contains("color = Wear.Palette.TextSecondary"))
         assertTrue(body.contains("maxLines = 1"))
     }
 
     @Test
-    fun pageTransitionUsesSharedMotionAndOnlyASmallEntryShift() {
+    fun pageTransitionUsesSharedMotionAndNoApiKeyPromptAndWearTheme() {
         val screen = TestSlices.slice(
             source,
             "fun OnboardingScreen(",
-            "private fun PageBody(",
+            "private fun IntroTheaterBody(",
             "screen"
         )
+        assertTrue(screen.contains("WearMaterialTheme"))
+        assertTrue(screen.contains("OnboardingGeometry.layoutFor("))
         assertTrue(screen.contains("slideInVertically"))
         assertTrue(screen.contains("motionSpec(animationsEnabled, Wear.Motion.page())"))
         assertTrue(screen.contains("OnboardingGeometry.EntryShiftDp"))
+        assertFalse("引导页不得向用户索要 API Key", source.contains("API Key", ignoreCase = true))
+        assertFalse("引导页不得访问 apiKey 阻塞初始化", source.contains("preferences.apiKey"))
         assertFalse("引导页不再有持续循环动画", source.contains("rememberInfiniteTransition"))
         assertFalse(source.contains("infiniteRepeatable"))
         assertFalse("审批示意不得用大面积红绿拼色", source.contains("Wear.Palette.Danger"))
