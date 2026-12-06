@@ -13,6 +13,23 @@
 
 ## [未发布]
 
+### 输入框 container transform 与设置标题转场手感（0.0.0.302）
+- 左翼 → 文字输入框 container transform：新增纯函数层 `WingContainerTransformMath`
+  （翼起始 rect 由真实布局常数推导，240dp 屏 = Rect(48,177,92,221)；双通道形变——
+  位移吃 `ElasticDisplacement` expressive 弹簧允许过冲，尺寸吃 `DimensionalScale` 必不过冲；
+  四个 alpha 全 clamp；圆角 22→24dp 连续）。内容布局于最终 rect，形变期仅 graphicsLayer
+  逐帧变换，不触发 re-layout。
+- `TextInputDialog` 重写为 M3E 卡片语言：`WearMaterialTheme` + surfaceContainer 卡面 +
+  官方 `Button`/`OutlinedButton`（44dp）+ surfaceContainerHigh 输入框（12dp 圆角）；
+  退出动画期捕获文本快照，`BackHandler(enabled=visible||isClosing)` 防双触发；
+  `TextInputState.reduce()` 未动。
+- 设置标题转场手感重做：分类卡飞到标题栏时，标题文本按转场进度从 Start 位置连续插值
+  滑到 Center（对齐切换被插值取代，无落点跳变）；新增 `SettingsMorphText.transitionTextStyle`
+  纯函数，飞行中字号/行高连续收缩且端点与现状逐字段一致；详情子页标题栏改无卡面轻量
+  样式（守住 48dp 行高下限），内容行距重排。
+- 新测试 24 条（`WingContainerTransformMathTest` 9 + `SettingsTitleSlideTest` 15），
+  基线 1224 / 174。
+
 ### M3 Expressive 动效地基（0.0.0.301）
 - 全局主题接入 `MotionScheme.expressive()`（Wear material3 1.7.1）：空间档 spring(0.75/350)
   允许过冲，效果档 spring(1.0/500) 锁稳；按"scale 必不过冲"硬约束做**过冲分流**——

@@ -2,9 +2,9 @@ package com.example.myapplication.presentation.ui.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,42 +17,62 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.OutlinedButton
+import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.presentation.TextInputState
+import com.example.myapplication.presentation.ui.M3eMotionRole
+import com.example.myapplication.presentation.ui.M3eMotionRouting
+import com.example.myapplication.presentation.ui.MinimalistKeyboardIcon
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
-import com.example.myapplication.presentation.ui.settings.motionSpec
 import com.example.myapplication.presentation.ui.theme.Wear
+import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
-/** 文字输入弹窗的浮起距离：与审批文案同源的入场手感。 */
-private val TextDialogFloatDistance = 36.dp
+/** 形变状态机：宿主在 ChatScreen 无条件组合，由 visible 门控进出。 */
+private enum class MorphPhase { Hidden, Opening, Open, Closing }
 
 /**
- * 自定义文本输入弹窗 (避让输入法 / 返回键只关弹窗)。
+ * 自定义文本输入弹窗（M3E 卡片语言 + 左翼 container transform，避让输入法）。
+ *
+ * 调用方**无条件组合**并传 [visible]（内部门控 Hidden/Opening/Open/Closing）：
+ * 进入时内容从 [WingContainerTransformMath.wingStartRectDp] 弹开成卡片，
+ * 退出时按同一条时间线收回。退出动画期间输入框继续显示快照文本 ——
+ * Submit 会立刻清空 draft.text，不能让快照跟着变白。
  *
  * 常规内容只有三样东西：输入框、取消、发送。
  */
 @Composable
 internal fun TextInputDialog(
+    visible: Boolean,
     draft: TextInputState,
     onChange: (String) -> Unit,
     onCancel: () -> Unit,
@@ -66,143 +86,244 @@ internal fun TextInputDialog(
      */
     onVoiceInput: (() -> Unit)? = null
 ) {
-    val dialogFocusRequester = remember { FocusRequester() }
     val animationsEnabled = LocalAnimationsEnabled.current
+    var phase by remember { mutableStateOf(MorphPhase.Hidden) }
+    // 退出动画期的文本快照：Submit 路径会清空状态，收起途中不能再让输入框闪成空白
+    var closingTextSnapshot by remember { mutableStateOf("") }
 
-    // 返回键只关闭弹窗，绝不退出 Activity；未发送文本保留在状态机中
-    BackHandler { onCancel() }
+    // 双通道进度：位移吃 ElasticDisplacement（expressive 空间档，允许过冲），
+    // 尺寸吃 DimensionalScale（scaleSafe 1.0/500，必不过冲 —— WearTokens.kt:104 硬约束）
+    val positionProgress = remember { Animatable(0f) }
+    val sizeProgress = remember { Animatable(0f) }
 
-    // 不再自动聚焦：Wear 的软键盘是全屏 Activity，自动唤起会立刻把卡片和按钮顶掉。
-    // 先在手表上把"输入框 + 取消/发送"完整露出来，用户点输入框时再唤起键盘。
-
-    // 与审批页同源的入场：从下方浮起 + 淡入 + 轻微放大（不再直接硬切出现）
-    val dialogEnter = remember { Animatable(0f) }
-    val dialogFloatPx = with(LocalDensity.current) { TextDialogFloatDistance.toPx() }
-    LaunchedEffect(Unit) {
-        // 关闭动画时直接落到 1f：浮起距离、缩放与遮罩同一条时间线，不会留下半透明的入场残影
-        dialogEnter.animateTo(
-            targetValue = 1f,
-            animationSpec = motionSpec(animationsEnabled, Wear.Motion.micro())
-        )
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            // 遮罩随入场一起淡入，观感与审批页一致（半透，能看见背后的点阵）
-            .background(Wear.Palette.Bg.copy(alpha = 0.9f * dialogEnter.value))
-            // 外层承接口感遮罩，内容整体抬到输入法上沿之上
-            .imePadding()
-            .padding(
-                start = Wear.Space.Lg,
-                end = Wear.Space.Lg,
-                top = Wear.Space.Sm,
-                bottom = Wear.Space.Sm
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        val dialogShape = RoundedCornerShape(Wear.Radius.Card)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    translationY = dialogFloatPx * (1f - dialogEnter.value)
-                    val enterScale = 0.92f + 0.08f * dialogEnter.value
-                    scaleX = enterScale
-                    scaleY = enterScale
-                    alpha = dialogEnter.value
-                }
-                .clip(dialogShape)
-                .background(Wear.Palette.Surface)
-                .border(1.dp, Wear.Palette.Border, dialogShape)
-                .padding(Wear.Space.Md),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 输入框限制最大高度并内部滚动，长文本不会把按钮挤出圆屏。
-            BasicTextField(
-                value = draft.text,
-                onValueChange = onChange,
-                textStyle = Wear.TextBody,
-                cursorBrush = SolidColor(Wear.Palette.TextPrimary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSubmit() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Wear.Size.Touch, max = 120.dp)
-                    .focusRequester(dialogFocusRequester)
-                    .clip(RoundedCornerShape(Wear.Radius.Control))
-                    .background(Wear.Palette.SurfaceAlt)
-                    .padding(Wear.Space.Md)
-            )
-
-            if (onVoiceInput != null) {
-                // 只有用户手指落到这颗按钮上才起麦：弹窗打开本身不触发录音
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(Wear.Size.Touch)
-                        .clip(RoundedCornerShape(Wear.Radius.Control))
-                        .border(1.dp, Wear.Palette.Border, RoundedCornerShape(Wear.Radius.Control))
-                        .clickable { onVoiceInput() }
-                        .padding(horizontal = Wear.Space.Sm),
-                    contentAlignment = Alignment.Center
-                ) {
-                    BasicText(
-                        text = stringResource(R.string.wearchat_dialog_mic),
-                        style = Wear.TextCaption.copy(color = Wear.Palette.TextSecondary),
-                        maxLines = 1
-                    )
+    LaunchedEffect(visible, animationsEnabled) {
+        when {
+            visible -> {
+                if (phase != MorphPhase.Open) {
+                    closingTextSnapshot = ""
+                    phase = MorphPhase.Opening
+                    runMorphTo(positionProgress, sizeProgress, 1f, animationsEnabled)
+                    phase = MorphPhase.Open
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+            phase != MorphPhase.Hidden -> {
+                if (phase != MorphPhase.Closing) closingTextSnapshot = draft.text
+                phase = MorphPhase.Closing
+                runMorphTo(positionProgress, sizeProgress, 0f, animationsEnabled)
+                phase = MorphPhase.Hidden
+            }
+        }
+    }
+
+    if (phase == MorphPhase.Hidden) {
+        // 宿主仍无条件组合，但完全隐藏时零像素出场
+        return
+    }
+
+    val isClosing = phase == MorphPhase.Closing
+    // 返回键只关弹窗，绝不退 Activity；收起途中仍拦住返回：防双触发，也不把 Back 透传出去
+    BackHandler(enabled = visible || isClosing) {
+        if (!isClosing) {
+            closingTextSnapshot = draft.text
+            onCancel()
+        }
+    }
+
+    val density = LocalDensity.current
+    val windowPx = LocalWindowInfo.current.containerSize
+    val wingStartRect = WingContainerTransformMath.wingStartRectDp(
+        (windowPx.width / density.density).dp,
+        (windowPx.height / density.density).dp
+    )
+    // 卡片最终 rect 由布局实测（px→dp）。graphicsLayer 不改布局尺寸，
+    // 量到的是未变换的最终位置；首帧未量到时退化为翼 rect（届时 alpha≈0 不可见）
+    val measuredEndRect = remember { mutableStateOf<Rect?>(null) }
+    val endRect = measuredEndRect.value ?: wingStartRect
+    val morph = WingContainerTransformMath.morphTransformOf(
+        start = wingStartRect,
+        end = endRect,
+        positionProgress = positionProgress.value,
+        sizeProgress = sizeProgress.value
+    )
+    // 圆角随尺寸通道从翼圆 22dp 长到卡 24dp；只在形变期逐帧变化，稳态不再重组
+    val arcShape = RoundedCornerShape(WingContainerTransformMath.arcRadiusDp(sizeProgress.value))
+    val shownText = if (isClosing) closingTextSnapshot else draft.text
+
+    fun closeWithSnapshot(action: () -> Unit) {
+        closingTextSnapshot = draft.text
+        action()
+    }
+
+    // M3E 卡片语言：官方 colorScheme（含运行时强调色）与 shape 档只在这个主题里成立
+    WearMaterialTheme {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                // 遮罩：基线 × 0.9，随位移进度淡入淡出
+                .background(Wear.Palette.Bg.copy(alpha = morph.scrimAlpha))
+                // 外层承接口感遮罩，内容整体抬到输入法上沿之上
+                .imePadding()
+                .padding(
+                    start = Wear.Space.Lg,
+                    end = Wear.Space.Lg,
+                    top = Wear.Space.Sm,
+                    bottom = Wear.Space.Sm
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            // 定位容器：自身无变换，实测卡片最终 rect
+            Box(
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInRoot()
+                    measuredEndRect.value = Rect(
+                        bounds.left / density.density,
+                        bounds.top / density.density,
+                        bounds.right / density.density,
+                        bounds.bottom / density.density
+                    )
+                }
             ) {
-                DialogActionButton(
-                    label = stringResource(R.string.wearchat_dialog_cancel),
-                    isPrimary = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = onCancel
-                )
-                Spacer(Modifier.width(Wear.Space.Sm))
-                DialogActionButton(
-                    label = stringResource(R.string.wearchat_dialog_send),
-                    isPrimary = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = onSubmit
-                )
+                // 形变层：内容位于最终 rect，形变期逐帧只做 graphicsLayer（不触发 re-layout）
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = morph.scaleX
+                        scaleY = morph.scaleY
+                        transformOrigin = TransformOrigin.Center
+                        translationX = morph.translationX * density.density
+                        translationY = morph.translationY * density.density
+                    }
+                ) {
+                    // 卡面：M3E 卡片语言（surfaceContainer + 1dp 发丝线），圆角从翼圆长到 24dp
+                    Box(
+                        modifier = Modifier
+                            .clip(arcShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(
+                                1.dp,
+                                Wear.Palette.Border.copy(alpha = morph.borderAlpha),
+                                arcShape
+                            )
+                    ) {
+                        // 翼残影层：形变起点就是左翼圆（SurfaceAlt 底 + 键盘字形），
+                        // 随位移进度让位给正文 —— 翼与卡是同一个容器的两个状态
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer { alpha = morph.wingGlyphAlpha }
+                                .clip(CircleShape)
+                                .background(Wear.Palette.SurfaceAlt)
+                                .border(
+                                    1.dp,
+                                    Wear.Palette.Border.copy(alpha = morph.borderAlpha),
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MinimalistKeyboardIcon(tint = Wear.Palette.TextSecondary)
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .padding(Wear.Space.Md)
+                                .graphicsLayer { alpha = morph.contentAlpha },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Wear.Space.Md)
+                        ) {
+                            // 输入框限制最大高度并内部滚动，长文本不会把按钮挤出圆屏
+                            BasicTextField(
+                                value = shownText,
+                                onValueChange = onChange,
+                                textStyle = Wear.TextBody,
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = { closeWithSnapshot(onSubmit) }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = Wear.Size.Touch, max = 120.dp)
+                                    .clip(RoundedCornerShape(Wear.Radius.Control))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .padding(Wear.Space.Md)
+                            )
+
+                            if (onVoiceInput != null) {
+                                // 只有用户手指落到这颗按钮上才起麦：弹窗打开本身不触发录音
+                                OutlinedButton(
+                                    onClick = onVoiceInput,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(Wear.Size.Touch)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.wearchat_dialog_mic),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { closeWithSnapshot(onCancel) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(Wear.Size.Touch)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.wearchat_dialog_cancel),
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.width(Wear.Space.Sm))
+                                Button(
+                                    onClick = { closeWithSnapshot(onSubmit) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(Wear.Size.Touch)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.wearchat_dialog_send),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/** 对话框操作按钮：主操作 Accent 实底，次操作 SurfaceAlt；触达高度不小于 44dp。 */
-@Composable
-private fun DialogActionButton(
-    label: String,
-    isPrimary: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+/**
+ * 双通道形变的一次到位：位移（ElasticDisplacement，允许过冲）与尺寸（DimensionalScale，
+ * 必不过冲）并行起弹簧，两条都落定才算形变结束；动画总开关关闭时 snap 直接到位、无弹簧传播。
+ */
+private suspend fun CoroutineScope.runMorphTo(
+    positionProgress: Animatable<Float, AnimationVector1D>,
+    sizeProgress: Animatable<Float, AnimationVector1D>,
+    target: Float,
+    animationsEnabled: Boolean
 ) {
-    Box(
-        modifier = modifier
-            .height(Wear.Size.Touch)
-            .clip(RoundedCornerShape(Wear.Radius.Control))
-            // 主操作与主键同色（Orb 冷银白 + 深字），次操作留空只用文字，视觉上只留一个实心按钮
-            .background(if (isPrimary) Wear.Palette.Orb else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = Wear.Space.Sm),
-        contentAlignment = Alignment.Center
-    ) {
-        BasicText(
-            text = label,
-            style = Wear.TextTitle.copy(
-                color = if (isPrimary) Wear.Palette.Bg else Wear.Palette.TextSecondary
-            ),
-            maxLines = 1
+    if (!animationsEnabled) {
+        positionProgress.snapTo(target)
+        sizeProgress.snapTo(target)
+        return
+    }
+    val positionJob = launch {
+        positionProgress.animateTo(
+            targetValue = target,
+            animationSpec = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
         )
     }
+    sizeProgress.animateTo(
+        targetValue = target,
+        animationSpec = M3eMotionRouting.springFor(M3eMotionRole.DimensionalScale)
+    )
+    positionJob.join()
 }

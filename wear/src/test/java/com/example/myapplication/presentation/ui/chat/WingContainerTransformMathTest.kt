@@ -1,0 +1,133 @@
+package com.example.myapplication.presentation.ui.chat
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.dp
+import com.example.myapplication.readProjectFile
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * P-M3E M2 container transform 纯几何/纯插值层的 TDD 锁定。
+ *
+ * 翼几何对应 [com.example.myapplication.presentation.ui.BottomInteractiveBlock] 真实布局：
+ * IdleBlockHeight 58dp + 底距 12dp → 翼中心 y = H − 41；翼命中区 44dp（Wear.Size.Touch）、
+ * 翼中心 x = W/2 − 50dp。起始 rect 由常数推导（lead 已拍板 A 方案），绝不硬编码。
+ *
+ * 过冲分流（WearTokens.kt:104 硬约束）：位移通道允许过冲（expressive 空间档 0.75/350），
+ * 尺寸通道必不过冲（scaleSafe 1.0/500）；四个 alpha 全部 clamp(0..1)。
+ */
+class WingContainerTransformMathTest {
+
+    private val wingStart = WingContainerTransformMath.wingStartRectDp(240.dp, 240.dp)
+
+    /** 与卡面（surfaceContainer 卡）同一族的 208×180 最终 rect，仅作插值参照。 */
+    private val cardEnd = Rect(16f, 30f, 224f, 210f)
+
+    @Test
+    fun wingStartRectOnA240dpScreenMatchesTheLeftWingGeometry() {
+        assertEquals(
+            "起始 rect 必须落在左翼（中心 W/2−50, H−41）的 44dp 圆上",
+            Rect(48f, 177f, 92f, 221f),
+            wingStart
+        )
+    }
+
+    @Test
+    fun wingStartRectFollowsTheScreenSizeInsteadOfHardcoding() {
+        assertEquals(
+            "192dp 屏（WearTokens 实测版面）：中心 (46,151)，同一套常数推导",
+            Rect(24f, 129f, 68f, 173f),
+            WingContainerTransformMath.wingStartRectDp(192.dp, 192.dp)
+        )
+    }
+
+    @Test
+    fun atZeroProgressTheContentSitsAtTheWingScaleAndPosition() {
+        val t = WingContainerTransformMath.morphTransformOf(wingStart, cardEnd, 0f, 0f)
+        assertEquals("p=0：scale = startSize/endSize（44/208）", 44f / 208f, t.scaleX, 1e-4f)
+        assertEquals("p=0：scaleY = startSize/endSize（44/180）", 44f / 180f, t.scaleY, 1e-4f)
+        assertEquals(
+            "p=0：位于最终 rect 的内容必须被平移到翼中心",
+            wingStart.center.x - cardEnd.center.x,
+            t.translationX,
+            1e-4f
+        )
+        assertEquals(wingStart.center.y - cardEnd.center.y, t.translationY, 1e-4f)
+        assertEquals("p=0：正文尚未浮现", 0f, t.contentAlpha, 0f)
+        assertEquals("p=0：翼字形完整可见", 1f, t.wingGlyphAlpha, 0f)
+        assertEquals("p=0：遮罩全透明", 0f, t.scrimAlpha, 0f)
+    }
+
+    @Test
+    fun atFullProgressTheTransformIsIdentityAndScrimReachesItsBaseline() {
+        val t = WingContainerTransformMath.morphTransformOf(wingStart, cardEnd, 1f, 1f)
+        assertEquals(1f, t.scaleX, 1e-4f)
+        assertEquals(1f, t.scaleY, 1e-4f)
+        assertEquals("p=1：内容回到布局原位", 0f, t.translationX, 1e-4f)
+        assertEquals(0f, t.translationY, 1e-4f)
+        assertEquals("p=1：遮罩 = 基线 × 0.9", WingContainerTransformMath.ScrimAlphaFraction, t.scrimAlpha, 1e-4f)
+        assertEquals(1f, t.contentAlpha, 0f)
+        assertEquals(1f, t.borderAlpha, 0f)
+        assertEquals("p=1：翼字形退场", 0f, t.wingGlyphAlpha, 0f)
+    }
+
+    @Test
+    fun overshootingPositionClampsEveryAlpha() {
+        val t = WingContainerTransformMath.morphTransformOf(wingStart, cardEnd, 1.7f, 1f)
+        assertEquals("过冲分流：位移过冲时 scrim 钉在基线×0.9", 0.9f, t.scrimAlpha, 1e-4f)
+        assertEquals(1f, t.contentAlpha, 0f)
+        assertEquals(1f, t.borderAlpha, 0f)
+        assertEquals(0f, t.wingGlyphAlpha, 0f)
+    }
+
+    @Test
+    fun positionAndSizeChannelsInterpolateIndependently() {
+        // 位置过冲（1.5）不得拖动尺寸插值；尺寸未到位（0.5）不得拖动位移插值
+        val t = WingContainerTransformMath.morphTransformOf(wingStart, cardEnd, 1.5f, 0.5f)
+        val expectedScale = 44f / 208f + (1f - 44f / 208f) * 0.5f
+        assertEquals("scale 只认 sizeProgress", expectedScale, t.scaleX, 1e-4f)
+        assertEquals(
+            "平移只认 positionProgress（travel = 1 − 1.5 = −0.5，过冲方向继续外推）",
+            (wingStart.center.x - cardEnd.center.x) * -0.5f,
+            t.translationX,
+            1e-4f
+        )
+    }
+
+    @Test
+    fun arcRadiusGrowsFromWingCircleToCardCorner() {
+        assertEquals(22.dp, WingContainerTransformMath.arcRadiusDp(0f))
+        assertEquals(23.dp, WingContainerTransformMath.arcRadiusDp(0.5f))
+        assertEquals(24.dp, WingContainerTransformMath.arcRadiusDp(1f))
+    }
+
+    // ================= 源码守护（仓库既有守护风格） =================
+
+    @Test
+    fun chatScreenComposesTheDialogUnconditionallyWithTheVisibleFlag() {
+        val source = readProjectFile(
+            "src/main/java/com/example/myapplication/presentation/ui/chat/ChatScreen.kt"
+        )
+        assertTrue(
+            "TextInputDialog 必须无条件组合并传 visible = state.draft.isOpen" +
+                "（container transform 的退场动画需要常驻宿主，旧的 if 开关会把宿主拆掉）",
+            source.contains("visible = state.draft.isOpen")
+        )
+    }
+
+    @Test
+    fun theDialogMorphRidesBothM3eSpringRoles() {
+        val source = readProjectFile(
+            "src/main/java/com/example/myapplication/presentation/ui/chat/TextInputDialog.kt"
+        )
+        assertTrue(
+            "位移通道必须吃 ElasticDisplacement（expressive 空间档，允许过冲）",
+            source.contains("M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)")
+        )
+        assertTrue(
+            "尺寸通道必须吃 DimensionalScale（必不过冲，WearTokens.kt:104 硬约束）",
+            source.contains("M3eMotionRouting.springFor(M3eMotionRole.DimensionalScale)")
+        )
+    }
+}

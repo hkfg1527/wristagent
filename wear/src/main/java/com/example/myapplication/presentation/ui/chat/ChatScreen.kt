@@ -982,15 +982,16 @@ fun ChatScreen(
             )
         }
 
-        // ================= 6. 自定义文本输入弹窗 (避让输入法 / 返回键只关弹窗) =================
-        if (state.draft.isOpen) {
-            TextInputDialog(
-                draft = state.draft,
-                onChange = { viewModel.changeDraft(it) },
-                onCancel = { viewModel.cancelTextInput() },
-                onSubmit = { viewModel.submitDraft() }
-            )
-        }
+        // ================= 6. 自定义文本输入弹窗 (M3E 卡片 + 左翼 container transform) =================
+        // 无条件组合、传 visible 门控：形变宿主必须常驻（旧的 if 开关会在收起动画的第一帧
+        // 把宿主拆掉，退场动画根本播不出来）。Hidden 态内部零像素出场。
+        TextInputDialog(
+            visible = state.draft.isOpen,
+            draft = state.draft,
+            onChange = { viewModel.changeDraft(it) },
+            onCancel = { viewModel.cancelTextInput() },
+            onSubmit = { viewModel.submitDraft() }
+        )
 
         // ================= 7. Google M3 原生贴边自适应多会话抽屉 (支持快捷调试模型) =================
         SessionDrawer(
