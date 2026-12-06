@@ -206,3 +206,29 @@
 
 未定的两条也记在这里：**"百分比设置项该用哪个组件"文档没有任何规则**（只能按"音量屏范式"推）；
 **官方 Wear 文档不覆盖共享元素**（P2 的共享元素转场依据只有 animation 库本身）。
+
+## 7. 逐字节补充（2026-12-06，animation / foundation / material3 实测）
+
+- `transformedHeight` / `minimumVerticalContentPadding` / `animateItem` / `getScrollProgress` 都是
+  **`TransformingLazyColumnItemScope` 的扩展** —— 必须在 `item { }` 作用域里才调得到，不是普通 `Modifier`。
+- **1.7.1 里没有 `TransformingLazyColumnItem` 这个类/函数**（403 个 class 只有 `...ItemScope` /
+  `...ItemProvider` / `...ItemScrollProgress`）。列表项入口就 4 个：`item` / `items(count)` /
+  `items(list)` / `itemsIndexed(list)`。
+- **"首项滚到屏心"不能靠 state**：`TransformingLazyColumnState` 没有 `centerItemIndex`，也没有任何
+  对齐参数；`initialAnchorItemIndex / initialAnchorItemScrollOffset` 只在构造期可设，setter 是 private。
+  唯一钩子是**组件参数** `firstLayoutItemProvider`（`getFirstLayoutItem(centerItem): ItemInfo`，
+  返回 `ItemEdge.Start/End` + `offset`）。旧 `ScalingLazyListState.initialCenterItemIndex` 在 TLC 里没有对应物。
+- `RotaryScrollableDefaults.snapBehavior(TransformingLazyColumnState, …)` **只有带 `snapSensitivity` 的那个重载**。
+- `TransformingLazyColumnDefaults` 只提供 `snapFlingBehavior`，没有 provider 工厂，也没有居中预设。
+- `onRotaryScrollEvent` 不是 wear-foundation 的公开 API（只在 internal 的 `RotaryInputNode` 里）；
+  接表冠的公开入口只有 `Modifier.rotaryScrollable(...)` / `Modifier.rotaryHandler(...)`。
+- 官方默认 `BoundsTransform` = `spring(stiffness = 400f, visibilityThreshold = Rect.VisibilityThreshold)`，
+  dampingRatio 取默认（NoBouncy = 1f），即**无回弹**。我们现在那套是阻尼 0.82（有回弹）。
+- 非 wear 的 **`material3 1.4.0` 没有 expressive 组件本体**：`Wavy*` 进度条、`MaterialShapes`、
+  `LoadingIndicator`、`FloatingToolbar`、`ButtonGroup`、`SharedTransitionLayout` 全部不存在
+  （只剩同名 token 类或完全缺席）。真实可用的只有 `MotionScheme`、`Slider/RangeSlider` 新 state API、
+  `SegmentedButton`、`Carousel`。
+- `ExperimentalWearFoundationApi` 命中 11 处，集中在 `ExpandableKt` / `SwipeToRevealKt`
+  （**`SwipeToReveal` 需要 OptIn**）；`TransformingLazyColumn*` / `rotaryScrollable` /
+  `BasicSwipeToDismissBox` / `CurvedLayout` 都不需要。
+
