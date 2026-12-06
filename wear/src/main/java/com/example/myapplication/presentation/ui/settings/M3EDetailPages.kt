@@ -100,7 +100,9 @@ fun M3ENumberPage(
         onBack = onBack,
         centered = true,
         rotaryTarget = false,
-        userScrollEnabled = false,
+        // 内容（标题 + 读数 + 滑杆 + 档位 + 区间 + 说明）比 192dp 的屏高，
+        // 关掉触摸滚动会让区间与说明两行永远不被组合出来 —— 表冠归读数，触摸负责滚。
+        userScrollEnabled = true,
     ) { motion ->
         item(key = "title") {
             SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
@@ -227,13 +229,20 @@ fun M3ETextPage(
         mutableStateOf(if (secret) "" else control?.display.orEmpty())
     }
     var problem by remember(item.key) { mutableStateOf<EndpointProblem?>(null) }
+    // 密钥空草稿的二次确认：第一次点保存只把提示打出来并上膛，第二次才真的清空。
+    var armed by remember(item.key) { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
     fun submit() {
         val error = validateSettingText(item.key, draft)
         if (error != null) {
+            if (error == EndpointProblem.CLEAR_CONFIRM && armed) {
+                onSave(draft)
+                return
+            }
             problem = error
+            armed = error == EndpointProblem.CLEAR_CONFIRM
             return
         }
         onSave(draft)
@@ -263,6 +272,7 @@ fun M3ETextPage(
                         onValueChange = {
                             draft = it
                             problem = null
+                            armed = false
                         },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface,
@@ -299,7 +309,10 @@ fun M3ETextPage(
         item(key = "save") {
             SettingsRowFrame(index = 3, motion = motion) {
                 SettingsNavRow(
-                    title = stringResource(R.string.settings_action_save),
+                    // 上膛后按钮自己改口：用户盯着的是这个按钮，提示行在圆屏下缘未必看得见
+                    title = stringResource(
+                        if (armed) R.string.settings_action_save_clear else R.string.settings_action_save,
+                    ),
                     value = "",
                     onClick = {
                         focusManager.clearFocus()

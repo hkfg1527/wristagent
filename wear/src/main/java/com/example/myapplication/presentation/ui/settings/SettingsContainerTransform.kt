@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Card
@@ -227,7 +228,7 @@ internal fun SettingsHeaderCard(
     }
 }
 
-/** 标题文字：一行、超长省略。对齐由官方 `Card` 的内容列（`Start` + 12dp 内边距）决定。 */
+/** 标题文字：一行、超长省略、水平居中（官方 `Card` 的内容列默认 `Start`，必须显式居中）。 */
 @Composable
 private fun SettingsHeaderTitle(title: String) {
     Text(
@@ -235,6 +236,7 @@ private fun SettingsHeaderTitle(title: String) {
         style = MaterialTheme.typography.bodyLarge,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
 }

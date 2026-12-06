@@ -307,4 +307,8 @@
     <!-- ===== 文本项提示 ===== -->
     <string name="settings_text_web_hint">长文本建议在网页控制台改（设置 → 连接）</string>
     <string name="settings_text_chars">%1$d 字符</string>
+
+    <!-- ===== 密钥清空二次确认 ===== -->
+    <string name="settings_text_error_clear_confirm">再点一次保存即清空密钥</string>
+    <string name="settings_action_save_clear">清空密钥？</string>
 </resources>

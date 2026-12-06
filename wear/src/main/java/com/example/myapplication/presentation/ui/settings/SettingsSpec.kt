@@ -252,7 +252,7 @@ fun stepNumber(current: Float, steps: Int, min: Float, max: Float, step: Float):
 }
 
 /** 端点文本的问题分类：只区分能把用户指向不同修法的几种。 */
-enum class EndpointProblem { EMPTY, SCHEME, HOST }
+enum class EndpointProblem { EMPTY, SCHEME, HOST, CLEAR_CONFIRM }
 
 /**
  * 接口地址校验：只接受 `http://` 与 `https://`，且主机名非空。
@@ -276,6 +276,7 @@ fun EndpointProblem.messageRes(): Int = when (this) {
     EndpointProblem.EMPTY -> R.string.settings_text_error_empty
     EndpointProblem.SCHEME -> R.string.settings_text_error_scheme
     EndpointProblem.HOST -> R.string.settings_text_error_host
+    EndpointProblem.CLEAR_CONFIRM -> R.string.settings_text_error_clear_confirm
 }
 
 /**
@@ -293,11 +294,14 @@ fun consoleUrl(address: String, code: String): String =
 /**
  * 文本项写盘前的唯一校验入口 —— 两套外观的编辑器都调它，避免"M3E 拦住了、终端放过去了"。
  *
- * 密钥行不校验内容（空值 = 清空，合法）；MCP 地址可以留空（等于不接）。
+ * MCP 地址可以留空（等于不接）；密钥行**留空不再直接放行**：密钥输入框永远从空开始，
+ * "点保存"与"清空密钥"在界面上是同一个动作，所以空草稿先返回 [EndpointProblem.CLEAR_CONFIRM]，
+ * 由编辑器在第二次确认后才写盘（见 M3ETextPage / TerminalTextEditor 的 armed）。
  */
 fun validateSettingText(key: SettingsKey, raw: String): EndpointProblem? = when (key) {
     SettingsKey.BASE_URL -> validateEndpoint(raw)
     SettingsKey.MCP_ENDPOINT -> validateEndpoint(raw, allowEmpty = true)
+    SettingsKey.API_KEY -> if (raw.isBlank()) EndpointProblem.CLEAR_CONFIRM else null
     else -> null
 }
 

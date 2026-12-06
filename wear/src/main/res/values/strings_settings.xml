@@ -312,4 +312,10 @@
          输入框保留（只有手表的人也得能改），只是把更长的编辑路径指出来。 -->
     <string name="settings_text_web_hint">Long text is easier in the web console (Connection)</string>
     <string name="settings_text_chars">%1$d chars</string>
+
+    <!-- ===== 密钥清空二次确认 =====
+         密钥输入框永远从空开始，所以「点保存」与「清空密钥」是同一个动作：
+         第一次只提示并把保存按钮换成下面这句，第二次才真的清空。 -->
+    <string name="settings_text_error_clear_confirm">Tap Save again to clear the key</string>
+    <string name="settings_action_save_clear">Clear key?</string>
 </resources>

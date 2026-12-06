@@ -260,7 +260,10 @@ internal object ConsoleBridge {
             capabilities = { capabilitiesOf(appContext, privilege) },
             actions = { name -> runAction(appContext, preferences, privilege, name) },
             assets = { name -> readAsset(appContext, name) },
-            token = { tokens.getOrCreate() },
+            // 鉴权只读：getOrCreate 会在"存量令牌不是 4 位数字"时落盘新码，
+            // 挂在鉴权上等于任何未带对访问码的请求都能把已发放的码换掉（主人手里的码当场作废）。
+            // 迁移只由主人主动读码的设置页触发（SettingsStore.consoleFacts）。
+            token = { tokens.current() },
             serverPort = serverPort,
             uptime = { SystemClock.elapsedRealtime() - startedAtMs },
             throttle = ConsoleAuthThrottle(

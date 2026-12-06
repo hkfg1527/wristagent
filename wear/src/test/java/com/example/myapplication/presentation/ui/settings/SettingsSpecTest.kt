@@ -314,8 +314,10 @@ class SettingsSpecTest {
         assertEquals(null, validateSettingText(SettingsKey.MCP_ENDPOINT, ""))
         assertEquals(EndpointProblem.SCHEME, validateSettingText(SettingsKey.MCP_ENDPOINT, "127.0.0.1:8790"))
 
-        // 密钥：任何内容都放行，空值 = 清空
-        assertEquals(null, validateSettingText(SettingsKey.API_KEY, ""))
+        // 密钥：空草稿不许直接放行 —— 密钥输入框永远从空开始，"点保存"与"清空密钥"
+        // 在界面上是同一个动作，必须先拦一次、由编辑器在第二次确认后才写盘。
+        assertEquals(EndpointProblem.CLEAR_CONFIRM, validateSettingText(SettingsKey.API_KEY, ""))
+        assertEquals(EndpointProblem.CLEAR_CONFIRM, validateSettingText(SettingsKey.API_KEY, "   "))
         assertEquals(null, validateSettingText(SettingsKey.API_KEY, "sk-anything"))
 
         // 系统提示词是自由文本，不做端点校验

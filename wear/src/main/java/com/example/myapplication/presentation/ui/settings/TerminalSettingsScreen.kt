@@ -524,6 +524,8 @@ private fun TerminalTextEditor(
 ) {
     var draft by remember(key) { mutableStateOf(currentTextFor(key, store)) }
     var problem by remember { mutableStateOf<EndpointProblem?>(null) }
+    // 密钥空草稿的二次确认：第一次回车只把原因打出来，第二次才真的清空
+    var armed by remember(key) { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val style = TextStyle(
         color = TerminalPalette.Foreground,
@@ -539,7 +541,13 @@ private fun TerminalTextEditor(
     fun save() {
         val error = validateSettingText(key, draft)
         if (error != null) {
+            if (error == EndpointProblem.CLEAR_CONFIRM && armed) {
+                store.applyText(key, draft)
+                onDone()
+                return
+            }
             problem = error
+            armed = error == EndpointProblem.CLEAR_CONFIRM
             return
         }
         store.applyText(key, draft)
@@ -572,6 +580,7 @@ private fun TerminalTextEditor(
                         onValueChange = {
                             draft = it
                             problem = null
+                            armed = false
                         },
                         textStyle = style,
                         cursorBrush = SolidColor(TerminalPalette.Foreground),

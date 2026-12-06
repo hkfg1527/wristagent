@@ -63,7 +63,8 @@ class ConsoleHardeningTest {
 
     @Test
     fun temperatureOutsideProductRangeIsRejected() {
-        for (illegal in listOf("99", "-0.1", "1.51")) {
+        // 区间与手表端同源（AgentPreferences.MIN/MAX_TEMPERATURE，0..2），不再是网页独有的 1.5 上限
+        for (illegal in listOf("99", "-0.1", "2.01")) {
             val (status, parsed) = post(RecordingPort(), "{\"temperature\":" + illegal + "}")
             assertEquals("temperature=" + illegal + " 必须被拒：" + parsed, 400, status)
             assertEquals("bad_value", parsed["error"])
@@ -85,11 +86,14 @@ class ConsoleHardeningTest {
 
     @Test
     fun temperatureInsideProductRangeIsAccepted() {
-        val port = RecordingPort()
-        val (status, parsed) = post(port, "{\"temperature\":1.5}")
-        assertEquals(200, status)
-        assertEquals(true, parsed["ok"])
-        assertEquals(1.5f, port.values["temperature"])
+        // 1.8 / 2.0 以前会被网页拒掉（当时上限 1.5），手表却能设 —— 现在两边同区间
+        for (legal in listOf(1.5f, 1.8f, 2.0f)) {
+            val port = RecordingPort()
+            val (status, parsed) = post(port, "{\"temperature\":" + legal + "}")
+            assertEquals("temperature=" + legal + " 必须被接受：" + parsed, 200, status)
+            assertEquals(true, parsed["ok"])
+            assertEquals(legal, port.values["temperature"])
+        }
     }
 
     @Test

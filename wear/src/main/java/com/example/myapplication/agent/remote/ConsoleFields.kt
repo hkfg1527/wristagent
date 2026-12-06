@@ -70,8 +70,18 @@ object ConsoleFields {
         ConsoleField("baseUrl", ConsoleFieldType.STRING),
         ConsoleField("apiKey", ConsoleFieldType.STRING),
         ConsoleField("modelName", ConsoleFieldType.STRING),
-        ConsoleField("temperature", ConsoleFieldType.FLOAT, min = 0.0, max = 1.5),
-        ConsoleField("maxOutputTokens", ConsoleFieldType.INT, min = 16.0, max = 8192.0),
+        ConsoleField(
+            "temperature",
+            ConsoleFieldType.FLOAT,
+            min = AgentPreferences.MIN_TEMPERATURE.toDouble(),
+            max = AgentPreferences.MAX_TEMPERATURE.toDouble(),
+        ),
+        ConsoleField(
+            "maxOutputTokens",
+            ConsoleFieldType.INT,
+            min = AgentPreferences.MIN_MAX_OUTPUT_TOKENS.toDouble(),
+            max = AgentPreferences.MAX_MAX_OUTPUT_TOKENS.toDouble(),
+        ),
         ConsoleField("customSystemPrompt", ConsoleFieldType.STRING),
         ConsoleField("securityMode", ConsoleFieldType.ENUM, allowed = SecurityMode.values().map { it.name }),
         ConsoleField(

@@ -269,8 +269,10 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
         set(value) = prefs.edit().putBoolean("has_completed_onboarding", value).apply()
 
     var temperature: Float
-        get() = prefs.getFloat("temperature", 0.7f)
-        set(value) = prefs.edit().putFloat("temperature", value).apply()
+        get() = prefs.getFloat("temperature", 0.7f).coerceIn(MIN_TEMPERATURE, MAX_TEMPERATURE)
+        set(value) = prefs.edit()
+            .putFloat("temperature", value.coerceIn(MIN_TEMPERATURE, MAX_TEMPERATURE))
+            .apply()
 
     /**
      * 核采样 top_p（0.05..1.0）。0.9 以下会明显收窄候选词，答得更稳但更死板。
@@ -311,7 +313,10 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
     /** 默认 2048：300 会把正常长度的回复硬截断 */
     var maxOutputTokens: Int
         get() = prefs.getInt("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-        set(value) = prefs.edit().putInt("max_output_tokens", value).apply()
+            .coerceIn(MIN_MAX_OUTPUT_TOKENS, MAX_MAX_OUTPUT_TOKENS)
+        set(value) = prefs.edit()
+            .putInt("max_output_tokens", value.coerceIn(MIN_MAX_OUTPUT_TOKENS, MAX_MAX_OUTPUT_TOKENS))
+            .apply()
 
     /** 工具结果回灌给模型前的字符上限（500..50000），默认 8000 ≈ 一张长截图 OCR 的量。 */
     var toolResultMaxChars: Int
@@ -655,6 +660,11 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
 
     companion object {
         const val DEFAULT_MAX_OUTPUT_TOKENS = 2048
+        // 温度与输出上限的区间：手表页、网页控制台、存储三处同源（ConsoleBoundsConsistencyTest 守）。
+        const val MIN_TEMPERATURE = 0f
+        const val MAX_TEMPERATURE = 2f
+        const val MIN_MAX_OUTPUT_TOKENS = 256
+        const val MAX_MAX_OUTPUT_TOKENS = 8192
         const val KEY_TOOL_RESULT_MAX_CHARS = "tool_result_max_chars"
         const val KEY_MCP_MAX_TOOL_PAGES = "mcp_max_tool_pages"
         const val KEY_NET_DIAG_TIMEOUT_MS = "net_diag_timeout_ms"
