@@ -19,11 +19,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +64,7 @@ import com.example.myapplication.presentation.ui.scroll.SilkyMotions
 import com.example.myapplication.presentation.ui.scroll.rememberSilkyMotion
 import com.example.myapplication.presentation.ui.scroll.silkyRotary
 import com.example.myapplication.presentation.ui.scroll.silkyRow
+import kotlinx.coroutines.flow.collect
 
 /**
  * M3E 设置页的统一几何。
@@ -87,6 +98,15 @@ object SettingsLayout {
  * 三层用同一个骨架，于是返回键、指示器、边距、表冠手感在三层里完全一致。
  *
  * [centered] 给详情页用：内容比屏幕矮时垂直居中，而不是从顶部堆上去留半屏空白。
+ *
+ * [centerFirstItem] 是 B2：列表**静止在起点**时把首项中心锚到屏心
+ * （判据：首项中心 y = 屏心 ±8px）。走官方锚点偏移（负值 = 首项落在顶距之下，
+ * 滚动位置仍是列表起点），数值由纯函数 [SettingsFirstItemCenter.anchorScrollOffsetPx]
+ * 计算；只在「无滚动进行中 + 已在列表起点」时锚定一次，离开起点绝不干预。
+ * 不用 contentPadding：真机复验证明锚点机制会在 padding 变化时自动补偿滚动，
+ * padding 方案结构性无效（见 [SettingsFirstItemCenter] 的依据注释）。
+ * 详情页（[centered]）不套用：它们的整叠内容已按 `CenterVertically` 居中，再锚会双重偏移，
+ * 且数值页内容高于屏心，锚了会把滑杆顶出可点区。
  */
 @Composable
 fun SettingsScreenScaffold(
@@ -94,6 +114,7 @@ fun SettingsScreenScaffold(
     onBack: () -> Unit,
     motion: SilkyMotion = SilkyMotions.M3e,
     centered: Boolean = false,
+    centerFirstItem: Boolean = false,
     /**
      * 表冠是否驱动这个列表。
      *
@@ -105,6 +126,13 @@ fun SettingsScreenScaffold(
     content: TransformingLazyColumnScope.(SilkyMotion) -> Unit,
 ) {
     val effective = rememberSilkyMotion(motion)
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val animated = LocalAnimationsEnabled.current
+    // B2：已经按哪个首项高度锚过屏心。首项高度变了才允许重锚（系统字体缩放等），
+    // 否则一次锚定后不再干预，绝不与用户滚动打架。
+    var anchoredForItemHeightPx by remember { mutableIntStateOf(Int.MIN_VALUE) }
     ScreenScaffold(
         scrollState = state,
         // 官方边键：贴圆下缘的月牙形按钮，列表能往上滚时自己出来
@@ -112,6 +140,43 @@ fun SettingsScreenScaffold(
         timeText = { TimeText() },
         scrollIndicator = { ScrollIndicator(state) },
     ) { contentPadding ->
+        val scaffoldTopPx = with(density) { contentPadding.calculateTopPadding().toPx() }
+        if (centerFirstItem) {
+            LaunchedEffect(screenHeightPx, scaffoldTopPx) {
+                snapshotFlow {
+                    TopRestProbe(
+                        scrolling = state.isScrollInProgress,
+                        canScrollBackward = state.canScrollBackward,
+                        firstItemHeightPx = state.layoutInfo.visibleItems.firstOrNull()?.transformedHeight ?: 0,
+                    )
+                }.collect { probe ->
+                    // 只在「无滚动进行中 + 已在列表起点」时锚定：一旦离开起点
+                    // （canScrollBackward = true）绝不干预，用户滚到哪算哪；
+                    // 回到起点时锚定偏移本身就是起点，无需再动。
+                    if (probe.scrolling || probe.canScrollBackward) return@collect
+                    if (probe.firstItemHeightPx <= 0) return@collect
+                    if (probe.firstItemHeightPx == anchoredForItemHeightPx) return@collect
+                    anchoredForItemHeightPx = probe.firstItemHeightPx
+                    val offset = SettingsFirstItemCenter.anchorScrollOffsetPx(
+                        screenHeightPx,
+                        probe.firstItemHeightPx.toFloat(),
+                        scaffoldTopPx,
+                    )
+                    if (offset < 0) {
+                        // 负的锚点偏移 = 首项落到脚手架顶距之下（屏心），滚动位置仍是列表起点：
+                        // canScrollBackward 保持 false，下拉退出手势的「在顶部」判定不受影响。
+                        // 依据：1.7.1 字节码 requestScrollToItem → snapToItemIndexInternal，
+                        // 构造期对 index >= 0 的偏移原样保留（负偏移受支持）；
+                        // requestAnchorItem 在 1.7.1 不存在（release notes 里属 1.7.0-alpha01）。
+                        if (animated) {
+                            state.animateScrollToItem(0, offset)
+                        } else {
+                            state.requestScrollToItem(0, offset)
+                        }
+                    }
+                }
+            }
+        }
         TransformingLazyColumn(
             state = state,
             contentPadding = contentPadding,
@@ -126,6 +191,13 @@ fun SettingsScreenScaffold(
         }
     }
 }
+
+/** B2 的静止态观察样本：是否滚动中、是否在列表起点、首项高度。 */
+private data class TopRestProbe(
+    val scrolling: Boolean,
+    val canScrollBackward: Boolean,
+    val firstItemHeightPx: Int,
+)
 
 /**
  * 底部月牙返回键（官方 `EdgeButton`）。
@@ -188,9 +260,14 @@ fun SettingsRowFrame(
  * `Request timeout` / `Temperature` 这类标题必被截断，而它们的取值其实只有 `40 s`。
  * 取值确实很长（接口地址）时照旧省略，完整值在详情页里。
  *
+ * B1：标题字号/行高随行的展开比例联动（[SettingsMorphText]）——屏心回到基准字号，
+ * 靠近上下缘按收边下限缩小。比例只看行中心的竖直位置，量位置用 `onGloballyPositioned`，
+ * 收敛性与 `CircleFit` 同源（字号只影响内容高度，行高由 48dp 下限主导，不会振荡）。
+ *
  * @param titleMaxLines 标题允许几行。第一层分区卡传 2：`Memory & prompt` 在半列里放不下。
  * @param titleStyle 标题字号。第一层分区卡传 `bodyMedium`：边缘卡的标题列只有 167px，
  *   `Connection` / `Generation` 用 `bodyLarge` 会在词中间折行（`Connectio` / `n`）。
+ * @param edgeScaleMin 展开比例的下限，与行的收边下限保持同一条曲线（[SilkyMotion.edgeScaleMin]）。
  */
 @Composable
 fun SettingsNavRow(
@@ -201,11 +278,24 @@ fun SettingsNavRow(
     modifier: Modifier = Modifier,
     titleMaxLines: Int = 1,
     titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    edgeScaleMin: Float = SilkyMotions.M3e.edgeScaleMin,
 ) {
+    val morphCenterYPx = remember { mutableFloatStateOf(Float.NaN) }
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
     Card(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = SettingsLayout.RowMinHeight)
+            .onGloballyPositioned { coordinates ->
+                if (coordinates.size.height > 0) {
+                    morphCenterYPx.floatValue =
+                        coordinates.positionInRoot().y + coordinates.size.height / 2f
+                }
+            },
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val valueMaxWidth = maxWidth * 0.5f
@@ -216,7 +306,12 @@ fun SettingsNavRow(
             ) {
                 Text(
                     text = title,
-                    style = titleStyle,
+                    style = SettingsMorphText.morphedTextStyle(
+                        titleStyle,
+                        morphCenterYPx.floatValue,
+                        screenHeightPx,
+                        edgeScaleMin,
+                    ),
                     maxLines = titleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -239,6 +334,7 @@ fun SettingsNavRow(
  * 开关行：官方 `SplitSwitchButton`（左标题右开关），下限高度与导航行相同。
  *
  * 官方组件自带"点标签也能切换"的语义（`onContainerClick`），所以不需要再包一层 Card。
+ * B1：标题字号/行高随展开比例联动，与 [SettingsNavRow] 同一条曲线。
  */
 @Composable
 fun SettingsToggleRow(
@@ -247,18 +343,36 @@ fun SettingsToggleRow(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    edgeScaleMin: Float = SilkyMotions.M3e.edgeScaleMin,
 ) {
+    val morphCenterYPx = remember { mutableFloatStateOf(Float.NaN) }
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
     SplitSwitchButton(
         checked = checked,
         onCheckedChange = onCheckedChange,
         toggleContentDescription = null,
         onContainerClick = { onCheckedChange(!checked) },
         enabled = enabled,
-        modifier = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = SettingsLayout.RowMinHeight)
+            .onGloballyPositioned { coordinates ->
+                if (coordinates.size.height > 0) {
+                    morphCenterYPx.floatValue =
+                        coordinates.positionInRoot().y + coordinates.size.height / 2f
+                }
+            },
         label = {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = SettingsMorphText.morphedTextStyle(
+                    MaterialTheme.typography.bodyLarge,
+                    morphCenterYPx.floatValue,
+                    screenHeightPx,
+                    edgeScaleMin,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -280,11 +394,24 @@ fun SettingsOptionRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    edgeScaleMin: Float = SilkyMotions.M3e.edgeScaleMin,
 ) {
+    val morphCenterYPx = remember { mutableFloatStateOf(Float.NaN) }
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
     Card(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = SettingsLayout.RowMinHeight)
+            .onGloballyPositioned { coordinates ->
+                if (coordinates.size.height > 0) {
+                    morphCenterYPx.floatValue =
+                        coordinates.positionInRoot().y + coordinates.size.height / 2f
+                }
+            },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -293,7 +420,12 @@ fun SettingsOptionRow(
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodyMedium,
+                style = SettingsMorphText.morphedTextStyle(
+                    MaterialTheme.typography.bodyMedium,
+                    morphCenterYPx.floatValue,
+                    screenHeightPx,
+                    edgeScaleMin,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),

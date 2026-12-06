@@ -31,14 +31,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
@@ -298,6 +301,26 @@ fun ChatScreen(
 
     val conversationItems = remember(state.blocks) {
         ConversationGrouping.groupBlocks(state.blocks)
+    }
+
+    // ================= 消息入场判定（MessageEntranceState，唯一判定来源） =================
+    // 冷启动/翻历史会话恢复出的整份历史按"旧消息"渲染，一条都不入场；
+    // 只有基线之后新出现的条目 key（用户消息 = block id，助手回合 = 首块 id）进入入场队列。
+    // 会话切换换一整套 key：key(...) 丢弃旧的 saveable 判定状态、对新一轮历史重开基线，
+    // 避免恢复会话时全部条目被误判成新消息集体弹出。
+    // 旋转/滚动回收的"只播一次"由 AnimatedMessageCard 的 saveable 一次性标记保证，判定层只管谁算新。
+    val entrancePendingKeys = key(state.activeSessionId) {
+        val entranceState = rememberSaveable(stateSaver = MessageEntranceState.Saver) {
+            mutableStateOf(MessageEntranceState.initial())
+        }
+        val currentKeys = remember(conversationItems) { conversationItems.map { itemKeyOf(it) } }
+        val nextEntranceState = remember(currentKeys, entranceState.value) {
+            entranceState.value.observe(currentKeys)
+        }
+        SideEffect {
+            if (entranceState.value != nextEntranceState) entranceState.value = nextEntranceState
+        }
+        nextEntranceState.entrancePendingKeys
     }
 
     // ================= 底栏形态与收展进度（镜头要读，必须声明在镜头循环之前）=================
@@ -776,6 +799,7 @@ fun ChatScreen(
             gridSpacingDp = liveSpacingDp,
             expandedCapsules = state.expandedCapsules,
             compactMode = state.compactMode,
+            entrancePendingKeys = entrancePendingKeys,
             onToggleCapsule = { key -> viewModel.toggleCapsule(key) }
         )
 

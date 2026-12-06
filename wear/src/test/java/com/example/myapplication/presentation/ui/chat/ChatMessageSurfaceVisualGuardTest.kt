@@ -48,15 +48,17 @@ class ChatMessageSurfaceVisualGuardTest {
     }
 
     @Test
-    fun messageEntryUsesMinimalScaleAndNoTranslation() {
+    fun messageEntryUsesFadeAndBoundedRiseWithoutScale() {
+        // R1-4 更新契约：入场 = 淡入 + 12dp 纵向上移（≤250ms），禁止缩放与横向位移。
+        // 旧契约"只缩放收回、禁止纵向位移"被 R1-4 任务规格取代（淡入+位移）；
+        // 位移幅度钉死在 ≤12dp，时长钉死在项目动效令牌（base 180ms / quick 140ms）。
         val code = source(AnimatedCardPath)
 
-        assertTrue("入场只允许从略大等比收回", code.contains("Animatable(1.02f)"))
-        assertTrue(code.contains("scaleX = scale.value") && code.contains("scaleY = scale.value"))
-        assertTrue(code.contains("scale.animateTo(1f, Wear.Motion.micro())"))
-        assertTrue(code.contains("alpha.animateTo(1f, Wear.Motion.base())"))
-        assertFalse(code.contains("translationX"))
-        assertFalse(code.contains("translationY"))
+        assertTrue("入场必须淡入且走项目动效令牌", code.contains("alpha.animateTo(1f, Wear.Motion.base())"))
+        assertTrue("入场位移必须走项目动效令牌", code.contains("offsetYDp.animateTo(0f, Wear.Motion.quick())"))
+        assertTrue("入场位移幅度必须钉死在 12dp（任务规格上限）", code.contains("EntranceTravelDp = 12.dp"))
+        assertFalse("入场不允许缩放（缩放是旧实现遗留，R1-4 已移除）", code.contains("scaleX") || code.contains("scaleY"))
+        assertFalse("位移只允许纵向（横向位移未在规格内）", code.contains("translationX"))
     }
 
     private fun source(path: String): String = readProjectFile(path)

@@ -99,6 +99,11 @@ internal fun ConversationList(
     onToggleCapsule: (String) -> Unit,
     /** 简洁模式（ChatUiState.compactMode）：只收紧正文行高与块间距，见 [ChatBodyGeometry]。 */
     compactMode: Boolean = false,
+    /**
+     * 判定层认定的"新入场"条目 key（MessageEntranceState.entrancePendingKeys）：
+     * 只有这些 key 的条目允许播入场动效，播不播再由 AnimatedMessageCard 的一次性标记收敛成一次。
+     */
+    entrancePendingKeys: Set<String> = emptySet(),
     modifier: Modifier = Modifier
 ) {
     val body = ChatBodyGeometry.of(compactMode)
@@ -194,6 +199,7 @@ internal fun ConversationList(
                 items.getOrNull(index + 1) is RenderableConversationItem.AssistantTurn
             AnimatedMessageCard(
                 key = itemKey,
+                enterAnimated = itemKey in entrancePendingKeys,
                 modifier = Modifier.padding(bottom = if (continuesGroup) 0.dp else GroupGapDp)
             ) {
                 when (item) {

@@ -13,6 +13,24 @@
 
 ## [未发布]
 
+### 动效基建：R1 四件（0.0.0.299）
+- **滑杆拖动节流写盘**：`SliderCommitThrottler`（150ms 稳定窗，松手或稳定后落盘一次，离开页面 flush 兜底）接进数值详情页。
+  拖动过程不再每帧写 SharedPreferences；表冠逐格路径不变。真机限制：Wear M3 Slider 实为步进器（P5-2 已结案），
+  合成输入拖不动轨道，节流以单测 6 条 + 步进落盘真机通过为准。
+- **聊天页消息入场动效**：新消息淡入（180ms）+ 12dp 上移（140ms），只动 graphicsLayer；
+  判定层 `MessageEntranceState`（会话基线 + 永久 pending 队列 + saveable 往返）保证旧消息冷启动不集体弹出、
+  滚动回看/旋转/切会话不重播；接 `LocalAnimationsEnabled`，关闭时与上一版逐帧一致。
+- **B1 行展开字号联动**：行中心越接近屏心，标题字号/行高越接近基准（下限 = 收边比例 0.76），
+  弱对比增强候选（fontFloor 0.70 / ratio²）记录在 `SettingsMorphText.kt` 留 R4。
+- **路由方向转场**：进详情自下方浮入、返回自上方落回（按路由深度判定）；含共享元素的层间保持纯淡入防打架；
+  关动效时 Enter/Exit=None 且不注册共享键，直接切换。方向语义在真机上部分生效，统一核实留 R4。
+- **B2 首项居中：暂停启用**。`TransformingLazyColumn` 锚点机制会把 contentPadding 变化自动补偿掉，
+  运行期 `requestScrollToItem/animateScrollToItem` 与构造期 `initialAnchorItemScrollOffset` 的负偏移实测均被忽略
+  （真机探针证据）。判定与几何保留在 `SettingsFirstItemCenter`（7 条测试钉住），等更高版库
+  `requestAnchorItem` 或自绘首帧布局再接回。
+- 单测 1127 → **1167 条 / 168 套件**全绿（新增节流 6、入场判定 11、字号映射 11、居中 7、路由方向 5，
+  聊天视觉守护按新契约改严）。
+
 ### 设置页：数值详情页去掉档位弧 + 行标题不再对半分（0.0.0.298）
 - **数值详情页删掉档位弧行**：`StepperLevelIndicator` 是官方整屏 `Stepper` 的配套件，放进列表行会画成贴左缘的一条
   214px 细弧、中间全空，还把「说明」行挤进圆弧裁边区（Temperature / Top P / Max output 三页都这样）。

@@ -1,5 +1,6 @@
 package com.example.myapplication.presentation.ui.settings
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +71,19 @@ fun M3ENumberPage(
     val latest by rememberUpdatedState(control)
     val change by rememberUpdatedState(onValueChange)
 
+    // R1-1 拖动节流：触拖走节流器 —— 拖动中只改内存态，值稳定满 150ms 或离开页面才写一次盘；
+    // 表冠保持逐格立即写盘不变。两条路径共用 onValueChange 这一个落盘出口（SettingsStore.applyNumber）。
+    val throttler = remember(item.key) {
+        SliderCommitThrottler(
+            min = control.min,
+            max = control.max,
+            commit = { change(it) },
+            nowMillis = { SystemClock.elapsedRealtime() },
+        )
+    }
+    // 拖动中的显示值：null = 没在拖动，读 store 快照。拖动中快照不更新，不给这层兜底，读数和滑块每帧回弹。
+    var dragValue by remember(item.key) { mutableStateOf<Float?>(null) }
+
     LaunchedEffect(Unit) {
         RotaryBus.events.collectLatest { delta ->
             val current = latest
@@ -79,8 +94,26 @@ fun M3ENumberPage(
                 current.max,
                 current.step,
             )
-            if (next != current.value) change(next)
+            if (next != current.value) {
+                // 表冠路径保持立即写盘；拖动若还留着未落盘值就作废它 —— 表冠新值优先，
+                // 不然读数会被旧 pending 卡住、回不到快照值。
+                throttler.cancel()
+                dragValue = null
+                change(next)
+            }
         }
+    }
+
+    // 官方 Slider（1.7.1）是逐段步进器，没有 onValueChangeFinished，所以拖动结束的落盘时机
+    // 就是"值稳定满 150ms"：每次改值重启本协程，稳定后才走 commitIfSettled。
+    LaunchedEffect(dragValue) {
+        if (dragValue == null) return@LaunchedEffect
+        delay(SliderSettleMillis)
+        if (throttler.commitIfSettled()) dragValue = null
+    }
+    // 离开页面（返回/切层/退出设置）兜底 flush：稳定窗没走完的最后一次改动不能丢。
+    DisposableEffect(item.key) {
+        onDispose { throttler.flush() }
     }
 
     val state = rememberTransformingLazyColumnState()
@@ -102,7 +135,7 @@ fun M3ENumberPage(
         item(key = "value") {
             SettingsRowFrame(index = 1, motion = motion) {
                 Text(
-                    text = numberValueText(control),
+                    text = numberText(control, dragValue ?: control.value),
                     style = MaterialTheme.typography.displaySmall,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -113,8 +146,11 @@ fun M3ENumberPage(
         item(key = "slider") {
             SettingsRowFrame(index = 2, motion = motion) {
                 Slider(
-                    value = control.value,
-                    onValueChange = { onValueChange(it) },
+                    value = dragValue ?: control.value,
+                    onValueChange = { next ->
+                        // 拖动中只更新内存态；落盘交给稳定窗协程或离开页面时的 flush
+                        if (throttler.onValueChange(next)) dragValue = next
+                    },
                     steps = sliderSteps(control),
                     valueRange = control.min..control.max,
                     segmented = control.intervals <= 8,

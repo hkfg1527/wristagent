@@ -31,6 +31,13 @@ private sealed interface M3ERoute {
     data class Detail(val key: SettingsKey) : M3ERoute
 }
 
+/** 路由深度，喂给 [routeMotion] 判层间方向。 */
+private fun M3ERoute.depth(): Int = when (this) {
+    M3ERoute.Sections -> SettingsRouteDepth.Sections
+    is M3ERoute.Section -> SettingsRouteDepth.Section
+    is M3ERoute.Detail -> SettingsRouteDepth.Detail
+}
+
 /**
  * 官方 M3E 外观的设置页。
  *
@@ -98,6 +105,7 @@ fun M3ESettingsScreen(
                 onBack = goBack,
                 pullProgress = pullProgress,
             ),
+        motionOf = { from, to -> routeMotion(from.depth(), to.depth()) },
     ) { current, scope ->
         when (current) {
             M3ERoute.Sections -> M3ESectionsPage(
@@ -197,6 +205,10 @@ private fun M3ESectionsPage(
     scope: SettingsSharedScope?,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
+        // centerFirstItem 暂停启用：TLC 锚点会把 contentPadding 变化自动补偿掉、
+        // 运行期与构造期的负锚点偏移实测都被忽略（真机三探针证据，见 PROJECT-2026-12-06 R1）。
+        // 判定与几何保留在 SettingsFirstItemCenter，等换锚点方案（更高版库 requestAnchorItem
+        // 或自绘首帧布局）再接回。
         SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
             item(key = "header") {
                 SettingsRowFrame(index = 0, motion = motion) {
