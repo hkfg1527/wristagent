@@ -1356,6 +1356,44 @@
   `settings_style` 回到默认 `M3E`（`SettingsStyle.Default = M3E`）；端点回到 `https://api.deepseek.com`、
   密钥清空、聊天记录清空。装的是 `0.0.0.293`（含容器变形）。
 
+**M3E 设置页 · 用户反馈第三轮（2026-12-06，**待修**，用户原话"到时候一起修了，你全都记好"）**
+用户对容器变形的评价是正面的（"太舒服了"、"真可以啊"），这一轮全是打磨项，按他的说法攒一批一起改。
+
+1. **胶囊字号偏小**。行"滚到中间会展开"（弦长变宽）时，字应该跟着变大；现在不管多宽都是同一档
+   （`SettingsNavRow` / `SettingsHeaderCard` 都是 `bodyLarge`）。用户原话："感觉这个小胶囊它的字体偏小"。
+2. **滚到最顶没有"选中"的感觉**。列表首项贴着顶部平铺，永远到不了屏心，所以没有"当前项"的观感。
+   用户要的是：**首项也能滚到中间**（"让它也被选中的感觉"）。做法是把 `SettingsScreenScaffold`
+   的 contentPadding 顶部补到 `(屏高 − 行高) / 2`，让首个 item 能停到中线，再靠
+   `RotaryScrollableDefaults.snapBehavior` 吸附过去。**注意别把 `flingBehavior` 换成
+   `snapFlingBehavior`** —— 0.0.0.292 已证明它让初始停靠位置忽上忽下。
+3. **变宽时文字要显示得更全**。原文"放大的时候可以让文字显示多一点、再全一点"。
+   即行变宽时放宽 `maxLines`（现在 `maxLines = 1` 且两列各 `weight(1f)`，右侧取值会把标题挤掉）。
+   代价：行高会随行数变化，需要确认共享元素的落地不跳（`sharedBounds` + `RemeasureToBounds` 能吃住）。
+4. **标题条落地后文字要居中**。现在 `SettingsHeaderCard` 是 `contentAlignment = CenterStart` +
+   `textAlign = Start`（刻意与第一层卡片的标题左对齐一致的），用户要它**飞到顶部后居中**。
+   用户还追问了一句"能做到吗"——能，改对齐即可。
+
+- 4 是单行改动，可以随时先做；1–3 会动行几何，建议一起做一遍再上表量测。
+- 同轮用户还问"胶囊飞上去之后还有没有什么其他动画能加"，候选与取舍见下一段。
+
+**M3E 设置页 · 可加的动效候选（2026-12-06 整理，**一个都还没做**）**
+按"性价比 ÷ 穿帮风险"排，全部是官方 API，不新造接口。
+
+| # | 动效 | 怎么做 | 成本 | 风险 |
+|---|---|---|---|---|
+| 1 | 按下反馈 | 自绘容器没有涟漪，给按下的行加 `graphicsLayer` scale 0.96 + 弹簧 | 极低 | 无 |
+| 2 | 读数滚动 | 数值变化时用 `AnimatedContent` 竖直切换读数 | 低 | 无 |
+| 3 | 表冠落位回弹 | 吸附后加一点 overshoot（`MotionScheme.standard().defaultSpatialSpec()`） | 低 | **别动 `flingBehavior`**，见 0.0.0.292 的踩坑 |
+| 4 | 取值"长大"成大字 | 进数值页时把行右侧取值用 `sharedElement`（内容一致时用这个，比 `sharedBounds` 更贴）接到大号读数 | 中 | 文本两端字号差大，需 `scaleToBounds` |
+| 5 | 第二层→第三层也变形 | 把导航行改成弦长宽度（开关行不动） | 中 | 破坏"胶囊尺寸统一" |
+| 6 | 分区粘性小标题 | `TransformingLazyColumn` 的 sticky header | 中低 | 与共享元素叠加时的层级 |
+| 7 | 顶部弧形时间 | `TimeText` 的 `ScreenScaffold` 槽位在 1.7.1 不渲染，改用 `CurvedText` 自绘 | 中 | Wear 的最强约定，值得补 |
+| 8 | 退出设置页收场 | 整页收缩回底部月牙返回键（`sharedBounds` 到 `EdgeButton`） | 高 | 圆屏边界容易穿帮，不建议先做 |
+| 9 | 动效统一 | `MaterialTheme(motionScheme = MotionScheme.expressive())` + 全用 `defaultSpatialSpec()` | 低 | 会改变所有已有动画的手感，需整体复测 |
+
+推荐先做 **1 / 2 / 3 / 4**：四个都是"贴手感"的小改，不动布局，不碰滚动几何。5 与用户提的
+第 2/3 条（行几何）在同一批里做。7 单独排一轮（要复测 384px 与 466px 两种屏幕）。8 先不做。
+
 **0.0.0.292 追加 · 设置页按真机反馈重做：三层导航 + 复用 SilkyScroll**
 - 结构：设置项 25 → **36 项 / 8 个分区**，三层（分区列表 → 分区 → 单项详情页）。三层共用
   `SettingsScreenScaffold`，于是返回键、滚动指示器、边距、表冠手感一致。
