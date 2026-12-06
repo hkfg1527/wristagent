@@ -1,5 +1,6 @@
 package com.example.myapplication.presentation.ui.settings
 
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.sp
@@ -57,6 +58,34 @@ object SettingsMorphText {
             lineHeight = scaled(base.lineHeight, factor),
         )
     }
+
+    /**
+     * 修复②：容器变形飞行中的标题样式连续曲线（纯函数）。
+     *
+     * p=0 精确等于起点样式（源分区卡的标题），p=1 精确等于终点样式（标题条的静态样式，
+     * 与现状逐字段一致）；之间对 fontSize/lineHeight 线性插值，全程有限、无 NaN。
+     * 与既有 [morphedTextStyle]（按 morphCenterYPx 键控的滚动联动）**叠加**使用：
+     * 滚动联动管列表行，这条曲线只管飞行中的标题条，互不干扰。
+     *
+     * 弹簧过冲帧（progress > 1）直接夹到终点样式：字号不做"呼吸"，落位回弹只留给
+     * 水平位移（见 SettingsTitleSlide）。无法插值的单位（未指定/em）落到终点值 ——
+     * 终点拥有最终外观，只有两端同为 sp 才可插。
+     */
+    fun transitionTextStyle(start: TextStyle, end: TextStyle, progress: Float): TextStyle {
+        if (progress <= 0f) return start
+        if (progress >= 1f) return end
+        return end.copy(
+            fontSize = lerpSp(start.fontSize, end.fontSize, progress),
+            lineHeight = lerpSp(start.lineHeight, end.lineHeight, progress),
+        )
+    }
+
+    private fun lerpSp(from: TextUnit, to: TextUnit, progress: Float): TextUnit =
+        if (from.type == TextUnitType.Sp && to.type == TextUnitType.Sp) {
+            (from.value + (to.value - from.value) * progress).sp
+        } else {
+            to
+        }
 
     private fun scaled(unit: TextUnit, factor: Float): TextUnit =
         if (unit.type == TextUnitType.Sp) (unit.value * factor).sp else unit

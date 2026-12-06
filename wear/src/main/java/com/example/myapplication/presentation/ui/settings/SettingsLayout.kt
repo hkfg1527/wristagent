@@ -85,6 +85,13 @@ object SettingsLayout {
     /** 行间距：4dp 的倍数，同组元素取下限。 */
     val RowSpacing: Dp = 4.dp
 
+    /**
+     * 详情页内容区行距（修复③「头重脚轻」重排）：标题栏转为轻量后，内容行按组间 8dp
+     * （仍是 4dp 的倍数）排布，视觉重心从标题移向内容。数值页内容高于屏、本来就靠滚动，
+     * 不受根页面裁剪红线约束（R3 只限根页面）。
+     */
+    val DetailRowSpacing: Dp = 8.dp
+
     /** 行内左右留白（仅用于自绘的分区标题）。 */
     val RowPadding: Dp = 12.dp
 }
@@ -123,6 +130,8 @@ fun SettingsScreenScaffold(
      */
     rotaryTarget: Boolean = true,
     userScrollEnabled: Boolean = true,
+    /** 行间距：列表页取默认 4dp；详情子页传 [SettingsLayout.DetailRowSpacing] 重排内容区（修复③）。 */
+    rowSpacing: Dp = SettingsLayout.RowSpacing,
     content: TransformingLazyColumnScope.(SilkyMotion) -> Unit,
 ) {
     val effective = rememberSilkyMotion(motion)
@@ -183,7 +192,7 @@ fun SettingsScreenScaffold(
             modifier = if (rotaryTarget) Modifier.silkyRotary(state) else Modifier,
             userScrollEnabled = userScrollEnabled,
             verticalArrangement = Arrangement.spacedBy(
-                SettingsLayout.RowSpacing,
+                rowSpacing,
                 if (centered) Alignment.CenterVertically else Alignment.Top,
             ),
         ) {

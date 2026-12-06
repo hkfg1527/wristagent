@@ -273,6 +273,9 @@ private fun M3ESectionPage(
                 scope = scope,
                 sharedKey = SettingsSharedKeys.section(section.id),
                 onBack = onBack,
+                // 变形起点样式 = 第一层分区卡标题的样式（见 M3ESectionsPage 的 SettingsNavRow）：
+                // 修复②的端点契约 —— p=0 时飞行标题与源卡片逐字段一致。
+                startStyle = MaterialTheme.typography.bodyMedium,
             )
         }
         itemsIndexed(section.items, key = { _, item -> item.key.name }) { index, item ->

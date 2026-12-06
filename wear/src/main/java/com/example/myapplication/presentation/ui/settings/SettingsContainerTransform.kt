@@ -3,19 +3,23 @@ package com.example.myapplication.presentation.ui.settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.ResizeMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,10 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +46,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.example.myapplication.presentation.ui.scroll.SilkyMotion
 import com.example.myapplication.presentation.ui.scroll.circleFitScale
+import kotlin.math.roundToInt
 
 /**
  * 设置页的**容器变形**（Material 3 的 shared-element container transform）。
@@ -89,6 +97,10 @@ internal object SettingsContainerTransform {
     /** 旧页面淡出：短，不拖尾。 */
     const val ContentFadeOutMs = 90
 
+    /** 容器边界与标题滑行共用的弹簧参数：官方 M3 默认空间手感（0.82 阻尼），允许少量过冲。 */
+    private const val MorphDampingRatio = 0.82f
+    private const val MorphStiffness = Spring.StiffnessMediumLow
+
     /**
      * 容器边界的补间：弹簧，落位带一点回弹 —— 谷歌 M3 的默认空间手感，不是我自己配的数。
      *
@@ -98,12 +110,18 @@ internal object SettingsContainerTransform {
         motionSpec(
             enabled,
             spring<Rect>(
-                dampingRatio = 0.82f,
-                stiffness = Spring.StiffnessMediumLow,
+                dampingRatio = MorphDampingRatio,
+                stiffness = MorphStiffness,
                 visibilityThreshold = Rect.VisibilityThreshold,
             ),
         )
     }
+
+    /** 标题滑行进度的弹簧：与 [bounds] 的边界弹簧同参 —— 文字与容器同一条飞行轨迹。 */
+    fun titleSlideSpring(): SpringSpec<Float> = spring(
+        dampingRatio = MorphDampingRatio,
+        stiffness = MorphStiffness,
+    )
 }
 
 /**
@@ -290,6 +308,77 @@ internal fun Modifier.settingsChordWidth(minScale: Float = 0.76f): Modifier {
 }
 
 /**
+ * 标题条是否参与容器变形（纯函数，便于单测）。
+ * R1-3：无共享 scope 或关动效时必须走静态路径 —— 与 settingsSharedContainer 不注册
+ * 共享键同一处约束，静态渲染逐字段等于改动前。测试见 SettingsTitleSlideTest。
+ */
+internal fun headerMorphActive(hasSharedScope: Boolean, animationsEnabled: Boolean): Boolean =
+    hasSharedScope && animationsEnabled
+
+/**
+ * 标题条参与变形时的连续插值输入（修复①②）：[SettingsHeaderRow] 在组合期算好，
+ * [SettingsHeaderCard] 只消费，不自己读转场状态 —— 可替换、易测。
+ */
+internal class SettingsHeaderMorph(
+    /** 转场进度：0 = 变形开始（与源卡片对齐），1 = 落位；弹簧过冲帧允许 > 1。 */
+    val progress: Float,
+    /** 源卡片（变形起点）的标题样式，p=0 端点与之逐字段一致。 */
+    val startStyle: TextStyle,
+)
+
+/**
+ * 修复①的滑行几何（纯函数）：标题按 Start 排版后，从 Start 滑到 Center 的水平偏移量。
+ * 容器无界/非正、文本宽度非有限时退回 0 —— Start 与 Center 的渲染本就一致，无位移可加。
+ */
+internal object SettingsTitleSlide {
+    fun startToCenterOffsetPx(containerWidthPx: Float, textWidthPx: Float, progress: Float): Float {
+        if (!containerWidthPx.isFinite() || containerWidthPx <= 0f || !textWidthPx.isFinite()) return 0f
+        val text = textWidthPx.coerceIn(0f, containerWidthPx)
+        return (containerWidthPx - text) / 2f * progress
+    }
+}
+
+/**
+ * 修复①：标题文本沿飞行轨迹从 Start 对齐位置惯性滑动到 Center。
+ *
+ * 文本按 Start 排版，再按转场进度向中心平移 [SettingsTitleSlide.startToCenterOffsetPx]·进度
+ * —— 「对齐切换」被连续插值取代：p=1 时位移量恰为居中偏移，与 `textAlign=Center` 的渲染
+ * 逐像素一致，因此"到达后切换对齐"这件事根本不存在，没有可跳变的布局切换。
+ * 过冲帧（progress > 1）允许略过中心再被弹簧拉回（与边界弹簧同参，见 titleSlideSpring）。
+ */
+internal fun Modifier.settingsTitleSlide(progress: Float): Modifier = layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) {
+        // 防御分支：无界宽度下无所谓 Start→Center（两者渲染一致），原样量放。
+        val unbounded = measurable.measure(constraints)
+        return@layout layout(unbounded.width, unbounded.height) { unbounded.place(0, 0) }
+    }
+    val placeable = measurable.measure(constraints.copy(minWidth = 0))
+    val x = SettingsTitleSlide.startToCenterOffsetPx(
+        containerWidthPx = constraints.maxWidth.toFloat(),
+        textWidthPx = placeable.width.toFloat(),
+        progress = progress,
+    )
+    layout(constraints.maxWidth, placeable.height) {
+        placeable.place(x.roundToInt(), 0)
+    }
+}
+
+/**
+ * 共享元素落点的转场进度（修复①②的驱动源）：由 AnimatedVisibilityScope 自带的
+ * EnterExit 转场驱动，0→1 与容器飞行的边界弹簧同参。关动效时调用方不会走到这里
+ * （见 [headerMorphActive]），静态路径不注册任何进度动画。
+ */
+@Composable
+private fun rememberHeaderMorphProgress(scope: SettingsSharedScope): Float {
+    val progress = scope.visibility.transition.animateFloat(
+        transitionSpec = { SettingsContainerTransform.titleSlideSpring() },
+        targetValueByState = { state -> if (state == EnterExitState.Visible) 1f else 0f },
+        label = "settings-header-morph",
+    )
+    return progress.value
+}
+
+/**
  * 分区页 / 详情页顶部的标题条：**容器与第一层那张分区卡完全相同**，[onClick] 非空时可点。
  *
  * 直接复用官方 `Card` 的两个重载（带 `onClick` 的可点版 / 不带的静态版），不再自绘：
@@ -299,32 +388,69 @@ internal fun Modifier.settingsChordWidth(minScale: Float = 0.76f): Modifier {
  * 高度刻意用 `heightIn(min = SettingsLayout.RowMinHeight)` 而**不是** `CardDefaults.Height`：
  * 官方卡片的 `defaultMinSize(64dp)` 在 `heightIn(48dp)` 之内是空操作，真机量到的行高就是 48dp
  * （与 [SettingsNavRow] 同宽同高），照抄 64dp 会让标题条比源卡片高 16dp，落地时往上一弹。
+ *
+ * [light] = 轻量标题栏（修复③）：无卡片表面，直接坐在页面背景上 —— 详情子页的标题不再是
+ * 与内容卡争重量的最重一块，视觉权重让给内容区。高度仍守住 `RowMinHeight` 下限
+ * （R3：所有行高 ≥ 48dp，标题栏也是可点行）。
+ *
+ * [morph] 非空 = 参与容器变形：标题样式与水平对齐随转场进度连续插值（修复①②）。
  */
 @Composable
 internal fun SettingsHeaderCard(
     title: String,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    light: Boolean = false,
+    morph: SettingsHeaderMorph? = null,
 ) {
     val sizing = modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight)
-    if (onClick == null) {
-        Card(modifier = sizing) { SettingsHeaderTitle(title) }
+    if (light) {
+        Box(
+            modifier = sizing.then(
+                if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            SettingsHeaderTitle(title, morph)
+        }
+    } else if (onClick == null) {
+        Card(modifier = sizing) { SettingsHeaderTitle(title, morph) }
     } else {
-        Card(onClick = onClick, modifier = sizing) { SettingsHeaderTitle(title) }
+        Card(onClick = onClick, modifier = sizing) { SettingsHeaderTitle(title, morph) }
     }
 }
 
-/** 标题文字：一行、超长省略、水平居中（官方 `Card` 的内容列默认 `Start`，必须显式居中）。 */
+/**
+ * 标题文字：一行、超长省略、水平居中。
+ *
+ * 参与变形时（[morph] 非空）：样式走 [SettingsMorphText.transitionTextStyle] 的连续曲线
+ * （起点 = 源卡标题样式，终点 = bodyLarge，两端与现状逐字段一致），水平对齐交给
+ * [settingsTitleSlide] 的位移插值 —— 全程没有任何离散的布局切换。
+ */
 @Composable
-private fun SettingsHeaderTitle(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.bodyLarge,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth(),
-    )
+private fun SettingsHeaderTitle(title: String, morph: SettingsHeaderMorph? = null) {
+    val endStyle = MaterialTheme.typography.bodyLarge
+    val style = morph
+        ?.let { SettingsMorphText.transitionTextStyle(it.startStyle, endStyle, it.progress) }
+        ?: endStyle
+    if (morph == null) {
+        Text(
+            text = title,
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        Text(
+            text = title,
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().settingsTitleSlide(morph.progress),
+        )
+    }
 }
 
 /**
@@ -362,6 +488,10 @@ internal fun SettingsFittedRow(
  *
  * [sharedKey] 非空时这一条就是共享元素的落点；第一层那张同名卡是起点。
  * [onBack] 非空时整条可点 —— 它本来就在列表最顶上，点它回去比再找月牙键快。
+ *
+ * [startStyle] 非空 = 标题参与容器变形（修复①②）：转场期间样式与对齐按
+ * [headerMorphActive] 判定后连续插值，落位回到静态外观。非共享落点（详情子页）
+ * 不传即走静态路径，同时自动获得轻量标题栏（[SettingsHeaderCard] 的 light）。
  */
 @Composable
 internal fun SettingsHeaderRow(
@@ -370,12 +500,27 @@ internal fun SettingsHeaderRow(
     scope: SettingsSharedScope? = null,
     sharedKey: String? = null,
     onBack: (() -> Unit)? = null,
+    startStyle: TextStyle? = null,
 ) {
+    val animated = LocalAnimationsEnabled.current
+    val morph = if (startStyle != null && headerMorphActive(scope != null, animated)) {
+        SettingsHeaderMorph(
+            progress = rememberHeaderMorphProgress(scope!!),
+            startStyle = startStyle,
+        )
+    } else {
+        null
+    }
     SettingsFittedRow(
         minScale = motion.edgeScaleMin,
         sharedScope = scope,
         sharedKey = sharedKey,
     ) {
-        SettingsHeaderCard(title = title, onClick = onBack)
+        SettingsHeaderCard(
+            title = title,
+            onClick = onBack,
+            light = sharedKey == null,
+            morph = morph,
+        )
     }
 }

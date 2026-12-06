@@ -128,6 +128,7 @@ fun M3ENumberPage(
         // 内容（标题 + 读数 + 滑杆 + 区间 + 说明）比 192dp 的屏高，
         // 关掉触摸滚动会让区间与说明两行永远不被组合出来 —— 表冠归读数，触摸负责滚。
         userScrollEnabled = true,
+        rowSpacing = SettingsLayout.DetailRowSpacing,
     ) { motion ->
         item(key = "title") {
             SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
@@ -205,7 +206,7 @@ fun M3EChoicePage(
 ) {
     val state = rememberTransformingLazyColumnState()
 
-    SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
+    SettingsScreenScaffold(state = state, onBack = onBack, rowSpacing = SettingsLayout.DetailRowSpacing) { motion ->
         item(key = "header") {
             SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
         }
@@ -270,7 +271,12 @@ fun M3ETextPage(
     val hintRes = problem?.messageRes() ?: item.summaryRes
     val hint = if (hintRes != null) stringResource(hintRes) else null
 
-    SettingsScreenScaffold(state = state, onBack = onBack, centered = true) { motion ->
+    SettingsScreenScaffold(
+        state = state,
+        onBack = onBack,
+        centered = true,
+        rowSpacing = SettingsLayout.DetailRowSpacing,
+    ) { motion ->
         item(key = "title") {
             SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
         }
@@ -446,7 +452,12 @@ fun M3EInfoPage(
     val address = control.address.ifBlank { stringResource(R.string.settings_console_not_running) }
     val copyable = control.copyText.isNotBlank()
 
-    SettingsScreenScaffold(state = state, onBack = onBack, centered = true) { motion ->
+    SettingsScreenScaffold(
+        state = state,
+        onBack = onBack,
+        centered = true,
+        rowSpacing = SettingsLayout.DetailRowSpacing,
+    ) { motion ->
         item(key = "title") {
             SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
         }
