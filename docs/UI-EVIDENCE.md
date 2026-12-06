@@ -890,6 +890,22 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
 - `.dsh-shots/w-307-fixed-empty.png` & `w-307-entries.png`：`pm clear` 后跳过迎新直接落在居中的 Google M3E 方正问候卡（`172dp` 容器宽 / `148dp+` 正文），修复 `AnimatedMessageCard` 入场自取消冻死后下方「配置连接」入口正常显影；
 - `.dsh-shots/w-307-chat-card.png` & `w-307-chat-scrolled.png`：发送测试消息触发未配密钥错误提示，用户右对齐方正气泡（暖黄莫奈随表盘变色）+ 助手方正 `Card` 宽敞展示全文，且错误回合下不再误渲染空态入口卡。
 
+## 0.0.0.309 · M3.9 左翼选图多模态输入框（Pixel Watch 2 / 384×384）
+- 官方比例取证（`WingDialogCardMetrics` 对应 Wear M3 `PaddingDefaults`）：水平边距 `5.2f`（5.2%）、垂直边距 `10.0f`（10.0%），在 240dp 屏幕得 215×192dp、在 192dp 屏幕严格留白无截断。
+- `.dsh-shots/w-309-wings.png` & `w-309-input.png`：左翼展开 `选图` + `取消` + `发送`，字体与按钮间距完整落入弹窗容器，无挤压或裁剪。
+
+## 0.0.0.310 · M4 迎新动画编排 + 双屏零裁切（Pixel Watch 2 / 384×384）
+- `.dsh-shots/onboarding-310.mp4`（10s `pm clear` 首启录屏）：`00:01` 四点向圆心汇聚 → `00:02` 底座弧/表针/进度环形变与真实初始化（无 API Key 提示）→ `00:03` 切入五页手势教学。
+- `.dsh-shots/w-310-onboard-p1.png` ~ `w-310-onboard-p5.png` & `w-310-onboard-done.png`：192dp（384px）真机全五页零角点裁切（`<= 92.91dp < 96dp`），完成引导直落空态问候卡。
+
+## 0.0.0.311 · M5 三端全页截图与手表端到端视频总体审计
+- 三台设备 Release 冷启动实测通过，零致命异常/ANR：
+  1. `42021RTJWWP97H`（Pixel Watch 2，**SDK 37**，`384×384`，density 320 / `192dp`）：`.dsh-shots/audit-311-final.mp4`（20s 全交互录屏）+ `w-311-{onboard,empty,wings,input,drawer,drawer-open,settings,detail}.png`；
+  2. `emulator-5554`（Wear OS XL Round，**SDK 33**，`480×480`，density 320 / `240dp`）：`e33-{onboard,empty,wings,input,drawer,drawer-open,settings,detail}.png`；
+  3. `emulator-5556`（Wear OS XL Round，**SDK 37**，`480×480`，density 320 / `240dp`）：`e37-{onboard,empty,wings,input,drawer,drawer-open,settings,detail}.png` + 系统 M3E 对照 `.dsh-shots/sys-m3e-settings.png`。
+- 并排核对结论：三端均自动适配对应表盘莫奈动态色（手表暖黄系、模拟器淡紫系）；192dp 与 240dp 两档圆屏双翼、对话框、迎新、抽屉与设置首屏均居中无越界；`e37-settings.png` 与 `sys-m3e-settings.png` 的胶囊圆角、`TransformingLazyColumn` 边缘缩放与标题居中视觉语言一致。
+
+
 
 
 

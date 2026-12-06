@@ -13,6 +13,10 @@
 
 ## [未发布]
 
+### M5 代码与文档债清扫 + 三端实机截图与真机视频审计收口（0.0.0.311）
+- 代码与文档收口：澄清 `WearAppearance.accent` 兼容注释，补全 `README.md` 功能与构建说明，并在 `docs/UI-EVIDENCE.md` 补录 `WingDialogCardMetrics` 官方 `PaddingDefaults`（5.2%/10%）量测、`0.0.0.309` 选图框、`0.0.0.310` 迎新首启视频及 `0.0.0.311` 三机对比证据。
+- 三端与视频全面审计：在 Pixel Watch 2（SDK37 / 384×384）、Wear OS XL Emulator SDK33（5554 / 480×480）及 SDK37（5556 / 480×480）安装 Release 包完成迎新、主界面空态/气泡、左翼识图框、右翼模型列表与设置一/二级菜单全页巡检与手表端到端录屏逐帧审计。
+
 ### M4 迎新动画编排与双屏圆屏零裁切（0.0.0.310）
 - 迎新开场动画编排：新增 `OnboardingChoreography.kt`（`OnboardingPhase` / `DialMorphState` / `OnboardingTimeline`），开场依次演绎「点阵向心汇聚四点 → 旋转收束为底座弧/表针/进度环 → 真实本机初始化（读取偏好与能力态，绝不索要 API Key）」，全程保留底部跳过出口并尊重 `LocalAnimationsEnabled`（关闭时直达教学）。
 - 手势教学轻动效与双屏零裁切：重造 `OnboardingGeometry.layoutFor(circleDiameterDp)` 按 `LocalConfiguration` 动态插值适配 `192dp`（384px 手表）与 `233dp/240dp`（480px 模拟器），保证所有示意、文字与 44dp 页脚在两档圆屏角点均严格不越界；`GestureIllustration` 对按住、单击、上滑、横滑两翼与左滑放行接入单发 `Animatable`/expressive 位移动效且无无限循环动画。

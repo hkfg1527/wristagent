@@ -79,7 +79,7 @@ object WearAppearance {
     /** 设置页外观预设：默认仍是气球档，老用户升级后像素不变。 */
     var style: SettingsStyle by mutableStateOf(SettingsStyle.Default)
 
-    /** 当前强调色：覆盖值优先，默认回到令牌。 */
+    /** 历史预设兼容强调色（供 AppearanceSettingsTest 等单测验证回退逻辑）；M3E UI 统一读取 [Wear.Accent]。 */
     val accent: Color get() = accentOverride ?: Wear.Palette.Accent
 
     /** 把字阶里的一档按当前缩放放大；[base] 是该档的 sp 数值。 */
