@@ -13,6 +13,31 @@
 
 ## [未发布]
 
+### M2.5 翼回位/对话框尺寸 + 全局莫奈取色 + 会话抽屉 M3E（0.0.0.303）
+- 缺陷 A（形变后翼不回位）：左右翼点击不再折叠翼膀 —— 左翼只开键盘对话框、右翼只开会话抽屉；
+  "翼是否展开"改用 `rememberSaveable`，并由 ChatScreen 的 `SaveableStateHolder` 在底栏因
+  对话框打开而卸载时寄存、重挂载时还原（只靠 rememberSaveable 撑不过这次卸载）；两条翼进度
+  以还原值初始化，重挂载首帧翼就位，不播入场动画。主键点击的坍缩行为未动。
+- 缺陷 B（对话框卡片还是旧尺寸）：新增 `WingDialogCardMetrics` 纯函数层，卡片 rect 按官方 1.7.1
+  `PaddingDefaults` 比例推导（水平 = 屏宽 5.2%、垂直 = 屏高 10%，javap 实证常量 5.2f / 10.0f）；
+  240dp 屏即 215×192dp（旧的内容自包裹 ≈208×124dp）。内容组间距改官方 `spacedBy(4dp)`，
+  输入行 `weight(1f)` 吃掉按钮之外的高度（上限 120dp、行高下限 48dp，IME 弹起时随父约束收缩），
+  取消/发送改官方 `OutlinedButton`/`Button` 各 `weight(1f)`。
+- 全局莫奈取色：强调色解析链改为 主题覆盖 → 外观显式覆盖 → `MonetAccent`（
+  `androidx.wear.compose.material3.dynamicColorScheme(context)?.primary`，进程内只取一次）；
+  系统关停/门槛不足/取色异常/半透明退化一律回退 M3 baseline 紫 `#D0BCFF`。硬编码蓝 `#4FC3F7`
+  不再参与默认档；中性色未动，`PaletteAuditTest` 的 14 色与对比度守护保持绿。
+- 会话抽屉 M3E：`ScalingLazyColumn` + 自绘描边胶囊换成 `SettingsScreenScaffold` +
+  `TransformingLazyColumn`（EdgeButton 返回、ScrollIndicator、表冠 silkyRotary）；模型快捷切换
+  复用设置侧 `choiceRows` + `selectedChoiceIndex` 纯函数，选中态交给 M3E selected 语义；
+  选完模型即收抽屉；关动效时进出与回弹直接落位。
+- 新测试 28 条（1224 → **1252 / 180 套件全绿**）：`WingDialogCardMetricsTest` 5、
+  `BottomWingDraftRemountGuardTest` 5、`MonetAccentFallbackTest` 6、`MonetAccentSourceGuardTest` 3、
+  `ChoiceSelectionTest` 5、`SessionDrawerM3EGuardTest` 3、`SessionDrawerVisualGuardTest` +1、
+  `ChatViewModelTest` +1。
+- 实机（Pixel Watch 2 384px/2.0）与 emulator-5554 双端验证：翼 → 键盘对话框/会话抽屉 → 关闭后
+  翼仍在原位；对话框为官方比例大卡；Send 键随表盘动态色（手表黄系、模拟器紫），不再蓝色。
+
 ### 输入框 container transform 与设置标题转场手感（0.0.0.302）
 - 左翼 → 文字输入框 container transform：新增纯函数层 `WingContainerTransformMath`
   （翼起始 rect 由真实布局常数推导，240dp 屏 = Rect(48,177,92,221)；双通道形变——

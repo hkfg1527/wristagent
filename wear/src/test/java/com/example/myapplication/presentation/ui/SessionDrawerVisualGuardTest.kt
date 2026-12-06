@@ -18,8 +18,9 @@ class SessionDrawerVisualGuardTest {
     fun accentNeverPaintsAnAreaInTheDrawer() {
         val code = drawerCode()
         assertEquals(
-            "抽屉里的强调色只允许两处：选中胶囊的文字 + 当前会话的 6dp 点",
-            2,
+            "抽屉里的强调色只允许一处：当前会话的 6dp 点。" +
+                "模型选中态已交给 M3E 选项行的 selected 语义（共享复用件里的主题主色），不再是抽屉自绘",
+            1,
             Regex("Wear\\.Accent\\b").findAll(code).count()
         )
         assertFalse(
@@ -30,13 +31,10 @@ class SessionDrawerVisualGuardTest {
             "强调色不许再当容器底色",
             Regex("containerColor = Wear\\.(Palette\\.)?Accent\\b").containsMatchIn(code)
         )
-        assertTrue(
-            "选中胶囊只留 1dp 的强调色轨道位描边",
-            code.contains("if (selected) Wear.AccentRail else Wear.Palette.Border")
-        )
-        assertTrue(
-            "选中胶囊必须透明填充",
-            code.contains("if (selected) Color.Transparent else Wear.Palette.SurfaceAlt")
+        // M0 时代"选中胶囊用强调色描边"的手绘实现必须不回来：选中态一律走 M3E selected 语义
+        assertFalse(
+            "强调色轨道位描边不许回抽屉（选中态由 M3E 选项行表达）",
+            code.contains("Wear.AccentRail")
         )
     }
 

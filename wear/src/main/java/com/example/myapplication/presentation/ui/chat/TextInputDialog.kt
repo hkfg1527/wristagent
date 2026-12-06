@@ -9,14 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -67,6 +66,12 @@ private enum class MorphPhase { Hidden, Opening, Open, Closing }
  * 进入时内容从 [WingContainerTransformMath.wingStartRectDp] 弹开成卡片，
  * 退出时按同一条时间线收回。退出动画期间输入框继续显示快照文本 ——
  * Submit 会立刻清空 draft.text，不能让快照跟着变白。
+ *
+ * 卡片 rect 取自 [WingDialogCardMetrics] 的官方比例（屏宽 5.2% / 屏高 10% 边距）：
+ * 官方 1.7.1 的 Dialog 是全屏独立窗口、装不下自绘形变宿主，尺寸语义退而取官方默认
+ * 比例 —— 旧的内容自包裹尺寸（≈208×124dp @240 屏）在这里是抱怨点，必须保持官方比例的
+ * 215×192dp。输入法弹出时 size() 被父约束收压，内容随 [androidx.compose.foundation.layout.Column]
+ * 的 weight 自动收缩，按钮永远在卡内。
  *
  * 常规内容只有三样东西：输入框、取消、发送。
  */
@@ -132,10 +137,9 @@ internal fun TextInputDialog(
 
     val density = LocalDensity.current
     val windowPx = LocalWindowInfo.current.containerSize
-    val wingStartRect = WingContainerTransformMath.wingStartRectDp(
-        (windowPx.width / density.density).dp,
-        (windowPx.height / density.density).dp
-    )
+    val screenWidthDp = (windowPx.width / density.density).dp
+    val screenHeightDp = (windowPx.height / density.density).dp
+    val wingStartRect = WingContainerTransformMath.wingStartRectDp(screenWidthDp, screenHeightDp)
     // 卡片最终 rect 由布局实测（px→dp）。graphicsLayer 不改布局尺寸，
     // 量到的是未变换的最终位置；首帧未量到时退化为翼 rect（届时 alpha≈0 不可见）
     val measuredEndRect = remember { mutableStateOf<Rect?>(null) }
@@ -162,27 +166,27 @@ internal fun TextInputDialog(
                 .fillMaxSize()
                 // 遮罩：基线 × 0.9，随位移进度淡入淡出
                 .background(Wear.Palette.Bg.copy(alpha = morph.scrimAlpha))
-                // 外层承接口感遮罩，内容整体抬到输入法上沿之上
-                .imePadding()
-                .padding(
-                    start = Wear.Space.Lg,
-                    end = Wear.Space.Lg,
-                    top = Wear.Space.Sm,
-                    bottom = Wear.Space.Sm
-                ),
+                // 外层承接口感遮罩，内容整体抬到输入法上沿之上；
+                // 卡片自身的官方边距已烘焙进下面的固定尺寸，这里不再叠一层 padding
+                .imePadding(),
             contentAlignment = Alignment.Center
         ) {
-            // 定位容器：自身无变换，实测卡片最终 rect
+            // 定位容器：按官方比例取固定卡片 rect（输入法收压时由父约束自动收紧），实测卡片最终 rect
             Box(
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    val bounds = coords.boundsInRoot()
-                    measuredEndRect.value = Rect(
-                        bounds.left / density.density,
-                        bounds.top / density.density,
-                        bounds.right / density.density,
-                        bounds.bottom / density.density
+                modifier = Modifier
+                    .size(
+                        WingDialogCardMetrics.cardWidthDp(screenWidthDp),
+                        WingDialogCardMetrics.cardHeightDp(screenHeightDp)
                     )
-                }
+                    .onGloballyPositioned { coords ->
+                        val bounds = coords.boundsInRoot()
+                        measuredEndRect.value = Rect(
+                            bounds.left / density.density,
+                            bounds.top / density.density,
+                            bounds.right / density.density,
+                            bounds.bottom / density.density
+                        )
+                    }
             ) {
                 // 形变层：内容位于最终 rect，形变期逐帧只做 graphicsLayer（不触发 re-layout）
                 Box(
@@ -225,12 +229,15 @@ internal fun TextInputDialog(
 
                         Column(
                             modifier = Modifier
+                                .fillMaxSize()
                                 .padding(Wear.Space.Md)
                                 .graphicsLayer { alpha = morph.contentAlpha },
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(Wear.Space.Md)
+                            // 官方 AlertDialogDefaults.VerticalArrangement = spacedBy(4.dp)：内容组间距收紧
+                            verticalArrangement = Arrangement.spacedBy(Wear.Space.Xs)
                         ) {
-                            // 输入框限制最大高度并内部滚动，长文本不会把按钮挤出圆屏
+                            // 输入框吃掉按钮之外的剩余高度（上限 120dp，超出内部滚动），
+                            // 卡片被输入法收压时随 weight 收缩；行高下限 48dp 是硬约束
                             BasicTextField(
                                 value = shownText,
                                 onValueChange = onChange,
@@ -241,8 +248,11 @@ internal fun TextInputDialog(
                                     onSend = { closeWithSnapshot(onSubmit) }
                                 ),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = Wear.Size.Touch, max = 120.dp)
+                                    .weight(1f)
+                                    .heightIn(
+                                        min = WingDialogCardMetrics.MinInputRowHeightDp,
+                                        max = 120.dp
+                                    )
                                     .clip(RoundedCornerShape(Wear.Radius.Control))
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .padding(Wear.Space.Md)
@@ -265,7 +275,7 @@ internal fun TextInputDialog(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
+                                horizontalArrangement = Arrangement.spacedBy(Wear.Space.Xs),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedButton(
@@ -279,7 +289,6 @@ internal fun TextInputDialog(
                                         maxLines = 1
                                     )
                                 }
-                                Spacer(Modifier.width(Wear.Space.Sm))
                                 Button(
                                     onClick = { closeWithSnapshot(onSubmit) },
                                     modifier = Modifier

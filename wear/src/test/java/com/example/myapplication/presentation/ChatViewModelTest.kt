@@ -444,6 +444,22 @@ class ChatViewModelTest {
         assertEquals(1, gateway.loadedHistories.size)
     }
 
+    @Test
+    fun `快捷选模型写偏好并收起抽屉`() = runTest {
+        val gateway = FakeAgentGateway()
+        val vm = viewModel(gateway)
+        vm.openSessionDrawer()
+        assertEquals(true, vm.uiState.value.isSessionDrawerOpen)
+
+        vm.selectModel("deepseek-reasoner")
+        advanceUntilIdle()
+
+        // 快捷选择的唯一副作用：写偏好 + 收抽屉（与设置侧"选完返回"同语义），不动引擎上下文
+        assertEquals("deepseek-reasoner", gateway.preferences.modelName)
+        assertEquals(1, gateway.preferenceWrites)
+        assertEquals(false, vm.uiState.value.isSessionDrawerOpen)
+    }
+
     // ============ 4. 草稿、语音与提示 ============
 
     @Test

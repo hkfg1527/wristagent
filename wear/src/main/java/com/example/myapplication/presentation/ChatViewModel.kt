@@ -479,9 +479,10 @@ class ChatViewModel(
         _uiState.update { it.copy(isSessionDrawerOpen = false) }
     }
 
-    /** 会话抽屉里的模型切换：唯一副作用是写偏好，不动引擎上下文。 */
+    /** 会话抽屉里的模型快捷切换：写偏好后顺手收起抽屉 —— 选完即走，与设置侧"选完返回"同语义。 */
     fun selectModel(modelName: String) {
         gateway.updatePreferences { it.modelName = modelName }
+        closeSessionDrawer()
     }
 
     // ======================== 草稿与文字输入 ========================

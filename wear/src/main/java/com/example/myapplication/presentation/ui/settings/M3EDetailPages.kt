@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
-import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.MaterialTheme
@@ -210,16 +209,19 @@ fun M3EChoicePage(
         item(key = "header") {
             SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
         }
-        itemsIndexed(control.options, key = { _, option -> option.value }) { index, option ->
-            SettingsRowFrame(index = index + 1, motion = motion) {
-                SettingsOptionRow(
-                    text = optionLabel(option),
-                    selected = option.value == control.current,
-                    enabled = item.enabled,
-                    onClick = { onPick(option.value) },
-                )
-            }
-        }
+        // 行的发射与选中映射交给共享复用件：与会话抽屉的模型快捷切换同一份实现，
+        // 外观与语义（键 = option.value、下标错峰、命中行打勾）与旧内联版完全一致。
+        choiceRows(
+            options = control.options,
+            selectedIndex = selectedChoiceIndex(control.options, control.current) { option, current ->
+                option.value == current
+            },
+            motion = motion,
+            keyOf = { it.value },
+            labelOf = { optionLabel(it) },
+            enabled = item.enabled,
+            onPick = { option -> onPick(option.value) },
+        )
     }
 }
 

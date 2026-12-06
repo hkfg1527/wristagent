@@ -192,7 +192,8 @@ object Wear {
     }
 
     /**
-     * 运行时强调色：默认是令牌 [Palette.Accent]，可由主题（[LocalAccentColor]）或外观设置覆盖。
+     * 运行时强调色：默认来自动态取色（Monet），不可用时回退 M3 baseline 紫（见 [MonetAccent.kt] 的
+     * MonetFallbackAccent）；外观设置的显式覆盖与主题覆盖仍在其上。
      *
      * 覆盖是"同一个 token 的运行时投影"，不是第 15 个色值：色板仍然只有 [Palette] 里那 14 个，
      * PaletteAuditTest 数的常量一个没多。
@@ -323,7 +324,9 @@ val LocalAccentColor = compositionLocalOf<Color?> { null }
 val LocalFontScale = compositionLocalOf<Float?> { null }
 
 /**
- * 当前强调色：主题覆盖优先，其次是外观设置的运行时值（默认即令牌 [Wear.Palette.Accent]）。
+ * 当前强调色：主题覆盖优先，其次是外观设置的显式覆盖；两者都没有时进入动态取色
+ * （API 33+ 官方 dynamicColorScheme 的 primary），不可用/失败回退 M3 baseline 紫
+ * （算法与记忆见 [MonetAccent]）。硬编码蓝 #4FC3F7 不再参与默认档。
  *
  * 首次读取时把持久化值灌进内存（进程内只做一次），因此冷启动的聊天页也拿得到上次的选择。
  */
@@ -331,7 +334,9 @@ val LocalFontScale = compositionLocalOf<Float?> { null }
 @ReadOnlyComposable
 internal fun resolveAccent(): Color {
     AppearanceBootstrap.ensure(LocalContext.current)
-    return LocalAccentColor.current ?: WearAppearance.accent
+    return LocalAccentColor.current
+        ?: WearAppearance.accentOverride
+        ?: MonetAccent.current(LocalContext.current)
 }
 
 /**

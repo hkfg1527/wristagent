@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
@@ -123,6 +124,9 @@ private const val ApprovalListBlurRadiusPx = 8f
 
 /** 底栏底距：与 [BottomInteractiveBlock] 调用处的 padding(bottom = 12.dp) 对齐。 */
 private val BottomBarBottomInset = 12.dp
+
+/** 底栏在 ChatScreen 里的可保存状态键：输入弹窗期间它整块退场，重挂载时靠这个键还原两翼展开态。 */
+private const val BottomBlockStateKey = "chat_bottom_block"
 
 /**
  * 聊天主界面：只读 [ChatViewModel.uiState] 并回调 ViewModel，不再自己持有会话/执行/审批状态。
@@ -854,8 +858,13 @@ fun ChatScreen(
         // 否则会被底栏容器（58dp 高）压在下面，点击事件全被容器吃掉 —— 这就是"点弧条没反应"的真因。
 
         // ================= 4. 单体演变底栏控制器 =================
-        // 文字输入弹窗是模态：打开时底栏整体退场，避免卡片与主键互相压叠
-        if (!state.draft.isOpen) BottomInteractiveBlock(
+        // 文字输入弹窗是模态：打开时底栏整体退场，避免卡片与主键互相压叠。
+        // 退场 = 本块离开组合：它内部"两翼是否展开"是 rememberSaveable，但只靠 rememberSaveable
+        // 撑不过这次卸载（值随离开组合一起失效）。这里用 SaveableStateHolder 把那份状态寄存在
+        // ChatScreen 这一层：卸载时存、重挂载时还原 —— 从翼打开键盘再取消，翼必须回到原展开位。
+        val bottomBlockStates = rememberSaveableStateHolder()
+        if (!state.draft.isOpen) bottomBlockStates.SaveableStateProvider(BottomBlockStateKey) {
+            BottomInteractiveBlock(
             // 形态只认派生值：底栏不会再被某个写者单独改出"半套"状态
             mode = state.deriveBottomBlockMode(),
             modifier = Modifier
@@ -913,7 +922,8 @@ fun ChatScreen(
             collapseProgress = collapseProgress.value,
             onOrbPressChange = { isOrbPressed = it },
             onCollapsedStripTap = { reportBottomBarEvent(BottomBarEvent.StripTap) }
-        )
+            )
+        }
 
         // 弧条绘在底栏之后：保证它在最上层，热区能真正接到点击
         if (arcP > 0.01f) {

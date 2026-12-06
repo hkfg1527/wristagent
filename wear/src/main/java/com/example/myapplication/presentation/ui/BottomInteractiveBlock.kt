@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -177,14 +178,17 @@ fun BottomInteractiveBlock(
     val isApproval = mode == BottomBlockMode.ACTION_ALLOW
     val isBusy = mode in listOf(BottomBlockMode.RECORDING, BottomBlockMode.THINKING_STOP, BottomBlockMode.ACTION_ALLOW)
 
-    // 分裂展开状态与两翼弹性动量
-    var isSplitExpanded by remember { mutableStateOf(false) }
+    // 分裂展开状态与两翼弹性动量。
+    // 展开状态必须 rememberSaveable：draft.isOpen 期间 ChatScreen 卸载本块（`if (!state.draft.isOpen)`），
+    // 对话框关闭重挂载时由可保存状态还原"翼是否展开"—— 从翼打开键盘再关掉，翼必须还在原位。
+    var isSplitExpanded by rememberSaveable { mutableStateOf(false) }
     // 两翼各持一条进度（0..1，允许弹性过冲）：呼出左先右后错峰 40ms、收回右先左后对称撤退，
     // 错峰表由 [M3eMotionRouting.wingStaggerDelays] 给出（纯函数已测）。位移吃 expressive 空间档
     // （Wear.Motion.expressiveSpatial，M0 javap：0.75/350）—— 位移不是 scale，允许过冲；
     // scale/alpha 分量在绘制处被 clamp 回 0..1，过冲只留在位移上（分流规则，WearTokens.kt:104）。
-    val wingLeftProgress = remember { Animatable(0f) }
-    val wingRightProgress = remember { Animatable(0f) }
+    // 初始值跟着还原后的展开状态走：重挂载首帧翼就位，不播入场动画、不闪一帧空位。
+    val wingLeftProgress = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
+    val wingRightProgress = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
     var wingsMotionJob by remember { mutableStateOf<Job?>(null) }
 
     // 两翼动效的唯一驱动：弹簧规格由分流表 [M3eMotionRouting.springFor] 选出。
@@ -393,10 +397,9 @@ fun BottomInteractiveBlock(
                                 indication = null,
                                 role = Role.Button,
                                 onClick = {
-                                    scope.launch {
-                                        isSplitExpanded = false
-                                        launchWingMotion(false)
-                                    }
+                                    // 缺陷 A：翼点击只打开键盘对话框，不折叠翼膀 ——
+                                    // 对话框打开期间本块被卸载，关闭重挂载时翼保持展开回原位；
+                                    // 主键点击的坍缩行为不动。
                                     onLeftKeyboardClick()
                                 }
                             )
@@ -435,10 +438,9 @@ fun BottomInteractiveBlock(
                                 indication = null,
                                 role = Role.Button,
                                 onClick = {
-                                    scope.launch {
-                                        isSplitExpanded = false
-                                        launchWingMotion(false)
-                                    }
+                                    // 与左翼同一条规矩：翼点击只做它的事（开抽屉），不折叠翼膀。
+                                    // 抽屉是整屏浮层，关掉后翼必须还在原展开位 —— 用户看到的是
+                                    // "按了翼再回来，按钮没了"。主键点击的坍缩行为不动。
                                     onRightActionClick()
                                 }
                             )
