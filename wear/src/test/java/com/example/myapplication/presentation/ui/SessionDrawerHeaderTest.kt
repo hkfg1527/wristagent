@@ -4,9 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 抽屉标题字号的判据：192dp 真表必须降到 14sp，240dp 保持 16sp。
+ * 抽屉标题字号的判据：192dp 真表与 240dp 模拟器都必须降到 14sp。
  *
- * 三角验证：真表宽度（192）、边界两侧（209 / 210）、模拟器宽度（240）四组数据。
+ * 三角验证：真表宽度（192）、模拟器宽度（240）、边界两侧（249 / 250）与非正宽度回退。
  */
 class SessionDrawerHeaderTest {
 
@@ -16,14 +16,15 @@ class SessionDrawerHeaderTest {
     }
 
     @Test
-    fun theBoundaryKeepsTheWideValue() {
-        assertEquals(14f, SessionDrawerHeader.titleFontSizeSp(209f), 0.001f)
-        assertEquals(16f, SessionDrawerHeader.titleFontSizeSp(210f), 0.001f)
+    fun theEmulatorWidthAlsoDropsOneTypeStep() {
+        // 240dp 上 16sp 的「Models & Sessions」实测仍会被截断（r3-emu-drawer3.png）
+        assertEquals(14f, SessionDrawerHeader.titleFontSizeSp(240f), 0.001f)
     }
 
     @Test
-    fun theEmulatorWidthKeepsTheDefaultStep() {
-        assertEquals(16f, SessionDrawerHeader.titleFontSizeSp(240f), 0.001f)
+    fun theBoundaryKeepsTheWideValue() {
+        assertEquals(14f, SessionDrawerHeader.titleFontSizeSp(249f), 0.001f)
+        assertEquals(16f, SessionDrawerHeader.titleFontSizeSp(250f), 0.001f)
     }
 
     @Test

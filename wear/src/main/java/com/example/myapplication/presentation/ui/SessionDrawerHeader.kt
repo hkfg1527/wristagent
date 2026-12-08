@@ -11,8 +11,16 @@ package com.example.myapplication.presentation.ui
  */
 object SessionDrawerHeader {
 
-    /** 低于这个宽度（dp）就是手表窄屏：192dp 真表落在这里，240dp 模拟器不落。 */
-    const val CompactScreenWidthDp = 210f
+    /**
+     * 低于这个宽度（dp）就降一档字号。
+     *
+     * 实测两档都不够用 16sp：
+     * - 192dp 真表：可用 116dp，「模型与会话管理」16sp 就截成「模型与会…」；
+     * - 240dp 模拟器：可用约 146dp，「Models & Sessions」16sp 实测约 148dp，同样截成「Models & Sessio…」
+     *   （`.dsh-shots/r3-emu-drawer3.png`）。
+     * 所以 250dp 以下统一 14sp：中文约 98dp、英文约 129dp，两档都进得去。
+     */
+    const val CompactScreenWidthDp = 250f
 
     /** 标题字号：窄屏 14sp，其余 16sp（= MaterialTheme titleMedium 的默认值）。 */
     fun titleFontSizeSp(screenWidthDp: Float): Float =

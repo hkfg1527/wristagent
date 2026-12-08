@@ -13,6 +13,11 @@
 
 ## [未发布]
 
+### 抽屉标题在 240dp 模拟器上仍被截断（0.0.0.316）
+- `SessionDrawerHeader` 的窄屏阈值从 210dp 提到 250dp：实测「Models & Sessions」在 240dp（可用约 146dp）下 16sp 约需 148dp，仍会截成「Models & Sessio…」；14sp 约 129dp 可完整显示，`r3-emu-drawer4.png` 复测确认。真表 192dp 的「模型与会话管理」保持不变。
+- `SessionDrawerHeaderTest` 数据改为 192 / 240 / 249 / 250 四组（240 现在也必须是 14sp）。
+- 记录阅读镜头跟随失败的排查结论（三次假设全部证伪 + Release 被 R8 剥掉日志，需换 Debug 包定位），详见 `docs/SESSION-2026-12-08-315.md` §3.2。
+
 ### 真表 192dp 首轮验收 + 会话抽屉标题排版修复（0.0.0.315）
 - Pixel Watch 2（`42021RTJWWP97H`，384×384 / 320dpi）重新上线，完成 `0.0.0.314` Release 装机与逐屏验收：迎新 5 页、空态、两翼与融球、文字输入（系统 IME 全屏、自带文本条与发送键，实测输入送达并发出）、设置单胶囊缩框升顶变形、会话抽屉。
 - 修复会话抽屉标题在 192dp 被截成「模型与会…」：标题字号改为按屏宽取档（`SessionDrawerHeader.titleFontSizeSp`，<210dp 用 14sp，其余 16sp），真表实测「模型与会话管理」完整显示；新增 `SessionDrawerHeaderTest` 4 条（192 / 209 / 210 / 240 四组数据）。
