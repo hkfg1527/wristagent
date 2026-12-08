@@ -96,7 +96,8 @@ class SettingsSpecTest {
     fun everyItemAppearsExactlyOnceInSpecOrder() {
         val keys = buildSettingsSections(values()).allItems().map { it.key }
         val expected = listOf(
-            SettingsKey.BASE_URL, SettingsKey.API_KEY, SettingsKey.MODEL, SettingsKey.TIMEOUT,
+            SettingsKey.PROVIDER_PROFILE, SettingsKey.BASE_URL, SettingsKey.API_KEY, SettingsKey.MODEL,
+            SettingsKey.FETCH_MODELS, SettingsKey.MODEL_CONFIG, SettingsKey.TIMEOUT,
             SettingsKey.REQUEST_RETRIES, SettingsKey.WIFI_ONLY, SettingsKey.CONSOLE,
             SettingsKey.MCP_ENABLED, SettingsKey.MCP_ENDPOINT,
             SettingsKey.TEMPERATURE, SettingsKey.TOP_P, SettingsKey.MAX_OUTPUT,
@@ -108,9 +109,10 @@ class SettingsSpecTest {
             SettingsKey.TOOL_WEB_SEARCH,
             SettingsKey.ASR, SettingsKey.AUTO_SPEAK, SettingsKey.TTS_RATE, SettingsKey.TTS_VOLUME,
             SettingsKey.TTS_QUEUE,
-            SettingsKey.STYLE, SettingsKey.ROTARY_GAIN, SettingsKey.HAPTICS,
+            SettingsKey.STYLE, SettingsKey.FONT_SCALE, SettingsKey.ACCENT_PRESET,
+            SettingsKey.ROTARY_GAIN, SettingsKey.HAPTICS,
             SettingsKey.HAPTIC_STRENGTH, SettingsKey.ANIMATIONS, SettingsKey.COMPACT,
-            SettingsKey.MEMORY_ENABLED, SettingsKey.SYSTEM_PROMPT,
+            SettingsKey.MEMORY_ENABLED, SettingsKey.MEMORY_MANAGE, SettingsKey.SYSTEM_PROMPT,
         )
         assertEquals("条目必须与交接文档 §7 一致，且不重不漏", expected, keys)
         assertEquals("枚举里的每个键都必须出现在页面上", SettingsKey.entries.size, keys.size)
@@ -190,6 +192,15 @@ class SettingsSpecTest {
 
         val queue = item(SettingsKey.TTS_QUEUE).control as SettingControl.Choice
         assertEquals(TtsQueueMode.entries.map { it.name }, queue.options.map { it.value })
+
+        val fontScale = item(SettingsKey.FONT_SCALE).control as SettingControl.Choice
+        assertEquals(FontScaleTier.entries.map { it.name }, fontScale.options.map { it.value })
+        assertEquals(FontScaleTier.STANDARD.name, fontScale.current)
+
+        val accent = item(SettingsKey.ACCENT_PRESET).control as SettingControl.Choice
+        assertEquals(listOf("MONET") + AccentPreset.entries.map { it.name }, accent.options.map { it.value })
+        assertEquals("MONET", accent.current)
+        assertTrue("强调色选项必须全部带本地化标签", accent.options.all { it.labelRes != null })
     }
 
     @Test
@@ -360,7 +371,7 @@ class SettingsSpecTest {
         assertEquals(SettingsSectionId.MEMORY, sections.sectionOfKey(SettingsKey.SYSTEM_PROMPT)?.id)
         assertEquals(SettingsSectionId.CONNECTION, sections.sectionOfKey(SettingsKey.API_KEY)?.id)
         assertEquals(SettingsKey.STYLE, sections.itemOf(SettingsKey.STYLE)?.key)
-        assertEquals(38, sections.allItems().size)
+        assertEquals(44, sections.allItems().size)
     }
 
     @Test

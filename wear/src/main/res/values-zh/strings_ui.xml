@@ -5,6 +5,14 @@
         
     <!-- 会话抽屉。 -->
     <string name="ui_drawer_title">模型与会话管理</string>
+    <string name="ui_drawer_section_compact">上下文压缩</string>
+    <string name="ui_drawer_compact_now">立即压缩</string>
+    <string name="ui_drawer_section_models">模型管理</string>
+    <string name="ui_drawer_section_sessions">会话管理</string>
+    <string name="ui_compact_success">上下文已压缩</string>
+    <string name="ui_compact_skipped">当前对话无需压缩</string>
+    <string name="ui_compact_busy">请等当前回复结束后再压缩</string>
+    <string name="ui_compact_failed">压缩失败：%1$s</string>
     <string name="ui_drawer_current_model">当前模型</string>
     <string name="ui_drawer_model_count_tap_expand">共 %1$d 个 · 点按切换</string>
     <string name="ui_drawer_model_count_tap_collapse">共 %1$d 个 · 点按收起</string>

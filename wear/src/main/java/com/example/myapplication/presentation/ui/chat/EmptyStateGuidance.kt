@@ -53,12 +53,12 @@ object EmptyStatePolicy {
     fun resolve(items: List<RenderableConversationItem>, apiKeySet: Boolean): EmptyStateGuidance {
         if (!isGreetingOnly(items)) return EmptyStateGuidance.Hidden
         return EmptyStateGuidance(
-            entriesVisible = true,
+            entriesVisible = false,
             connectionWarningVisible = !apiKeySet,
         )
     }
 
-    /** 未保存过滚动位置且当前为空态时，首屏应锚在第 0 项（问候卡）而非末尾入口卡。 */
+    /** 未保存过滚动位置且当前为空态时，首屏应锚在第 0 项（问候卡）。 */
     fun initialCenterItemIndex(savedIndex: Int, guidance: EmptyStateGuidance): Int =
-        if (savedIndex == Int.MAX_VALUE && guidance.entriesVisible) 0 else savedIndex
+        if (savedIndex == Int.MAX_VALUE && (guidance.entriesVisible || guidance.connectionWarningVisible)) 0 else savedIndex
 }

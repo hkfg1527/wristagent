@@ -79,12 +79,30 @@ sealed interface SettingControl {
 
     /** 选项项（当前值 + 候选）。 */
     data class Choice(val current: String, val options: List<ChoiceOption>) : SettingControl
+
+    /** 单模型能力与采样参数覆盖。 */
+    data class ModelTuning(
+        val modelId: String,
+        val supportsToolCall: Boolean,
+        val supportsVision: Boolean,
+        val supportsThinking: Boolean,
+        val effort: ReasoningEffort,
+        val tempOverride: Float?,
+        val topPOverride: Float?,
+    ) : SettingControl
+
+    /** 触发型动作行（如拉取远端模型列表）。 */
+    data class Action(val actionId: String, val statusLabel: String) : SettingControl
+
+    /** 长期记忆条目管理入口。 */
+    data class MemoryList(val count: Int) : SettingControl
 }
 
-/** 选项：值是真存储值，标签优先用资源（模型名这类没有资源，直接用值本身）。 */
+/** 选项：值是真存储值，标签优先用资源，其次用动态文案，都没有直接用值本身。 */
 data class ChoiceOption(
     val value: String,
     @StringRes val labelRes: Int? = null,
+    val label: String? = null,
 )
 
 /**
@@ -94,9 +112,12 @@ data class ChoiceOption(
  * 是最难适应的那种改动。
  */
 enum class SettingsKey {
+    PROVIDER_PROFILE,
     BASE_URL,
     API_KEY,
     MODEL,
+    FETCH_MODELS,
+    MODEL_CONFIG,
     TIMEOUT,
     REQUEST_RETRIES,
     WIFI_ONLY,
@@ -131,6 +152,8 @@ enum class SettingsKey {
     TTS_QUEUE,
 
     STYLE,
+    FONT_SCALE,
+    ACCENT_PRESET,
     ROTARY_GAIN,
     HAPTICS,
     HAPTIC_STRENGTH,
@@ -138,6 +161,7 @@ enum class SettingsKey {
     COMPACT,
 
     MEMORY_ENABLED,
+    MEMORY_MANAGE,
     SYSTEM_PROMPT,
 }
 
@@ -232,6 +256,18 @@ data class SettingsValues(
     val compact: Boolean,
     val memoryEnabled: Boolean,
     val systemPrompt: String,
+    val activeProviderProfileId: String = "",
+    val providerProfileOptions: List<ChoiceOption> = emptyList(),
+    val fetchModelsStatus: String = "",
+    val modelSupportsToolCall: Boolean = true,
+    val modelSupportsVision: Boolean = false,
+    val modelSupportsThinking: Boolean = false,
+    val modelReasoningEffort: ReasoningEffort = ReasoningEffort.MEDIUM,
+    val modelTempOverride: Float? = null,
+    val modelTopPOverride: Float? = null,
+    val fontScaleTier: FontScaleTier = FontScaleTier.STANDARD,
+    val accentPreset: String = "MONET",
+    val memoryEntryCount: Int = 0,
 )
 
 /** 数值格式化：固定小数位后去掉末尾的 0 与小数点（0.70 → 0.7，1.00 → 1）。 */
@@ -317,6 +353,12 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
         SettingsSectionId.CONNECTION,
         listOf(
             SettingItem(
+                SettingsKey.PROVIDER_PROFILE,
+                R.string.settings_row_provider_profile,
+                R.string.settings_summary_provider_profile,
+                SettingControl.Choice(values.activeProviderProfileId, values.providerProfileOptions),
+            ),
+            SettingItem(
                 SettingsKey.BASE_URL,
                 R.string.settings_row_base_url,
                 R.string.settings_summary_base_url,
@@ -336,6 +378,26 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 R.string.settings_row_model,
                 R.string.settings_summary_model,
                 SettingControl.Choice(values.modelName, values.modelOptions.map { ChoiceOption(it) }),
+            ),
+            SettingItem(
+                SettingsKey.FETCH_MODELS,
+                R.string.settings_row_fetch_models,
+                R.string.settings_summary_fetch_models,
+                SettingControl.Action(actionId = "fetch_models", statusLabel = values.fetchModelsStatus),
+            ),
+            SettingItem(
+                SettingsKey.MODEL_CONFIG,
+                R.string.settings_row_model_config,
+                R.string.settings_summary_model_config,
+                SettingControl.ModelTuning(
+                    modelId = values.modelName,
+                    supportsToolCall = values.modelSupportsToolCall,
+                    supportsVision = values.modelSupportsVision,
+                    supportsThinking = values.modelSupportsThinking,
+                    effort = values.modelReasoningEffort,
+                    tempOverride = values.modelTempOverride,
+                    topPOverride = values.modelTopPOverride,
+                ),
             ),
             SettingItem(
                 SettingsKey.TIMEOUT,
@@ -616,6 +678,25 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 ),
             ),
             SettingItem(
+                SettingsKey.FONT_SCALE,
+                R.string.settings_row_font_scale,
+                R.string.settings_summary_font_scale,
+                SettingControl.Choice(
+                    values.fontScaleTier.name,
+                    FontScaleTier.entries.map { ChoiceOption(it.name, it.labelRes) },
+                ),
+            ),
+            SettingItem(
+                SettingsKey.ACCENT_PRESET,
+                R.string.settings_row_accent_preset,
+                R.string.settings_summary_accent_preset,
+                SettingControl.Choice(
+                    values.accentPreset,
+                    listOf(ChoiceOption("MONET", R.string.settings_accent_monet)) +
+                        AccentPreset.entries.map { ChoiceOption(it.name, it.labelRes) },
+                ),
+            ),
+            SettingItem(
                 SettingsKey.ROTARY_GAIN,
                 R.string.settings_row_rotary_gain,
                 R.string.settings_summary_rotary_gain,
@@ -663,6 +744,12 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 R.string.settings_row_memory_enabled,
                 R.string.settings_summary_memory_enabled,
                 SettingControl.Toggle(values.memoryEnabled),
+            ),
+            SettingItem(
+                SettingsKey.MEMORY_MANAGE,
+                R.string.settings_row_memory_manage,
+                R.string.settings_summary_memory_manage,
+                SettingControl.MemoryList(count = values.memoryEntryCount),
             ),
             SettingItem(
                 SettingsKey.SYSTEM_PROMPT,

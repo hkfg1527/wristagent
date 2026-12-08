@@ -132,6 +132,22 @@ internal val CollapsedStripCorner = 4.dp
 internal val IdleBlockHeight = 58.dp
 
 /**
+ * 底栏主球与两翼的视觉尺寸度量（与触控热区解耦，纯函数可单测）。
+ * 保持触控命中框与 [WingContainerTransformMath.WingCenterOffsetXDp] 不变，
+ * 收紧视觉直径以确保展开后球翼间拥有清晰可见的净空隙。
+ */
+internal object BottomBarVisualMetrics {
+    val OrbVisualDiameter: Dp = 42.dp
+    val WingVisualDiameter: Dp = 36.dp
+
+    val orbVisualRadiusDp: Float get() = OrbVisualDiameter.value / 2f
+    val wingVisualRadiusDp: Float get() = WingVisualDiameter.value / 2f
+
+    fun visualGapDp(wingCenterOffsetDp: Dp = WingContainerTransformMath.WingCenterOffsetXDp): Float =
+        wingCenterOffsetDp.value - orbVisualRadiusDp - wingVisualRadiusDp
+}
+
+/**
  * 审批态底栏高度：轨道贴顶、[Wear.Size.BottomBarReserve] 再收 [Wear.Space.Md]。
  * 480px/2.0 密度下屏高 240dp、圆心 120dp，底栏顶边落在 240−12−64=164dp，
  * 32dp 胶囊居中于 44dp 热区后占 170dp..202dp，弦长 2√(120²−82²)≈175dp；
@@ -205,10 +221,44 @@ fun BottomInteractiveBlock(
 
     LaunchedEffect(isSplitExpanded, animationsEnabled) {
         val transitioningToOpen = isSplitExpanded && !prevExpandedForBead
+        val transitioningToClose = !isSplitExpanded && prevExpandedForBead
         prevExpandedForBead = isSplitExpanded
         if (!isSplitExpanded) {
-            leftBeadProgress.snapTo(0f)
-            rightBeadProgress.snapTo(0f)
+            if (!transitioningToClose || !animationsEnabled) {
+                leftBeadProgress.snapTo(0f)
+                rightBeadProgress.snapTo(0f)
+                return@LaunchedEffect
+            }
+            // 反向合拢：不立刻 snapTo(0f) 熄灭液滴，等翼收回经过连接区时再触发逆向拉丝融合，收尾归零
+            val beadSpring = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+            launch {
+                snapshotFlow { wingLeftProgress.value }
+                    .filter { it <= MetaballFieldMath.REVERSE_MERGE_ENTER_PROGRESS }
+                    .first()
+                val animJob = launch {
+                    leftBeadProgress.snapTo(0f)
+                    leftBeadProgress.animateTo(targetValue = 1f, animationSpec = beadSpring)
+                }
+                snapshotFlow { wingLeftProgress.value }
+                    .filter { it <= 0.02f }
+                    .first()
+                animJob.cancel()
+                leftBeadProgress.snapTo(0f)
+            }
+            launch {
+                snapshotFlow { wingRightProgress.value }
+                    .filter { it <= MetaballFieldMath.REVERSE_MERGE_ENTER_PROGRESS }
+                    .first()
+                val animJob = launch {
+                    rightBeadProgress.snapTo(0f)
+                    rightBeadProgress.animateTo(targetValue = 1f, animationSpec = beadSpring)
+                }
+                snapshotFlow { wingRightProgress.value }
+                    .filter { it <= 0.02f }
+                    .first()
+                animJob.cancel()
+                rightBeadProgress.snapTo(0f)
+            }
             return@LaunchedEffect
         }
         // 重挂载恢复已展开态时不重播断桥卫星珠，防止关闭弹窗时底栏闪出回吸波
@@ -442,9 +492,14 @@ fun BottomInteractiveBlock(
             // ================= 绒球/融球底层连线（画在两翼与主键下方，纯 SDF 无 blur） =================
             val collapseFracForMetaball = collapseProgress.coerceIn(0f, 1f).let { it * it }
             if (blockSizePx.width > 0 && blockSizePx.height > 0) {
-                val orbRadiusPx = with(density) { (Wear.Size.Orb / 2).toPx() } * collapseFracForMetaball
-                val wingRadiusPx = with(density) { (Wear.Size.Touch / 2).toPx() }
+                val orbRadiusPx =
+                    with(density) { (BottomBarVisualMetrics.OrbVisualDiameter / 2).toPx() } *
+                        collapseFracForMetaball
+                val wingRadiusPx =
+                    with(density) { (BottomBarVisualMetrics.WingVisualDiameter / 2).toPx() }
                 val wingOffsetPx = with(density) { WingContainerTransformMath.WingCenterOffsetXDp.toPx() }
+                val isCollapsingWings = !isSplitExpanded &&
+                    (wingLeftProgress.value > 0.02f || wingRightProgress.value > 0.02f)
                 val metaballSnapshot = MetaballFieldMath.evaluate(
                     centerX = blockSizePx.width / 2f,
                     centerY = blockSizePx.height / 2f,
@@ -456,6 +511,7 @@ fun BottomInteractiveBlock(
                     leftBeadProgress = if (suppressLeftWing) 1f else leftBeadProgress.value,
                     rightBeadProgress = rightBeadProgress.value,
                     animationsEnabled = animationsEnabled && !isBusy && collapseFracForMetaball > 0.8f,
+                    collapsing = isCollapsingWings,
                 )
                 MetaballLayer(
                     snapshot = metaballSnapshot,
@@ -499,10 +555,10 @@ fun BottomInteractiveBlock(
                             .semantics { contentDescription = leftWingDescription },
                         contentAlignment = Alignment.Center
                     ) {
-                        // 内层只负责**视觉**（缩放/透明度），不参与命中判定；形变期间隐藏静翼
+                        // 内层只负责**视觉**（直径收紧到 WingVisualDiameter，命中区仍是外层 Touch），形变期间隐藏静翼
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .size(BottomBarVisualMetrics.WingVisualDiameter)
                                 .graphicsLayer {
                                     scaleX = 0.4f + 0.6f * leftAlpha
                                     scaleY = 0.4f + 0.6f * leftAlpha
@@ -541,9 +597,9 @@ fun BottomInteractiveBlock(
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
-                            // 视觉层：缩放/透明度只影响画面，命中区仍是完整 Touch（见左翼注释）
+                            // 视觉层：直径收紧到 WingVisualDiameter 留出融球净空隙，命中区仍是外层完整 Touch
                             modifier = Modifier
-                                .fillMaxSize()
+                                .size(BottomBarVisualMetrics.WingVisualDiameter)
                                 .graphicsLayer {
                                     scaleX = 0.4f + 0.6f * rightAlpha
                                     scaleY = 0.4f + 0.6f * rightAlpha
@@ -569,21 +625,16 @@ fun BottomInteractiveBlock(
             // 收起态（< 0.5）时触摸归贴底白条：主键只剩 56×8dp 的视觉条，
             // 但它的手势节点原本常驻，会和白条热区同时命中 —— 于是"展开底栏"和"开始录音"一起发生。
             val isCollapsed = collapseFraction < 0.5f
-            val keyWidth = lerpDp(CollapsedStripWidth, capsuleWidth, collapseFraction)
-            val keyHeight = lerpDp(CollapsedStripHeight, Wear.Size.Orb, collapseFraction)
-            val keyCorner = lerpDp(CollapsedStripCorner, Wear.Size.Orb / 2, collapseFraction)
+            val touchWidth = lerpDp(CollapsedStripWidth, capsuleWidth, collapseFraction)
+            val touchHeight = lerpDp(CollapsedStripHeight, Wear.Size.Orb, collapseFraction)
+            val orbVisualTargetWidth = (capsuleWidth - (Wear.Size.Orb - BottomBarVisualMetrics.OrbVisualDiameter))
+                .coerceAtLeast(BottomBarVisualMetrics.OrbVisualDiameter)
+            val keyWidth = lerpDp(CollapsedStripWidth, orbVisualTargetWidth, collapseFraction)
+            val keyHeight = lerpDp(CollapsedStripHeight, BottomBarVisualMetrics.OrbVisualDiameter, collapseFraction)
+            val keyCorner = lerpDp(CollapsedStripCorner, BottomBarVisualMetrics.OrbVisualDiameter / 2, collapseFraction)
             Box(
                 modifier = Modifier
-                    .scale(orbScaleAnim)
-                    .size(keyWidth, keyHeight)
-                    // 收起态（collapseFraction→0）由 ChatScreen 画贴底弧线，这里的实心块淡出，只保留热区
-                    .shadow(elevation = 8.dp * collapseFraction, shape = RoundedCornerShape(keyCorner))
-                    .clip(RoundedCornerShape(keyCorner))
-                    // 静息用 Orb（暗于正文），只有「此刻在录」才提亮到正文白：亮 = 现在可以动作
-                    .background(
-                        (if (mode == BottomBlockMode.RECORDING) Wear.Palette.TextPrimary else Wear.Palette.Orb)
-                            .copy(alpha = collapseFraction)
-                    )
+                    .size(touchWidth, touchHeight)
                     .pointerInput(isSplitExpanded, isCollapsed) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -672,6 +723,20 @@ fun BottomInteractiveBlock(
                     },
                 contentAlignment = Alignment.Center
             ) {
+                Box(
+                    modifier = Modifier
+                        .scale(orbScaleAnim)
+                        .size(keyWidth, keyHeight)
+                        // 收起态（collapseFraction→0）由 ChatScreen 画贴底弧线，这里的实心块淡出，只保留热区
+                        .shadow(elevation = 8.dp * collapseFraction, shape = RoundedCornerShape(keyCorner))
+                        .clip(RoundedCornerShape(keyCorner))
+                        // 静息用 Orb（暗于正文），只有「此刻在录」才提亮到正文白：亮 = 现在可以动作
+                        .background(
+                            (if (mode == BottomBlockMode.RECORDING) Wear.Palette.TextPrimary else Wear.Palette.Orb)
+                                .copy(alpha = collapseFraction)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
                 // 图标随收起进度淡出并缩到 0.6：小条上不残留任何图形
                 Box(
                     modifier = Modifier
@@ -736,6 +801,7 @@ fun BottomInteractiveBlock(
                             style = Stroke(width = strokePx, cap = StrokeCap.Round)
                         )
                     }
+                }
                 }
             }
 

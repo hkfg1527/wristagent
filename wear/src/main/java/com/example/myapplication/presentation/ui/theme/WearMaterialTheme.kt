@@ -1,16 +1,21 @@
 package com.example.myapplication.presentation.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.MotionScheme
 import androidx.wear.compose.material3.Shapes
 import androidx.wear.compose.material3.Typography
+import androidx.wear.compose.material3.dynamicColorScheme
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 
 /**
  * Wear Material3 配色：每个槽位都映射自 [Wear.Palette] 令牌。
@@ -109,6 +114,150 @@ fun ColorScheme.withAccent(accent: Color): ColorScheme {
 }
 
 /**
+ * 基于 [base] 派生 Monet 配色：保持 OLED 纯黑背景，从 [dynamicScheme]（若可用且同主色）与 [accent]
+ * 调和出高饱和度的容器与表面阶梯（替代静态冷灰 `#0D1014`/`#1B212A`）。
+ */
+fun monetSchemeOf(
+    base: ColorScheme,
+    accent: Color,
+    dynamicScheme: ColorScheme? = null,
+): ColorScheme {
+    val fallbackPrimaryContainer = tonalAccentColor(accent, value = 0.34f, saturationFloor = 0.50f)
+    val fallbackSecondaryContainer = tonalAccentColor(accent, value = 0.29f, saturationFloor = 0.46f, hueShiftDeg = 16f)
+    val fallbackTertiaryContainer = tonalAccentColor(accent, value = 0.29f, saturationFloor = 0.48f, hueShiftDeg = 60f)
+    val fallbackSurfaceLow = tonalAccentColor(accent, value = 0.15f, saturationFloor = 0.45f)
+    val fallbackSurface = tonalAccentColor(accent, value = 0.21f, saturationFloor = 0.45f)
+    val fallbackSurfaceHigh = tonalAccentColor(accent, value = 0.28f, saturationFloor = 0.45f)
+
+    val activeDynamic = dynamicScheme?.takeIf { it.primary == accent }
+
+    val surfaceLow = if (activeDynamic != null) {
+        harmonizeDynamicSlot(activeDynamic.surfaceContainerLow, fallbackSurfaceLow)
+    } else {
+        fallbackSurfaceLow
+    }
+    val surfaceMid = if (activeDynamic != null) {
+        harmonizeDynamicSlot(activeDynamic.surfaceContainer, fallbackSurface)
+    } else {
+        fallbackSurface
+    }
+    val surfaceHigh = if (activeDynamic != null) {
+        harmonizeDynamicSlot(activeDynamic.surfaceContainerHigh, fallbackSurfaceHigh)
+    } else {
+        fallbackSurfaceHigh
+    }
+    val primaryContainer = if (activeDynamic != null) {
+        harmonizeDynamicSlot(activeDynamic.primaryContainer, fallbackPrimaryContainer)
+    } else {
+        fallbackPrimaryContainer
+    }
+    val secondaryContainer = if (activeDynamic != null) {
+        harmonizeDynamicSlot(activeDynamic.secondaryContainer, fallbackSecondaryContainer)
+    } else {
+        fallbackSecondaryContainer
+    }
+    val tertiaryContainer = if (activeDynamic != null) {
+        harmonizeDynamicSlot(activeDynamic.tertiaryContainer, fallbackTertiaryContainer)
+    } else {
+        fallbackTertiaryContainer
+    }
+
+    val (orderedLow, orderedMid, orderedHigh) = if (
+        surfaceLow.luminance() < surfaceMid.luminance() &&
+        surfaceMid.luminance() < surfaceHigh.luminance()
+    ) {
+        Triple(surfaceLow, surfaceMid, surfaceHigh)
+    } else {
+        Triple(fallbackSurfaceLow, fallbackSurface, fallbackSurfaceHigh)
+    }
+
+    return base.copy(
+        primary = accent,
+        primaryDim = accentSurfaceOf(accent),
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = accent,
+        secondary = if (activeDynamic != null && activeDynamic.secondary != Color.Unspecified) {
+            activeDynamic.secondary
+        } else {
+            tonalAccentColor(accent, value = 0.80f, saturationFloor = 0.30f, hueShiftDeg = 16f)
+        },
+        secondaryDim = fallbackSecondaryContainer,
+        secondaryContainer = secondaryContainer,
+        tertiary = if (activeDynamic != null && activeDynamic.tertiary != Color.Unspecified) {
+            activeDynamic.tertiary
+        } else {
+            tonalAccentColor(accent, value = 0.80f, saturationFloor = 0.35f, hueShiftDeg = 60f)
+        },
+        tertiaryDim = fallbackTertiaryContainer,
+        tertiaryContainer = tertiaryContainer,
+        surfaceContainerLow = orderedLow,
+        surfaceContainer = orderedMid,
+        surfaceContainerHigh = orderedHigh,
+        background = Wear.Palette.Bg,
+    )
+}
+
+private fun harmonizeDynamicSlot(candidate: Color, fallback: Color): Color =
+    if (candidate != Color.Unspecified && candidate != Wear.Palette.Bg && hsvSaturationOf(candidate) >= 0.25f) {
+        candidate
+    } else {
+        fallback
+    }
+
+private fun hsvSaturationOf(color: Color): Float {
+    val max = maxOf(color.red, color.green, color.blue)
+    val min = minOf(color.red, color.green, color.blue)
+    return if (max <= 0f) 0f else (max - min) / max
+}
+
+private fun tonalAccentColor(
+    accent: Color,
+    value: Float,
+    saturationFloor: Float,
+    hueShiftDeg: Float = 0f,
+): Color {
+    val r = accent.red
+    val g = accent.green
+    val b = accent.blue
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val v = value.coerceIn(0.05f, 0.95f)
+    if (delta < 1e-4f || max <= 0f) {
+        return Color(red = v, green = v, blue = v, alpha = 1f)
+    }
+    val rawHue = when (max) {
+        r -> 60f * (((g - b) / delta) + (if (g < b) 6f else 0f))
+        g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }
+    val hue = ((rawHue + hueShiftDeg) % 360f + 360f) % 360f
+    val sat = maxOf(delta / max, saturationFloor).coerceIn(0f, 0.88f)
+    return hsvToRgbColor(hue, sat, v)
+}
+
+private fun hsvToRgbColor(hue: Float, saturation: Float, value: Float): Color {
+    val c = value * saturation
+    val hp = hue / 60f
+    val x = c * (1f - abs(hp % 2f - 1f))
+    val m = value - c
+    val (r1, g1, b1) = when {
+        hp < 1f -> Triple(c, x, 0f)
+        hp < 2f -> Triple(x, c, 0f)
+        hp < 3f -> Triple(0f, c, x)
+        hp < 4f -> Triple(0f, x, c)
+        hp < 5f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(
+        red = (r1 + m).coerceIn(0f, 1f),
+        green = (g1 + m).coerceIn(0f, 1f),
+        blue = (b1 + m).coerceIn(0f, 1f),
+        alpha = 1f,
+    )
+}
+
+/**
  * 设置页的 M3 主题壳：把令牌配色、官方字号阶梯与两档圆角一并灌进 [MaterialTheme]，
  * 并把运行时强调色 / 字号档作为可覆盖点下发（[LocalAccentColor] / [LocalFontScale]）。
  *
@@ -117,16 +266,28 @@ fun ColorScheme.withAccent(accent: Color): ColorScheme {
  */
 @Composable
 fun WearMaterialTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
     val accent = resolveAccent()
     val fontScale = resolveFontScale()
+    val dynamicScheme = remember(context) {
+        if (dynamicAccentAvailable(Build.VERSION.SDK_INT)) {
+            try {
+                dynamicColorScheme(context)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+    }
     CompositionLocalProvider(
         LocalAccentColor provides accent,
         LocalFontScale provides fontScale
     ) {
         // 纸感档已随旧设置页 UI 删除，这里不再按风格切色板：全局只有一套暗色 scheme。
         MaterialTheme(
-            colorScheme = remember(accent) {
-                WearMaterialColorScheme.withAccent(accent)
+            colorScheme = remember(accent, dynamicScheme) {
+                monetSchemeOf(WearMaterialColorScheme, accent, dynamicScheme)
             },
             typography = WearTypography,
             shapes = WearShapes,

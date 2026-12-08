@@ -1,8 +1,14 @@
 package com.example.myapplication.presentation.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,36 +18,45 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.presentation.RotaryBus
 
 /** M3E 页的表冠阀门持有者：与终端页互斥地各自持有，退出必须释放。 */
 private const val M3EValveOwner = "settings-m3e"
 
-/** 三层路由：分区列表 → 分区内的行 → 单项详情页。internal 是为了路由初始化的单测（SettingsDeepJumpTest）。 */
+/** 三层路由：分区列表 → 分区内的行 → 单项详情页。 */
 internal sealed interface M3ERoute {
     data object Sections : M3ERoute
     data class Section(val id: SettingsSectionId) : M3ERoute
     data class Detail(val key: SettingsKey) : M3ERoute
 }
 
-/**
- * 深跳初始化（纯函数）：null = 根页；传分区 id = 直接落到该分区。
- *
- * 深跳从 Section 层开始意味着第一层分区卡的 sharedBounds 起点**不存在** —— 官方共享元素
- * 对无配对侧不做动画、直接绘制，这里不做查表也不做 assert（分区真不存在时渲染层会兜底回根页，
- * 见 Section 分支的 `section == null`）。测试见 SettingsDeepJumpTest。
- */
 internal fun initialRouteFor(initialSection: SettingsSectionId?): M3ERoute =
     if (initialSection == null) M3ERoute.Sections else M3ERoute.Section(initialSection)
 
-/** 路由深度，喂给 [routeMotion] 判层间方向。 */
 private fun M3ERoute.depth(): Int = when (this) {
     M3ERoute.Sections -> SettingsRouteDepth.Sections
     is M3ERoute.Section -> SettingsRouteDepth.Section
@@ -49,49 +64,34 @@ private fun M3ERoute.depth(): Int = when (this) {
 }
 
 /**
- * 官方 M3E 外观的设置页。
- *
- * 滚动、圆屏收边、逐行入场**全部复用 `presentation/ui/scroll/SilkyScroll.kt`**：
- * 那套是上一阶段在真机上反复调出来、手感已被认可的实现 —— `silkyRotary` 把表冠接到列表上，
- * `CircleFit` 只缩一次，`silkyRow` 负责错峰入场与边缘淡出。设置页只负责"画什么行"。
- *
- * 三层用同一个骨架（见 [SettingsScreenScaffold]），于是返回键、滚动指示器、顶部时间、
- * contentPadding、表冠手感在"分区列表 / 分区 / 详情页"之间完全一致。
+ * 官方 M3E 外观的设置页（莫奈动态色彩 + 60fps 单胶囊 GPU 变形 + 触摸/表冠双模曲线）。
  */
 @Composable
 fun M3ESettingsScreen(
     store: SettingsStore,
     onBack: () -> Unit,
-    /** 深跳参数（R2-1）：null = 根页（手势/抽屉入口，行为不变）；非空 = 直接落到对应分区。 */
     initialSection: SettingsSectionId? = null,
 ) {
+    val context = LocalContext.current
     var values by remember { mutableStateOf(store.snapshot()) }
     val sections = remember(values) { buildSettingsSections(values) }
-    // 路由初始化走 [initialRouteFor]（纯函数）；remember 以 initialSection 为 key，
-    // 重新进入设置页换深跳目标时也会以新目标开页。
     var route by remember(initialSection) { mutableStateOf(initialRouteFor(initialSection)) }
-    // 第一层的列表状态提到这里：手势要在**起手那一刻**判断"列表是否已在顶部"，
-    // 而那个判断发生在页面之外（见 settingsGestureBack 的 isAtTop）。
     val sectionsState = rememberTransformingLazyColumnState()
     val pullProgress = remember { mutableFloatStateOf(0f) }
+    var pillOrigin by remember { mutableStateOf<PillMorphOrigin?>(null) }
+    val pillController = remember { PillMorphController() }
 
     fun refresh() {
         values = store.snapshot()
     }
 
-    // 控制台的地址与访问码是**运行时事实**（服务可能刚起来、端口可能刚从 8080 漂到 8081），
-    // 而这份快照平时只在用户操作后重取。层级一变就补取一次：进入「网页控制台」详情页时
-    // 看到的一定是当下的真实值，不必靠"再拨一下开关"把它刷新出来。
     LaunchedEffect(route) { refresh() }
 
-    // 阀门只是为了"这一页在时，Activity 层送来的表冠增量别漏到聊天页"。
-    // 真正驱动滚动的是 silkyRotary（官方 rotaryScrollable + 吸附）。
     DisposableEffect(Unit) {
         RotaryBus.acquire(M3EValveOwner)
         onDispose { RotaryBus.release(M3EValveOwner) }
     }
 
-    // 返回动作只有一个：物理返回键、标题胶囊点击、左滑、顶部猛下滑都收敛到这里。
     val goBack: () -> Unit = {
         route = when (val current = route) {
             M3ERoute.Sections -> {
@@ -105,30 +105,34 @@ fun M3ESettingsScreen(
     }
     BackHandler(onBack = goBack)
 
-    // 手势挂在 SettingsRouteHost 的**外层**（它把这个 modifier 传给 SharedTransitionLayout）。
-    // 不能挂进 content：AnimatedContent 在转场期间会同时保留出、入两页、content 被调用两次，
-    // 手势节点会重复注册，一次左滑触发两次返回。
     SettingsRouteHost(
         target = route,
         modifier = Modifier
             .fillMaxSize()
             .settingsGestureBack(
                 enabled = true,
-                // 下拉退出只在第一层、且列表已在顶部时成立；其余层级一律 false。
                 isAtTop = { route == M3ERoute.Sections && !sectionsState.canScrollBackward },
                 onBack = goBack,
                 pullProgress = pullProgress,
             ),
         motionOf = { from, to -> routeMotion(from.depth(), to.depth()) },
-    ) { current, scope ->
+        pillOrigin = pillOrigin,
+        sectionIdOf = { r -> (r as? M3ERoute.Section)?.id },
+        isSectionsRoot = { r -> r is M3ERoute.Sections },
+        pillController = pillController,
+    ) { current ->
         when (current) {
             M3ERoute.Sections -> M3ESectionsPage(
                 sections = sections,
+                values = values,
                 state = sectionsState,
                 pullProgress = pullProgress,
-                onOpen = { route = M3ERoute.Section(it) },
+                pillController = pillController,
+                onOpen = { sectionId, origin ->
+                    pillOrigin = origin
+                    route = M3ERoute.Section(sectionId)
+                },
                 onBack = onBack,
-                scope = scope,
             )
 
             is M3ERoute.Section -> {
@@ -138,13 +142,13 @@ fun M3ESettingsScreen(
                 } else {
                     M3ESectionPage(
                         section = section,
+                        pillController = pillController,
                         onToggle = { key, on ->
                             store.applyToggle(key, on)
                             refresh()
                         },
                         onOpenDetail = { route = M3ERoute.Detail(it) },
                         onBack = { route = M3ERoute.Sections },
-                        scope = scope,
                     )
                 }
             }
@@ -173,7 +177,27 @@ fun M3ESettingsScreen(
                             item = item,
                             control = control,
                             onPick = { picked ->
-                                store.applyChoice(item.key, picked)
+                                when (item.key) {
+                                    SettingsKey.FONT_SCALE -> {
+                                        FontScaleTier.entries.firstOrNull { it.name == picked }
+                                            ?.let { applyFontScaleTier(context, it) }
+                                        store.applyChoice(item.key, picked)
+                                    }
+                                    SettingsKey.ACCENT_PRESET -> {
+                                        if (picked == "MONET") {
+                                            applyMonetAccent(context)
+                                        } else {
+                                            AccentPreset.entries.firstOrNull { it.name == picked }
+                                                ?.let { applyAccentPreset(context, it) }
+                                        }
+                                        store.applyChoice(item.key, picked)
+                                    }
+                                    SettingsKey.PROVIDER_PROFILE -> {
+                                        store.applyChoice(item.key, picked)
+                                        store.applyProviderProfile(picked)
+                                    }
+                                    else -> store.applyChoice(item.key, picked)
+                                }
                                 refresh()
                                 back()
                             },
@@ -191,7 +215,6 @@ fun M3ESettingsScreen(
                         )
 
                         is SettingControl.Toggle -> {
-                            // 开关没有详情页：它只有一个值，行上就能拨
                             route = sections.sectionOfKey(item.key)?.let { M3ERoute.Section(it.id) }
                                 ?: M3ERoute.Sections
                         }
@@ -201,6 +224,52 @@ fun M3ESettingsScreen(
                             control = control,
                             onBack = back,
                         )
+
+                        is SettingControl.ModelTuning -> M3EModelTuningPage(
+                            item = item,
+                            control = control,
+                            onSaveTuning = { next ->
+                                store.saveModelConfig(next)
+                                refresh()
+                            },
+                            onBack = back,
+                        )
+
+                        is SettingControl.Action -> M3EActionPage(
+                            item = item,
+                            control = control,
+                            onFetchModels = {
+                                val outcome = store.fetchRemoteModels()
+                                refresh()
+                                outcome
+                            },
+                            onSelectModel = { modelId ->
+                                store.applyChoice(SettingsKey.MODEL, modelId)
+                                refresh()
+                            },
+                            onBack = back,
+                        )
+
+                        is SettingControl.MemoryList -> M3EMemoryListPage(
+                            item = item,
+                            initialEntries = store.listMemoryEntries(),
+                            onLoadEntries = { store.listMemoryEntries() },
+                            onAddEntry = { text ->
+                                val created = store.addMemoryEntry(text)
+                                refresh()
+                                created
+                            },
+                            onDeleteEntry = { id ->
+                                val deleted = store.deleteMemoryEntry(id)
+                                refresh()
+                                deleted
+                            },
+                            onClearOnlyMemory = {
+                                store.clearOnlyMemory()
+                                refresh()
+                            },
+                            onBack = back,
+                        )
                     }
                 }
             }
@@ -208,18 +277,20 @@ fun M3ESettingsScreen(
     }
 }
 
-/** 第一层：分区列表。每张卡一个分区，右侧是条目数。卡就是变形元素的起点。 */
+/** 第一层：莫奈富视觉分区列表。 */
 @Composable
 private fun M3ESectionsPage(
     sections: List<SettingSection>,
+    values: SettingsValues,
     state: TransformingLazyColumnState,
     pullProgress: MutableFloatState,
-    onOpen: (SettingsSectionId) -> Unit,
+    pillController: PillMorphController,
+    onOpen: (SettingsSectionId, PillMorphOrigin) -> Unit,
     onBack: () -> Unit,
-    scope: SettingsSharedScope?,
 ) {
+    val sectionBounds = remember { mutableMapOf<SettingsSectionId, Rect>() }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // 首屏居中垫高：让首张分区卡（「连接」）进入设置时精确落于屏心，不卡在两张卡的接缝之间。
         SettingsScreenScaffold(state = state, onBack = onBack, centerFirstItem = true) { motion ->
             item(key = "header") {
                 SettingsRowFrame(index = 0, motion = motion) {
@@ -227,52 +298,101 @@ private fun M3ESectionsPage(
                 }
             }
             itemsIndexed(sections, key = { _, section -> section.id.name }) { index, section ->
-                // fit = false：这一行的收边交给布局宽度（见 settingsChordWidth），
-                // 因为共享元素只认布局边界，认不出 graphicsLayer 缩放。
-                SettingsRowFrame(index = index + 1, motion = motion, fit = false) {
-                    SettingsFittedRow(
-                        minScale = motion.edgeScaleMin,
-                        sharedScope = scope,
-                        sharedKey = SettingsSharedKeys.section(section.id),
-                    ) {
-                        SettingsNavRow(
-                            title = stringResource(section.titleRes),
-                            value = stringResource(R.string.settings_section_items, section.items.size),
-                            onClick = { onOpen(section.id) },
-                            titleMaxLines = 2,
-                            titleStyle = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                val visual = sectionVisualSpec(section.id)
+                val (badgeBg, badgeTint, accentRing) = resolveMonetColors(visual.tonalRole)
+                val titleText = stringResource(section.titleRes)
+                val subtitleText = sectionSubtitle(section.id, values)
+                val cardTitleStyle = MaterialTheme.typography.bodyMedium
+                val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
+                val isSuppressed = pillController.isMorphing && pillController.activeSectionId == section.id
+
+                SettingsRowFrame(index = index + 1, motion = motion, fit = true) {
+                    SettingsNavRow(
+                        title = titleText,
+                        value = "",
+                        subtitle = subtitleText,
+                        titleMaxLines = 1,
+                        titleStyle = cardTitleStyle,
+                        containerColor = surfaceColor,
+                        leading = {
+                            SectionTonalBadge(
+                                icon = visual.icon,
+                                containerColor = badgeBg,
+                                tint = badgeTint,
+                            )
+                        },
+                        trailing = {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(badgeBg.copy(alpha = 0.72f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = section.items.size.toString(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = badgeTint,
+                                    maxLines = 1,
+                                )
+                            }
+                        },
+                        onClick = {
+                            val bounds = sectionBounds[section.id] ?: Rect.Zero
+                            onOpen(
+                                section.id,
+                                PillMorphOrigin(
+                                    sectionId = section.id,
+                                    title = titleText,
+                                    boundsInRoot = bounds,
+                                    accentColor = accentRing,
+                                    containerColor = surfaceColor,
+                                    startStyle = cardTitleStyle,
+                                ),
+                            )
+                        },
+                        modifier = Modifier
+                            .graphicsLayer { alpha = if (isSuppressed) 0f else 1f }
+                            .onGloballyPositioned { coords ->
+                                if (coords.size.width > 0 && coords.size.height > 0) {
+                                    sectionBounds[section.id] = coords.boundsInRoot()
+                                }
+                            },
+                    )
                 }
             }
         }
-        // 贴在圆屏正上方的下拉提示：只在第一层、且真的在往下拉时淡入。
         SettingsPullExitHint(pullProgress)
     }
 }
 
-/** 第二层：一个分区里的行。开关就地拨，其余进详情页。 */
+/** 第二层：分区内设置项。顶部为紧贴标题文本的莫奈边框胶囊，点击返回。 */
 @Composable
 private fun M3ESectionPage(
     section: SettingSection,
+    pillController: PillMorphController,
     onToggle: (SettingsKey, Boolean) -> Unit,
     onOpenDetail: (SettingsKey) -> Unit,
     onBack: () -> Unit,
-    scope: SettingsSharedScope?,
 ) {
     val state = rememberTransformingLazyColumnState()
+    val visual = sectionVisualSpec(section.id)
+    val (_, _, accentRing) = resolveMonetColors(visual.tonalRole)
+    val isSuppressed = pillController.isMorphing && pillController.activeSectionId == section.id
 
     SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
         item(key = "header") {
             SettingsHeaderRow(
                 title = stringResource(section.titleRes),
                 motion = motion,
-                scope = scope,
-                sharedKey = SettingsSharedKeys.section(section.id),
                 onBack = onBack,
-                // 变形起点样式 = 第一层分区卡标题的样式（见 M3ESectionsPage 的 SettingsNavRow）：
-                // 修复②的端点契约 —— p=0 时飞行标题与源卡片逐字段一致。
-                startStyle = MaterialTheme.typography.bodyMedium,
+                pillWrapped = true,
+                pillBorderColor = accentRing,
+                pillContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                alphaOverride = if (isSuppressed) 0f else 1f,
+                onPillPositioned = { center ->
+                    pillController.targetPillCenter = center
+                },
             )
         }
         itemsIndexed(section.items, key = { _, item -> item.key.name }) { index, item ->
@@ -285,14 +405,260 @@ private fun M3ESectionPage(
                         onCheckedChange = { onToggle(item.key, it) },
                     )
 
-                    else -> SettingsNavRow(
-                        title = stringResource(item.titleRes),
-                        value = settingValueText(item),
-                        enabled = item.enabled,
-                        onClick = { onOpenDetail(item.key) },
-                    )
+                    else -> {
+                        val valueStr = settingValueText(item)
+                        val highlight = item.enabled && valueStr.isNotEmpty() &&
+                            (control is SettingControl.ModelTuning || control is SettingControl.MemoryList || control is SettingControl.Action)
+                        SettingsNavRow(
+                            title = stringResource(item.titleRes),
+                            value = valueStr,
+                            enabled = item.enabled,
+                            valueColor = if (highlight) accentRing else null,
+                            onClick = { onOpenDetail(item.key) },
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/** Monet 色调角色（分区卡片语义色映射）。 */
+internal enum class MonetTonalRole {
+    DEFAULT,
+    PRIMARY,
+    SECONDARY,
+    TERTIARY,
+}
+
+/** 分区图标标识（对应 M3E 分区卡片向量图标）。 */
+internal enum class SectionIcon {
+    DEFAULT,
+    CONNECTION,
+    MCP,
+    GENERATION,
+    CONTEXT,
+    TOOLS,
+    VOICE,
+    APPEARANCE,
+    MEMORY,
+}
+
+/** 分区卡片的视觉规格：图标 + Monet 色调角色。 */
+internal data class SectionVisualSpec(
+    val icon: SectionIcon = SectionIcon.DEFAULT,
+    val tonalRole: MonetTonalRole = MonetTonalRole.DEFAULT,
+)
+
+/** 8 个设置分区各自的独立图标与莫奈色阶映射。 */
+internal fun sectionVisualSpec(id: SettingsSectionId): SectionVisualSpec = when (id) {
+    SettingsSectionId.CONNECTION -> SectionVisualSpec(SectionIcon.CONNECTION, MonetTonalRole.PRIMARY)
+    SettingsSectionId.MCP -> SectionVisualSpec(SectionIcon.MCP, MonetTonalRole.SECONDARY)
+    SettingsSectionId.GENERATION -> SectionVisualSpec(SectionIcon.GENERATION, MonetTonalRole.TERTIARY)
+    SettingsSectionId.CONTEXT -> SectionVisualSpec(SectionIcon.CONTEXT, MonetTonalRole.PRIMARY)
+    SettingsSectionId.TOOLS -> SectionVisualSpec(SectionIcon.TOOLS, MonetTonalRole.SECONDARY)
+    SettingsSectionId.VOICE -> SectionVisualSpec(SectionIcon.VOICE, MonetTonalRole.TERTIARY)
+    SettingsSectionId.APPEARANCE -> SectionVisualSpec(SectionIcon.APPEARANCE, MonetTonalRole.PRIMARY)
+    SettingsSectionId.MEMORY -> SectionVisualSpec(SectionIcon.MEMORY, MonetTonalRole.SECONDARY)
+}
+
+@Composable
+private fun resolveMonetColors(role: MonetTonalRole): Triple<Color, Color, Color> = when (role) {
+    MonetTonalRole.PRIMARY, MonetTonalRole.DEFAULT -> Triple(
+        MaterialTheme.colorScheme.primaryContainer,
+        MaterialTheme.colorScheme.onPrimaryContainer,
+        MaterialTheme.colorScheme.primary,
+    )
+    MonetTonalRole.SECONDARY -> Triple(
+        MaterialTheme.colorScheme.secondaryContainer,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.secondary,
+    )
+    MonetTonalRole.TERTIARY -> Triple(
+        MaterialTheme.colorScheme.tertiaryContainer,
+        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.tertiary,
+    )
+}
+
+@Composable
+private fun sectionSubtitle(id: SettingsSectionId, values: SettingsValues): String = when (id) {
+    SettingsSectionId.CONNECTION -> values.modelName.ifBlank { stringResource(R.string.settings_value_empty) }
+    SettingsSectionId.MCP -> if (values.mcpEnabled) "ON" else "OFF"
+    SettingsSectionId.GENERATION -> "T=${formatNumber(values.temperature, 1)} · ${values.reasoningEffort.name}"
+    SettingsSectionId.CONTEXT -> "${values.maxContextTurns} turns"
+    SettingsSectionId.TOOLS -> {
+        val count = listOf(
+            values.toolDeviceStatus,
+            values.toolVibrate,
+            values.toolWeather,
+            values.toolWebSearch,
+        ).count { it }
+        "$count/4 active"
+    }
+    SettingsSectionId.VOICE -> when {
+        values.asr && values.autoSpeak -> "ASR + TTS"
+        values.asr -> "ASR"
+        values.autoSpeak -> "TTS"
+        else -> "OFF"
+    }
+    SettingsSectionId.APPEARANCE -> "${values.fontScaleTier.percent} · ${values.accentPreset}"
+    SettingsSectionId.MEMORY -> "${values.memoryEntryCount} entries"
+}
+
+@Composable
+private fun SectionTonalBadge(
+    icon: SectionIcon,
+    containerColor: Color,
+    tint: Color,
+) {
+    val vector = remember(icon) { sectionIconVector(icon) }
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = rememberVectorPainter(vector),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(tint),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+private fun sectionIconVector(icon: SectionIcon): ImageVector = ImageVector.Builder(
+    name = icon.name,
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).apply {
+    val stroke = SolidColor(Color.White)
+    when (icon) {
+        SectionIcon.CONNECTION, SectionIcon.DEFAULT -> {
+            // Link / network node glyph
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(10f, 13f)
+                arcTo(5f, 5f, 0f, false, false, 17.54f, 13.54f)
+                lineTo(20.54f, 10.54f)
+                arcTo(5f, 5f, 0f, false, false, 13.46f, 3.46f)
+                lineTo(11.75f, 5.17f)
+                moveTo(14f, 11f)
+                arcTo(5f, 5f, 0f, false, false, 6.46f, 10.46f)
+                lineTo(3.46f, 13.46f)
+                arcTo(5f, 5f, 0f, false, false, 10.54f, 20.54f)
+                lineTo(12.24f, 18.84f)
+            }
+        }
+        SectionIcon.MCP -> {
+            // Hub / extension plug glyph
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3f)
+                lineTo(12f, 8f)
+                moveTo(12f, 16f)
+                lineTo(12f, 21f)
+                moveTo(3f, 12f)
+                lineTo(8f, 12f)
+                moveTo(16f, 12f)
+                lineTo(21f, 12f)
+                moveTo(15f, 12f)
+                arcTo(3f, 3f, 0f, true, true, 9f, 12f)
+                arcTo(3f, 3f, 0f, true, true, 15f, 12f)
+            }
+        }
+        SectionIcon.GENERATION -> {
+            // Spark / AI generation star
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 2.5f)
+                lineTo(14.4f, 9.6f)
+                lineTo(21.5f, 12f)
+                lineTo(14.4f, 14.4f)
+                lineTo(12f, 21.5f)
+                lineTo(9.6f, 14.4f)
+                lineTo(2.5f, 12f)
+                lineTo(9.6f, 9.6f)
+                close()
+            }
+        }
+        SectionIcon.CONTEXT -> {
+            // Layered stack glyph
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3f)
+                lineTo(3f, 8f)
+                lineTo(12f, 13f)
+                lineTo(21f, 8f)
+                close()
+                moveTo(3f, 12.5f)
+                lineTo(12f, 17.5f)
+                lineTo(21f, 12.5f)
+                moveTo(3f, 17f)
+                lineTo(12f, 22f)
+                lineTo(21f, 17f)
+            }
+        }
+        SectionIcon.TOOLS -> {
+            // Tune sliders glyph
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(4f, 6f)
+                lineTo(20f, 6f)
+                moveTo(4f, 12f)
+                lineTo(20f, 12f)
+                moveTo(4f, 18f)
+                lineTo(20f, 18f)
+                moveTo(9f, 4f)
+                lineTo(9f, 8f)
+                moveTo(15f, 10f)
+                lineTo(15f, 14f)
+                moveTo(10f, 16f)
+                lineTo(10f, 20f)
+            }
+        }
+        SectionIcon.VOICE -> {
+            // Microphone glyph
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 3f)
+                arcTo(3f, 3f, 0f, false, false, 9f, 6f)
+                lineTo(9f, 11f)
+                arcTo(3f, 3f, 0f, false, false, 15f, 11f)
+                lineTo(15f, 6f)
+                arcTo(3f, 3f, 0f, false, false, 12f, 3f)
+                moveTo(5f, 11f)
+                arcTo(7f, 7f, 0f, false, false, 19f, 11f)
+                moveTo(12f, 18f)
+                lineTo(12f, 21f)
+                moveTo(9f, 21f)
+                lineTo(15f, 21f)
+            }
+        }
+        SectionIcon.APPEARANCE -> {
+            // Contrast / palette circle glyph
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(21f, 12f)
+                arcTo(9f, 9f, 0f, true, true, 3f, 12f)
+                arcTo(9f, 9f, 0f, true, true, 21f, 12f)
+                moveTo(12f, 3f)
+                lineTo(12f, 21f)
+                moveTo(12f, 8f)
+                lineTo(17f, 8f)
+                moveTo(12f, 12f)
+                lineTo(19f, 12f)
+                moveTo(12f, 16f)
+                lineTo(17f, 16f)
+            }
+        }
+        SectionIcon.MEMORY -> {
+            // Bookmark / persistent memory glyph
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(6f, 4f)
+                lineTo(18f, 4f)
+                lineTo(18f, 20f)
+                lineTo(12f, 16f)
+                lineTo(6f, 20f)
+                close()
+            }
+        }
+    }
+}.build()

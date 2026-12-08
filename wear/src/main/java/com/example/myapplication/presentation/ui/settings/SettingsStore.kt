@@ -2,11 +2,18 @@ package com.example.myapplication.presentation.ui.settings
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.runtime.snapshots.Snapshot
 import com.example.myapplication.agent.AgentPreferences
+import com.example.myapplication.agent.ApiProtocol
+import com.example.myapplication.agent.ModelCapabilityResolver
+import com.example.myapplication.agent.ModelConfig
+import com.example.myapplication.agent.ModelConfigCodec
 import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.agent.ReplyStyle
 import com.example.myapplication.agent.SettingsChangeBus
 import com.example.myapplication.agent.TtsQueueMode
+import com.example.myapplication.agent.contract.AgentMemory
+import com.example.myapplication.agent.contract.MemoryEntry
 import com.example.myapplication.agent.remote.ConsoleServer
 import com.example.myapplication.agent.remote.ConsoleTokenStore
 import com.example.myapplication.appearance.SettingsStyle
@@ -31,13 +38,26 @@ class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = AgentPreferences(appContext)
 
+    @Volatile
+    private var lastFetchStatus: String = ""
+
     /** 仓库 -> 快照。密钥只读"是否已设置"，**不读原文**。 */
     fun snapshot(): SettingsValues {
         val facts = consoleFacts()
+        val profileBook = prefs.providerProfiles()
+        val currentModelId = prefs.modelName
+        val modelConfig = ModelConfigCodec.decode(prefs.modelConfigsJson).findById(currentModelId)
+        val resolvedCaps = ModelCapabilityResolver.resolve(currentModelId, modelConfig)
+        val effectiveEffort = modelConfig?.reasoningEffortOverride
+            ?: ReasoningEffort.fromStored(prefs.reasoningEffort)
+        val appearanceStore = AppearanceStore.of(appContext)
+        val fontScaleTier = FontScaleTier.nearest(appearanceStore.fontScale())
+        val accentPreset = appearanceStore.accent()?.let { AccentPreset.of(it).name } ?: MONET_PRESET
+        val memoryCount = AgentMemory(appContext).listEntries().size
         return SettingsValues(
             baseUrl = prefs.baseUrl,
             apiKeySet = prefs.apiKey.isNotEmpty(),
-            modelName = prefs.modelName,
+            modelName = currentModelId,
             modelOptions = ModelCatalog
                 .entriesFromCache(prefs.cachedRemoteModels, prefs.modelCatalogFromRemote)
                 .map { it.id },
@@ -77,6 +97,20 @@ class SettingsStore(context: Context) {
             compact = prefs.compactMode,
             memoryEnabled = prefs.memoryEnabled,
             systemPrompt = prefs.customSystemPrompt,
+            activeProviderProfileId = profileBook.activeProfileId.orEmpty(),
+            providerProfileOptions = profileBook.profiles.map { profile ->
+                ChoiceOption(value = profile.id, label = profile.name.ifBlank { profile.id })
+            },
+            fetchModelsStatus = lastFetchStatus,
+            modelSupportsToolCall = resolvedCaps.supportsToolCall,
+            modelSupportsVision = resolvedCaps.supportsVision,
+            modelSupportsThinking = resolvedCaps.supportsThinking,
+            modelReasoningEffort = effectiveEffort,
+            modelTempOverride = modelConfig?.temperatureOverride?.toFloat(),
+            modelTopPOverride = modelConfig?.topPOverride?.toFloat(),
+            fontScaleTier = fontScaleTier,
+            accentPreset = accentPreset,
+            memoryEntryCount = memoryCount,
         )
     }
 
@@ -176,6 +210,10 @@ class SettingsStore(context: Context) {
 
     fun applyChoice(key: SettingsKey, value: String) {
         when (key) {
+            SettingsKey.PROVIDER_PROFILE -> {
+                applyProviderProfile(value)
+                return
+            }
             SettingsKey.MODEL -> prefs.modelName = value
             SettingsKey.REASONING_EFFORT -> prefs.reasoningEffort = ReasoningEffort.fromStored(value).name
             SettingsKey.REPLY_STYLE -> prefs.replyStyle = ReplyStyle.fromStored(value).storageKey
@@ -185,6 +223,28 @@ class SettingsStore(context: Context) {
                 val style = SettingsStyle.fromStorage(value)
                 // 走外观层而不是直接写仓库：WearAppearance 是运行时镜像，不跟着写就会停在旧风格
                 applySettingsStyle(appContext, style)
+            }
+            SettingsKey.FONT_SCALE -> {
+                val tier = FontScaleTier.values()
+                    .firstOrNull { it.name.equals(value.trim(), ignoreCase = true) }
+                    ?: FontScaleTier.STANDARD
+                applyFontScaleTier(appContext, tier)
+            }
+            SettingsKey.ACCENT_PRESET -> {
+                val normalized = value.trim().uppercase()
+                if (normalized == MONET_PRESET) {
+                    clearAccentOverride(appContext)
+                    appContext.getSharedPreferences(AppearanceStore.FileName, Context.MODE_PRIVATE)
+                        .edit()
+                        .remove(AppearanceStore.KEY_ACCENT)
+                        .apply()
+                    Snapshot.withMutableSnapshot {
+                        WearAppearance.accentOverride = null
+                    }
+                } else {
+                    val preset = AccentPreset.values().firstOrNull { it.name == normalized } ?: return
+                    applyAccentPreset(appContext, preset)
+                }
             }
             else -> return
         }
@@ -198,7 +258,131 @@ class SettingsStore(context: Context) {
         if (size == 0) return control.current
         return control.options[((at + 1).mod(size))].value
     }
+
+    /** 保存单模型能力与参数覆盖到 `modelConfigsJson`。 */
+    fun saveModelConfig(config: ModelConfig) {
+        val id = config.id.trim()
+        if (id.isEmpty()) return
+        val book = ModelConfigCodec.decode(prefs.modelConfigsJson)
+        val next = book.upsert(config.copy(id = id))
+        prefs.modelConfigsJson = ModelConfigCodec.encode(next)
+        SettingsChangeBus.bump()
+    }
+
+    /** 按面板快照保存单模型调校结果（保留未在面板展示的高级字段）。 */
+    fun saveModelConfig(tuning: SettingControl.ModelTuning) {
+        val id = tuning.modelId.trim()
+        if (id.isEmpty()) return
+        val existing = ModelConfigCodec.decode(prefs.modelConfigsJson).findById(id)
+        val merged = (existing ?: ModelConfig(id = id)).copy(
+            id = id,
+            supportsToolCall = tuning.supportsToolCall,
+            supportsVision = tuning.supportsVision,
+            supportsThinking = tuning.supportsThinking,
+            reasoningEffortOverride = tuning.effort,
+            temperatureOverride = tuning.tempOverride?.toDouble(),
+            topPOverride = tuning.topPOverride?.toDouble(),
+        )
+        saveModelConfig(merged)
+    }
+
+    /** 追加自定义模型 ID 并与现有列表合并去重（忽略空白与大小写重复）。 */
+    fun addCustomModel(modelId: String): Boolean {
+        val trimmed = modelId.trim()
+        if (trimmed.isEmpty()) return false
+        val existing = ModelCatalog
+            .entriesFromCache(prefs.cachedRemoteModels, prefs.modelCatalogFromRemote)
+            .map { it.id }
+        if (existing.any { it.equals(trimmed, ignoreCase = true) }) return false
+        prefs.cachedRemoteModels = (existing + trimmed).joinToString(",")
+        SettingsChangeBus.bump()
+        return true
+    }
+
+    /** 从当前配置的接口拉取远端模型列表并刷新缓存与远端来源标记。 */
+    internal suspend fun fetchRemoteModels(
+        fetcher: ModelCatalogFetcher = ModelCatalogFetcher(),
+    ): ModelFetchOutcome {
+        val outcome = fetcher.fetch(prefs.baseUrl, prefs.apiKey)
+        when (outcome) {
+            is ModelFetchOutcome.Success -> {
+                val merged = ModelCatalog.merge(outcome.modelIds, emptyList()).map { it.id }
+                prefs.cachedRemoteModels = merged.joinToString(",")
+                prefs.modelCatalogFromRemote = true
+                lastFetchStatus = "${merged.size} (${outcome.latencyMs}ms)"
+                SettingsChangeBus.bump()
+            }
+            is ModelFetchOutcome.Failure -> {
+                val reasonText = if (outcome.reason == ModelFetchFailure.HTTP) {
+                    appContext.getString(
+                        ModelCatalog.errorTextRes(outcome.reason),
+                        outcome.statusCode?.toString() ?: "?",
+                    )
+                } else {
+                    appContext.getString(ModelCatalog.errorTextRes(outcome.reason))
+                }
+                lastFetchStatus = if (outcome.statusCode != null && outcome.reason != ModelFetchFailure.HTTP) {
+                    "$reasonText (${outcome.statusCode})"
+                } else {
+                    reasonText
+                }
+            }
+        }
+        return outcome
+    }
+
+    /** 一键套用供应商档案（Base URL / API Key / Model / Protocol）。 */
+    fun applyProviderProfile(profileId: String): Boolean {
+        val profile = prefs.providerProfiles().profiles.firstOrNull { it.id == profileId } ?: return false
+        prefs.applyProviderProfile(profileId) ?: return false
+        val targetModel = profile.modelName.trim()
+        if (targetModel.isNotEmpty()) {
+            val mappedProtocol = ApiProtocol.values()
+                .firstOrNull { it.name.equals(profile.apiProtocol.trim(), ignoreCase = true) }
+                ?: ApiProtocol.OPENAI_CHAT
+            val book = ModelConfigCodec.decode(prefs.modelConfigsJson)
+            val existing = book.findById(targetModel)
+            if (existing != null || mappedProtocol != ApiProtocol.OPENAI_CHAT) {
+                val updated = (existing ?: ModelConfig(id = targetModel)).copy(
+                    id = targetModel,
+                    protocol = mappedProtocol,
+                )
+                prefs.modelConfigsJson = ModelConfigCodec.encode(book.upsert(updated))
+            }
+        }
+        SettingsChangeBus.bump()
+        return true
+    }
+
+    /** 读取全部结构化长期记忆条目。 */
+    fun listMemoryEntries(): List<MemoryEntry> = AgentMemory(appContext).listEntries()
+
+    /** 新增一条长期记忆条目。 */
+    fun addMemoryEntry(content: String): MemoryEntry? {
+        val created = AgentMemory(appContext).addEntry(
+            rawText = content,
+            maxFacts = AgentPreferences.MAX_MEMORY_FACTS,
+            maxLength = prefs.memoryMaxFactLength,
+        )
+        if (created != null) SettingsChangeBus.bump()
+        return created
+    }
+
+    /** 删除指定 id 的长期记忆条目。 */
+    fun deleteMemoryEntry(id: String): Boolean {
+        val removed = AgentMemory(appContext).deleteEntry(id)
+        if (removed) SettingsChangeBus.bump()
+        return removed
+    }
+
+    /** 仅清空长期记忆内容，保留接口/密钥/模型等全部连接与偏好设置。 */
+    fun clearOnlyMemory() {
+        AgentMemory(appContext).clearLongTermMemory()
+        SettingsChangeBus.bump()
+    }
 }
+
+private const val MONET_PRESET = "MONET"
 
 /** 控制台事实的缓存时长：够让刚启动的服务一秒内被看见，又不让滚动路径反复枚举网卡。 */
 private const val ConsoleFactsTtlMs = 1_000L

@@ -1,5 +1,8 @@
 package com.example.myapplication.agent.remote
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 /**
@@ -20,9 +23,14 @@ object ConsoleChatInbox {
     private val lock = Any()
     private var latest: PhoneDraftPacket? = null
 
+    private val _revision = MutableStateFlow(0L)
+    /** 每次通过 [submit] 投递新草稿包时自增的事件信号，供订阅方无轮询响应。 */
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
     fun submit(packet: PhoneDraftPacket): PhoneDraftPacket {
         synchronized(lock) {
             latest = packet
+            _revision.value = _revision.value + 1L
         }
         return packet
     }

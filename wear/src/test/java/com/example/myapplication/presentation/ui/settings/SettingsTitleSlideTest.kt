@@ -153,9 +153,11 @@ class SettingsTitleSlideTest {
     @Test
     fun headerCardShrinksAndFadesContainerToLightweightHeader() {
         assertEquals(1f, SettingsHeaderMorphMath.containerAlpha(0f), 1e-4f)
-        assertEquals(0.5f, SettingsHeaderMorphMath.containerAlpha(0.5f), 1e-4f)
-        assertEquals(0f, SettingsHeaderMorphMath.containerAlpha(1f), 1e-4f)
-        assertEquals(0f, SettingsHeaderMorphMath.containerAlpha(1.2f), 1e-4f)
+        val midAlpha = SettingsHeaderMorphMath.containerAlpha(0.5f)
+        val endAlpha = SettingsHeaderMorphMath.containerAlpha(1f)
+        assertTrue("变形中段容器透明度 $midAlpha 应单调收窄于起始 1f 与终点 $endAlpha 之间", midAlpha in endAlpha..1f)
+        assertTrue("终点顶部标题胶囊底色必须保持可见（>= 0.70f），不可隐形", endAlpha >= 0.70f)
+        assertEquals(endAlpha, SettingsHeaderMorphMath.containerAlpha(1.2f), 1e-4f)
 
         assertEquals(48f, SettingsHeaderMorphMath.visualHeightDp(0f), 1e-4f)
         assertEquals(40f, SettingsHeaderMorphMath.visualHeightDp(0.5f), 1e-4f)

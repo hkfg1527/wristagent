@@ -322,4 +322,25 @@
 
     <string name="settings_row_vision_enabled">图片识别（识图）</string>
     <string name="settings_summary_vision_enabled">开启后可在输入框选图并发送给支持视觉的模型</string>
+
+    <string name="settings_row_provider_profile">供应商档案</string>
+    <string name="settings_summary_provider_profile">切换已保存的接口、密钥与模型预设</string>
+    <string name="settings_row_fetch_models">拉取模型列表</string>
+    <string name="settings_summary_fetch_models">从当前接口拉取可用模型</string>
+    <string name="settings_row_model_config">模型能力与参数</string>
+    <string name="settings_summary_model_config">单模型能力开关与采样覆盖</string>
+    <string name="settings_row_font_scale">字号缩放</string>
+    <string name="settings_summary_font_scale">整体缩放手表界面字号</string>
+    <string name="settings_row_accent_preset">强调色</string>
+    <string name="settings_summary_accent_preset">动态取色或固定预设色</string>
+    <string name="settings_accent_monet">动态取色</string>
+    <string name="settings_row_memory_manage">记忆条目管理</string>
+    <string name="settings_summary_memory_manage">查看、增删或清空长期记忆</string>
+    <string name="settings_action_run">执行</string>
+    <string name="settings_model_cap_tools">工具调用</string>
+    <string name="settings_model_custom_add">添加自定义模型</string>
+    <string name="settings_memory_add">新增记忆</string>
+    <string name="settings_memory_clear">清空记忆</string>
+    <string name="settings_memory_clear_confirm">确认清空？</string>
+    <string name="settings_memory_delete">删除</string>
 </resources>

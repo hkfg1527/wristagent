@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.myapplication.R
 import com.example.myapplication.agent.contract.RiskAssessment
 import com.example.myapplication.agent.contract.RiskLevel
@@ -299,13 +301,17 @@ internal fun ApprovalFloatingLayer(
         contentScroll.scrollTo(contentScroll.maxValue)
     }
 
-    Box(
+    ApprovalModalHost(
+        visible = visible,
         modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = layerAlpha }
-            // 隐藏时清掉整棵语义树：alpha=0 不参与命中测试，但**读屏仍能读到**隐藏的审批文案
-            .then(if (visible) Modifier else Modifier.clearAndSetSemantics { })
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = layerAlpha }
+                // 隐藏时清掉整棵语义树：alpha=0 不参与命中测试，但**读屏仍能读到**隐藏的审批文案
+                .then(if (visible) Modifier else Modifier.clearAndSetSemantics { })
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -488,6 +494,28 @@ internal fun ApprovalFloatingLayer(
                 }
             }
         }
+    }
+    }
+}
+
+/**
+ * 审批浮层模态宿主：可见时提供顶层 `.zIndex(20f)` 与全屏兄弟指针拦截遮罩（隐藏态零拦截）。
+ */
+@Composable
+internal fun ApprovalModalHost(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (visible) Modifier.zIndex(20f) else Modifier)
+    ) {
+        if (visible) {
+            ModalPointerBlockerScrim()
+        }
+        content()
     }
 }
 

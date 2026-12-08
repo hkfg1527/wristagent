@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.os.VibrationEffect
@@ -63,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.core.content.ContextCompat
@@ -70,6 +72,7 @@ import com.example.myapplication.R
 import com.example.myapplication.agent.AgentPreferences
 import com.example.myapplication.agent.ImageAttachmentProcessor
 import com.example.myapplication.agent.contract.RiskLevel
+import com.example.myapplication.agent.remote.ConsoleChatInbox
 import com.example.myapplication.presentation.ApprovalCollapseDurationMs
 import com.example.myapplication.presentation.ApprovalTone
 import com.example.myapplication.presentation.ChatViewModel
@@ -130,6 +133,15 @@ private val BottomBarBottomInset = WingContainerTransformMath.BottomInsetDp
 
 /** 底栏在 ChatScreen 里的可保存状态键：输入弹窗期间它整块退场，重挂载时靠这个键还原两翼展开态。 */
 private const val BottomBlockStateKey = "chat_bottom_block"
+
+/** 主屏交互隔离契约：任何全屏模态或审批沉浸在场时，禁用主列表用户滚动。 */
+internal object ChatModalIsolation {
+    fun isConversationScrollEnabled(
+        isDraftOpen: Boolean,
+        isSessionDrawerOpen: Boolean,
+        isApprovalFocus: Boolean,
+    ): Boolean = !isDraftOpen && !isSessionDrawerOpen && !isApprovalFocus
+}
 
 /**
  * 聊天主界面：只读 [ChatViewModel.uiState] 并回调 ViewModel，不再自己持有会话/执行/审批状态。
@@ -270,9 +282,7 @@ fun ChatScreen(
         }
     }
 
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
+    val handlePickedImageUri: (Uri?) -> Unit = { uri ->
         if (uri != null) {
             scope.launch {
                 ImageAttachmentProcessor.loadAndCompress(context, uri)
@@ -280,6 +290,21 @@ fun ChatScreen(
                     .onFailure { viewModel.showNotice(R.string.ui_image_load_failed, isError = true) }
             }
         }
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = handlePickedImageUri
+    )
+
+    val getContentImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = handlePickedImageUri
+    )
+
+    var showAttachmentPicker by remember { mutableStateOf(false) }
+    LaunchedEffect(state.draft.isOpen) {
+        if (!state.draft.isOpen) showAttachmentPicker = false
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
@@ -848,6 +873,11 @@ fun ChatScreen(
             emptyStateGuidance = emptyStateGuidance,
             onConfigureConnection = onOpenConnectionSettings,
             onOpenEmptyStateSettings = onOpenSettings,
+            userScrollEnabled = ChatModalIsolation.isConversationScrollEnabled(
+                isDraftOpen = state.draft.isOpen,
+                isSessionDrawerOpen = state.isSessionDrawerOpen,
+                isApprovalFocus = isApprovalFocus
+            ),
             onToggleCapsule = { key -> viewModel.toggleCapsule(key) }
         )
 
@@ -889,6 +919,8 @@ fun ChatScreen(
             mode = state.deriveBottomBlockMode(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                // 审批态需高于 ApprovalModalHost(20f)，保留滑轨/放行/拒绝交互，同时低于弹窗(30f)/抽屉(40f)
+                .then(if (isApprovalFocus) Modifier.zIndex(25f) else Modifier)
                 .padding(bottom = BottomBarBottomInset),
             cooldownSeconds = state.pendingApproval?.risk?.requireCooldownSeconds ?: 0,
             riskExplanation = state.pendingApproval?.risk?.riskSummary ?: "",
@@ -987,6 +1019,7 @@ fun ChatScreen(
                     tone = if (inlineNotice.isError) Tone.DANGER else Tone.ACCENT,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .zIndex(50f)
                         .padding(
                             start = Wear.Space.Lg,
                             end = Wear.Space.Lg,
@@ -1024,15 +1057,56 @@ fun ChatScreen(
             onSubmit = { viewModel.submitDraft() },
             visionEnabled = preferences.visionEnabled,
             onPickImage = {
-                imagePickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                showAttachmentPicker = true
             },
             onRemoveImage = { idx -> viewModel.removeDraftImage(idx) },
+            suppressClosingMorph = isApprovalFocus,
             onMorphPhaseChanged = { steadyOpen, morphActive ->
                 dialogSteadyOpen = steadyOpen
                 dialogMorphActive = morphActive
             }
+        )
+
+        ImageAttachmentPickerSheet(
+            visible = state.draft.isOpen && showAttachmentPicker,
+            phonePushedImageDataUrl = if (showAttachmentPicker) {
+                ConsoleChatInbox.peekLatest()?.imageDataUrls?.firstOrNull()
+            } else {
+                null
+            },
+            onPickFromGallery = {
+                showAttachmentPicker = false
+                val outcome = launchSystemImagePickerSafe(
+                    launchVisualMedia = {
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    launchGetContent = {
+                        getContentImageLauncher.launch("image/*")
+                    }
+                )
+                if (outcome == SystemImagePickerOutcome.Unavailable) {
+                    viewModel.showNotice(R.string.wearchat_attachment_gallery_unavailable, isError = true)
+                }
+            },
+            onAttachPhonePushImage = { _ ->
+                showAttachmentPicker = false
+                val packet = ConsoleChatInbox.consumeLatest()
+                if (packet != null && packet.imageDataUrls.isNotEmpty()) {
+                    packet.imageDataUrls.forEach { url -> viewModel.addDraftImage(url) }
+                    if (packet.prompt.isNotBlank() && state.draft.text.isBlank()) {
+                        viewModel.changeDraft(packet.prompt)
+                    }
+                } else {
+                    viewModel.showNotice(R.string.wearchat_attachment_phone_push_empty, isError = false)
+                }
+            },
+            onAttachSampleImage = { dataUrl ->
+                showAttachmentPicker = false
+                viewModel.addDraftImage(dataUrl)
+            },
+            onDismiss = { showAttachmentPicker = false }
         )
 
         // ================= 7. Google M3 原生贴边自适应多会话抽屉 (支持快捷调试模型) =================
@@ -1046,6 +1120,7 @@ fun ChatScreen(
             onSelectSession = { id -> viewModel.switchToSession(id) },
             onCreateSession = { viewModel.createNewSession() },
             onDeleteSession = { id -> viewModel.deleteSession(id) },
+            onCompactNow = { viewModel.compactContextNow() },
             onOpenSettings = {
                 viewModel.closeSessionDrawer()
                 onOpenSettings()

@@ -1,7 +1,10 @@
 package com.example.myapplication.presentation.ui.scroll
 
+import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -18,12 +21,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.util.WeakHashMap
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.items
@@ -85,15 +93,40 @@ import kotlin.math.sqrt
 // 1. 表冠 → 列表
 // ---------------------------------------------------------------------------
 
+private object ScrollInputModeRegistry {
+    private val modes = WeakHashMap<View, MutableState<ScrollInputMode>>()
+
+    fun stateFor(view: View): MutableState<ScrollInputMode> =
+        synchronized(modes) {
+            modes.getOrPut(view) { mutableStateOf(ScrollInputMode.TOUCH) }
+        }
+}
+
 /**
- * 把表冠接到 [TransformingLazyColumnState] 上。
+ * 把表冠接到 [TransformingLazyColumnState] 上，并追踪当前输入模式（触摸回 [ScrollInputMode.TOUCH]，旋转切 [ScrollInputMode.CROWN]）。
  *
  * `snapBehavior` 让表冠和触摸用同一套吸附逻辑，否则两种输入会打架（表冠滚半格、触摸吸附整格）。
  */
 @Composable
 fun Modifier.silkyRotary(state: TransformingLazyColumnState): Modifier {
     val rotaryFocus = remember { FocusRequester() }
+    val view = LocalView.current
+    val modeState = remember(view) { ScrollInputModeRegistry.stateFor(view) }
     return this
+        .pointerInput(modeState) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.any { it.pressed }) {
+                        modeState.value = ScrollInputMode.TOUCH
+                    }
+                }
+            }
+        }
+        .onPreRotaryScrollEvent {
+            modeState.value = ScrollInputMode.CROWN
+            false
+        }
         .rotaryScrollable(
             behavior = RotaryScrollableDefaults.snapBehavior(scrollableState = state),
             focusRequester = rotaryFocus,
@@ -136,7 +169,7 @@ fun circleFitScale(
     return (narrowest / screenW).coerceIn(minScale.coerceIn(0.1f, 1f), 1f)
 }
 
-/** 贴到圆边时等比缩小（两轴同值）。 */
+/** 贴到圆边时按双模曲线等比缩小（触摸保中段 1.0f，表冠随离屏心收窄，切换过程无超调）。 */
 @Composable
 fun CircleFit(
     modifier: Modifier = Modifier,
@@ -145,13 +178,31 @@ fun CircleFit(
 ) {
     val cfg = LocalConfiguration.current
     val density = LocalDensity.current
-    val screenW = with(density) { cfg.screenWidthDp.dp.toPx() }
     val screenH = with(density) { cfg.screenHeightDp.dp.toPx() }
+    val view = LocalView.current
+    val mode = remember(view) { ScrollInputModeRegistry.stateFor(view) }.value
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val crownWeight by animateFloatAsState(
+        targetValue = if (mode == ScrollInputMode.CROWN) 1f else 0f,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
+        } else {
+            snap()
+        },
+        label = "circle_fit_crown_weight",
+    )
 
     var top by remember { mutableStateOf(screenH / 2f - 24f) }
     var bottom by remember { mutableStateOf(screenH / 2f + 24f) }
 
-    val scale = circleFitScale(top, bottom, screenW, screenH, minScale)
+    val scale = listScaleForMode(
+        centerY = (top + bottom) / 2f,
+        viewportHeight = screenH,
+        mode = mode,
+        crownWeight = crownWeight,
+        touchMinEdgeScale = 0.84f,
+        crownMinScale = minOf(0.74f, minScale),
+    )
 
     Box(
         modifier = modifier
@@ -169,6 +220,49 @@ fun CircleFit(
     ) {
         content()
     }
+}
+
+// ---------------------------------------------------------------------------
+// 2b. 双模滚动缩放曲线（触摸 vs 表冠）
+// ---------------------------------------------------------------------------
+
+/** 列表当前的滚动输入模式：触摸拖动 / 旋转表冠。 */
+enum class ScrollInputMode {
+    TOUCH,
+    CROWN,
+}
+
+/**
+ * 按输入模式与混合权重计算列表行在竖直中心 [centerY] 处的缩放系数。
+ *
+ * - [ScrollInputMode.TOUCH] (`crownWeight = 0f`)：视口中部 60% 保持 `1.0f`，上下边缘平滑收窄至 [touchMinEdgeScale]。
+ * - [ScrollInputMode.CROWN] (`crownWeight = 1f`)：仅屏心保持 `1.0f`，任意偏离屏心的行平滑收窄至 [crownMinScale]。
+ */
+fun listScaleForMode(
+    centerY: Float,
+    viewportHeight: Float,
+    mode: ScrollInputMode,
+    crownWeight: Float = if (mode == ScrollInputMode.CROWN) 1f else 0f,
+    touchMinEdgeScale: Float = 0.84f,
+    crownMinScale: Float = 0.74f,
+): Float {
+    if (viewportHeight <= 0f || !centerY.isFinite()) return 1f
+    val weight = crownWeight.coerceIn(0f, 1f)
+    val touchMin = touchMinEdgeScale.coerceIn(0.1f, 1f)
+    val crownMin = crownMinScale.coerceIn(0.1f, 1f)
+
+    val halfH = viewportHeight / 2f
+    val normDist = (abs(centerY - halfH) / halfH).coerceIn(0f, 1f)
+
+    // Middle 60% of viewport (|y - H/2| <= 0.30*H => normDist <= 0.60) stays exact 1.0f in TOUCH mode.
+    val touchEdgeT = ((normDist - 0.60f) / 0.40f).coerceIn(0f, 1f)
+    val touchSmooth = touchEdgeT * touchEdgeT * (3f - 2f * touchEdgeT)
+    val touchScale = 1f - (1f - touchMin) * touchSmooth
+
+    val crownSmooth = normDist * normDist * (3f - 2f * normDist)
+    val crownScale = 1f - (1f - crownMin) * crownSmooth
+
+    return (touchScale + (crownScale - touchScale) * weight).coerceIn(minOf(touchMin, crownMin), 1f)
 }
 
 // ---------------------------------------------------------------------------

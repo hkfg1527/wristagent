@@ -11,4 +11,13 @@
     <string name="wearchat_voice_error">Voice input error: %1$s</string>
 
     <string name="wearchat_dialog_mic">Voice</string>
+    <string name="wearchat_attachment_picker_title">Add Image</string>
+    <string name="wearchat_attachment_option_gallery">Gallery</string>
+    <string name="wearchat_attachment_option_phone_push">Phone Push</string>
+    <string name="wearchat_attachment_option_phone_push_ready">Attach Phone Image</string>
+    <string name="wearchat_attachment_option_phone_push_hint">Push via /api/chat/draft-image</string>
+    <string name="wearchat_attachment_option_sample">Sample Image</string>
+    <string name="wearchat_attachment_remove_image_cd">Remove image %1$d</string>
+    <string name="wearchat_attachment_gallery_unavailable">No gallery app available on this watch</string>
+    <string name="wearchat_attachment_phone_push_empty">No phone image queued yet. Upload via the phone web console first.</string>
 </resources>

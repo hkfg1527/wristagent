@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +29,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,10 +54,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.BuildConfig
 import com.example.myapplication.R
+import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.presentation.RotaryBus
 import com.example.myapplication.presentation.ui.settings.stylekit.TerminalPalette
 import com.example.myapplication.presentation.ui.settings.stylekit.TerminalText
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlin.math.floor
 
 /** 终端页的表冠闸门持有者：退出必须释放（`RotaryBus` 按持有者计数，不是布尔量）。 */
@@ -96,6 +101,9 @@ fun TerminalSettingsScreen(
     val cursorState = remember { mutableIntStateOf(0) }
     val remainderState = remember { mutableFloatStateOf(0f) }
     val editingState = remember { mutableStateOf<SettingsKey?>(null) }
+    val overlayState = remember { mutableStateOf<SettingsKey?>(null) }
+    val fetchingModelsState = remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val values = valuesState.value
     val rows = remember(values) { terminalRows(values) }
@@ -123,7 +131,7 @@ fun TerminalSettingsScreen(
         measurer.measure(AnnotatedString("0"), chromeStyle).size.width.toFloat().coerceAtLeast(1f)
     }
 
-    BackHandler(enabled = editingState.value == null) { onBack() }
+    BackHandler(enabled = editingState.value == null && overlayState.value == null) { onBack() }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -211,6 +219,32 @@ fun TerminalSettingsScreen(
                     } else {
                         context.vibrateTick()
                     }
+                }
+                is SettingControl.ModelTuning -> {
+                    overlayState.value = item.key
+                    context.vibrateConfirm()
+                }
+                is SettingControl.Action -> {
+                    if (control.actionId == "fetch_models" && !fetchingModelsState.value) {
+                        fetchingModelsState.value = true
+                        context.vibrateTick()
+                        scope.launch {
+                            val outcome = store.fetchRemoteModels()
+                            fetchingModelsState.value = false
+                            valuesState.value = store.snapshot()
+                            if (outcome is ModelFetchOutcome.Success) {
+                                context.vibrateConfirm()
+                            } else {
+                                context.vibrateTick()
+                            }
+                        }
+                    } else {
+                        context.vibrateTick()
+                    }
+                }
+                is SettingControl.MemoryList -> {
+                    overlayState.value = item.key
+                    context.vibrateConfirm()
                 }
             }
             valuesState.value = store.snapshot()
@@ -358,6 +392,30 @@ fun TerminalSettingsScreen(
             editingState.value = null
         }
     }
+
+    when (overlayState.value) {
+        SettingsKey.MODEL_CONFIG -> {
+            val tuning = (rows.firstOrNull { it.item?.key == SettingsKey.MODEL_CONFIG }?.item?.control
+                as? SettingControl.ModelTuning)
+            if (tuning != null) {
+                TerminalModelTuningOverlay(
+                    tuning = tuning,
+                    values = values,
+                    store = store,
+                    onChanged = { valuesState.value = store.snapshot() },
+                    onClose = { overlayState.value = null },
+                )
+            } else {
+                overlayState.value = null
+            }
+        }
+        SettingsKey.MEMORY_MANAGE -> TerminalMemoryOverlay(
+            store = store,
+            onChanged = { valuesState.value = store.snapshot() },
+            onClose = { overlayState.value = null },
+        )
+        else -> Unit
+    }
 }
 
 /**
@@ -484,8 +542,11 @@ private fun TerminalRowLine(
 private fun terminalValueText(item: SettingItem, selected: Boolean): String = when (val control = item.control) {
     is SettingControl.Toggle -> TerminalText.toggleValue(control.on)
     is SettingControl.Choice -> {
-        val label = optionLabel(control.options.firstOrNull { it.value == control.current }
-            ?: ChoiceOption(control.current))
+        val matched = control.options.firstOrNull { it.value == control.current }
+            ?: ChoiceOption(control.current)
+        val label = matched.labelRes?.let { stringResource(it) }
+            ?: matched.label
+            ?: matched.value.ifBlank { stringResource(R.string.settings_value_empty) }
         if (selected) "$label ▸" else label
     }
     is SettingControl.Number -> {
@@ -504,6 +565,23 @@ private fun terminalValueText(item: SettingItem, selected: Boolean): String = wh
         control.address.isBlank() -> stringResource(R.string.settings_console_not_running)
         control.code.isNotBlank() -> control.code
         else -> stringResource(R.string.settings_console_code_missing)
+    }
+    is SettingControl.ModelTuning -> {
+        val flags = buildString {
+            append(if (control.supportsToolCall) "T" else "-")
+            append(if (control.supportsVision) "V" else "-")
+            append(if (control.supportsThinking) "R" else "-")
+        }
+        val summary = "$flags ${control.effort.name.take(3)}"
+        if (selected) "$summary ▸" else summary
+    }
+    is SettingControl.Action -> {
+        val label = control.statusLabel.ifBlank { stringResource(R.string.settings_action_run) }
+        if (selected) "$label ▸" else label
+    }
+    is SettingControl.MemoryList -> {
+        val label = stringResource(R.string.settings_section_items, control.count)
+        if (selected) "$label ▸" else label
     }
 }
 
@@ -625,5 +703,332 @@ private fun TerminalTextEditor(
                 style = dimStyle,
             )
         }
+    }
+}
+
+/** 终端模式单模型调校与自定义模型追加浮层。 */
+@Composable
+private fun TerminalModelTuningOverlay(
+    tuning: SettingControl.ModelTuning,
+    values: SettingsValues,
+    store: SettingsStore,
+    onChanged: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    var customModelDraft by remember { mutableStateOf("") }
+    val style = TextStyle(
+        color = TerminalPalette.Foreground,
+        fontFamily = FontFamily.Monospace,
+        fontSize = TerminalGrid.FontSizeSp.sp,
+        lineHeight = TerminalGrid.FontSizeSp.sp,
+    )
+    val dimStyle = style.copy(color = TerminalPalette.ForegroundDim)
+    val efforts = ReasoningEffort.entries
+
+    BackHandler { onClose() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TerminalPalette.Background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BasicText(
+                text = TerminalText.sectionHeader(tuning.modelId, TerminalText.RULE_CELLS),
+                style = dimStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TerminalOverlayActionRow(
+                title = stringResource(R.string.settings_model_cap_tools),
+                value = TerminalText.toggleValue(tuning.supportsToolCall),
+                style = style,
+                onClick = {
+                    store.saveModelConfig(tuning.copy(supportsToolCall = !tuning.supportsToolCall))
+                    context.vibrateConfirm()
+                    onChanged()
+                },
+            )
+            TerminalOverlayActionRow(
+                title = stringResource(R.string.settings_row_vision_enabled),
+                value = TerminalText.toggleValue(tuning.supportsVision),
+                style = style,
+                onClick = {
+                    store.saveModelConfig(tuning.copy(supportsVision = !tuning.supportsVision))
+                    context.vibrateConfirm()
+                    onChanged()
+                },
+            )
+            TerminalOverlayActionRow(
+                title = stringResource(R.string.settings_row_default_thinking),
+                value = TerminalText.toggleValue(tuning.supportsThinking),
+                style = style,
+                onClick = {
+                    store.saveModelConfig(tuning.copy(supportsThinking = !tuning.supportsThinking))
+                    context.vibrateConfirm()
+                    onChanged()
+                },
+            )
+            TerminalOverlayActionRow(
+                title = stringResource(R.string.settings_row_reasoning_effort),
+                value = "${tuning.effort.name} ▸",
+                style = style,
+                onClick = {
+                    val next = efforts[(efforts.indexOf(tuning.effort) + 1) % efforts.size]
+                    store.saveModelConfig(tuning.copy(effort = next))
+                    context.vibrateConfirm()
+                    onChanged()
+                },
+            )
+            TerminalOverlayActionRow(
+                title = stringResource(R.string.settings_row_temperature),
+                value = tuning.tempOverride?.let { formatNumber(it, 1) } ?: formatNumber(values.temperature, 1),
+                style = style,
+                onClick = {
+                    val base = tuning.tempOverride ?: values.temperature
+                    val next = if (base >= TEMPERATURE_MAX) null else stepNumber(
+                        base,
+                        1,
+                        TEMPERATURE_MIN,
+                        TEMPERATURE_MAX,
+                        TEMPERATURE_STEP,
+                    )
+                    store.saveModelConfig(tuning.copy(tempOverride = next))
+                    context.vibrateTick()
+                    onChanged()
+                },
+            )
+            TerminalOverlayActionRow(
+                title = stringResource(R.string.settings_row_top_p),
+                value = tuning.topPOverride?.let { formatNumber(it, 2) } ?: formatNumber(values.samplingTopP, 2),
+                style = style,
+                onClick = {
+                    val base = tuning.topPOverride ?: values.samplingTopP
+                    val next = if (base >= TOP_P_MAX) TOP_P_MIN else stepNumber(
+                        base,
+                        1,
+                        TOP_P_MIN,
+                        TOP_P_MAX,
+                        TOP_P_STEP,
+                    )
+                    store.saveModelConfig(tuning.copy(topPOverride = next))
+                    context.vibrateTick()
+                    onChanged()
+                },
+            )
+            BasicText(
+                text = TerminalText.sectionHeader(
+                    stringResource(R.string.settings_model_custom_add),
+                    TerminalText.RULE_CELLS,
+                ),
+                style = dimStyle,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(text = TerminalText.ROW_PREFIX, style = style)
+                Box(modifier = Modifier.weight(1f)) {
+                    if (customModelDraft.isEmpty()) {
+                        BasicText(text = stringResource(R.string.settings_text_placeholder), style = dimStyle)
+                    }
+                    BasicTextField(
+                        value = customModelDraft,
+                        onValueChange = { customModelDraft = it },
+                        textStyle = style,
+                        cursorBrush = SolidColor(TerminalPalette.Foreground),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                BasicText(
+                    text = "[${stringResource(R.string.settings_action_save)}]",
+                    style = style,
+                    modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                        val trimmed = customModelDraft.trim()
+                        if (store.addCustomModel(trimmed)) {
+                            store.applyChoice(SettingsKey.MODEL, trimmed)
+                            customModelDraft = ""
+                            context.vibrateConfirm()
+                            onChanged()
+                        } else {
+                            context.vibrateTick()
+                        }
+                    },
+                )
+            }
+            TerminalOverlayActionRow(
+                title = stringResource(R.string.settings_detail_back),
+                value = "<",
+                style = dimStyle,
+                onClick = onClose,
+            )
+        }
+    }
+}
+
+/** 终端模式长期记忆条目查看、增删与独立清空浮层。 */
+@Composable
+private fun TerminalMemoryOverlay(
+    store: SettingsStore,
+    onChanged: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    var entries by remember { mutableStateOf(store.listMemoryEntries()) }
+    var draft by remember { mutableStateOf("") }
+    var clearArmed by remember { mutableStateOf(false) }
+    val style = TextStyle(
+        color = TerminalPalette.Foreground,
+        fontFamily = FontFamily.Monospace,
+        fontSize = TerminalGrid.FontSizeSp.sp,
+        lineHeight = TerminalGrid.FontSizeSp.sp,
+    )
+    val dimStyle = style.copy(color = TerminalPalette.ForegroundDim)
+
+    BackHandler { onClose() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TerminalPalette.Background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BasicText(
+                text = TerminalText.sectionHeader(
+                    stringResource(R.string.settings_row_memory_manage),
+                    TerminalText.RULE_CELLS,
+                ),
+                style = dimStyle,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(text = TerminalText.ROW_PREFIX, style = style)
+                Box(modifier = Modifier.weight(1f)) {
+                    if (draft.isEmpty()) {
+                        BasicText(text = stringResource(R.string.settings_memory_add), style = dimStyle)
+                    }
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        textStyle = style,
+                        cursorBrush = SolidColor(TerminalPalette.Foreground),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                BasicText(
+                    text = "[+]",
+                    style = style,
+                    modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                        if (store.addMemoryEntry(draft) != null) {
+                            draft = ""
+                            clearArmed = false
+                            entries = store.listMemoryEntries()
+                            context.vibrateConfirm()
+                            onChanged()
+                        } else {
+                            context.vibrateTick()
+                        }
+                    },
+                )
+            }
+            if (entries.isEmpty()) {
+                BasicText(
+                    text = stringResource(R.string.settings_value_empty),
+                    style = dimStyle,
+                )
+            } else {
+                entries.forEach { entry ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicText(
+                            text = TerminalText.ROW_PREFIX + entry.content,
+                            style = style,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        BasicText(
+                            text = "[${stringResource(R.string.settings_memory_delete)}]",
+                            style = dimStyle,
+                            modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                                if (store.deleteMemoryEntry(entry.id)) {
+                                    entries = store.listMemoryEntries()
+                                    clearArmed = false
+                                    context.vibrateConfirm()
+                                    onChanged()
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            TerminalOverlayActionRow(
+                title = stringResource(
+                    if (clearArmed) R.string.settings_memory_clear_confirm else R.string.settings_memory_clear,
+                ),
+                value = "!",
+                style = style,
+                onClick = {
+                    if (clearArmed) {
+                        store.clearOnlyMemory()
+                        entries = store.listMemoryEntries()
+                        clearArmed = false
+                        context.vibrateConfirm()
+                        onChanged()
+                    } else {
+                        clearArmed = true
+                        context.vibrateTick()
+                    }
+                },
+            )
+            TerminalOverlayActionRow(
+                title = stringResource(R.string.settings_detail_back),
+                value = "<",
+                style = dimStyle,
+                onClick = onClose,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TerminalOverlayActionRow(
+    title: String,
+    value: String,
+    style: TextStyle,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(interactionSource = null, indication = null, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        BasicText(
+            text = title,
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        BasicText(
+            text = value,
+            style = style,
+            maxLines = 1,
+        )
     }
 }

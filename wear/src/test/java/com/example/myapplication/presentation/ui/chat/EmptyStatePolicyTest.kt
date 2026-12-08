@@ -13,7 +13,7 @@ import org.junit.Test
  *
  * 判定是纯函数（[EmptyStatePolicy]），不碰 Compose、不碰偏好存储：
  * - 空态 = 整屏唯一条目是助手问候回合（单条非流式纯文本、无用户气泡、无工具/思考胶囊）；
- * - 入口（配置连接 / 打开设置）只在空态渲染；
+ * - 入口按钮（配置连接 / 打开设置）在主屏永不渲染（entriesVisible 恒为 false，主屏仅保留纯文本交互与底栏球体/两翼）；
  * - 连接警示微行只在空态且 apiKey 未配置时渲染；
  * - 非空会话两者都不出现，且问候判定不得把入口/消息误判（入口根本不进条目列表）。
  */
@@ -144,16 +144,16 @@ class EmptyStatePolicyTest {
     // ==================== resolve：入口 + 警示的渲染指令 ====================
 
     @Test
-    fun resolve_emptyAndKeyUnset_showsEntriesAndWarning() {
+    fun resolve_emptyAndKeyUnset_hidesEntriesAndShowsWarning() {
         val guidance = EmptyStatePolicy.resolve(listOf(greetingTurn()), apiKeySet = false)
-        assertTrue("空态必须给出两枚入口", guidance.entriesVisible)
+        assertFalse("主屏纯文本交互，空态不得渲染底部入口按钮", guidance.entriesVisible)
         assertTrue("空态且密钥未配置必须给警示微行", guidance.connectionWarningVisible)
     }
 
     @Test
-    fun resolve_emptyAndKeySet_showsEntriesWithoutWarning() {
+    fun resolve_emptyAndKeySet_hidesEntriesWithoutWarning() {
         val guidance = EmptyStatePolicy.resolve(listOf(greetingTurn()), apiKeySet = true)
-        assertTrue(guidance.entriesVisible)
+        assertFalse("主屏纯文本交互，空态不得渲染底部入口按钮", guidance.entriesVisible)
         assertFalse("密钥已配置时整行警示不渲染", guidance.connectionWarningVisible)
     }
 

@@ -331,4 +331,25 @@
 
     <string name="settings_row_vision_enabled">Image recognition</string>
     <string name="settings_summary_vision_enabled">Attach photos for vision-capable models</string>
+
+    <string name="settings_row_provider_profile">Provider profile</string>
+    <string name="settings_summary_provider_profile">Switch saved endpoint, key and model preset</string>
+    <string name="settings_row_fetch_models">Fetch models</string>
+    <string name="settings_summary_fetch_models">Query /models from the current endpoint</string>
+    <string name="settings_row_model_config">Model tuning</string>
+    <string name="settings_summary_model_config">Per-model capabilities and sampling overrides</string>
+    <string name="settings_row_font_scale">Font size</string>
+    <string name="settings_summary_font_scale">Scale text across the watch UI</string>
+    <string name="settings_row_accent_preset">Accent color</string>
+    <string name="settings_summary_accent_preset">Dynamic Monet or a fixed palette color</string>
+    <string name="settings_accent_monet">Monet (Dynamic)</string>
+    <string name="settings_row_memory_manage">Memory entries</string>
+    <string name="settings_summary_memory_manage">Inspect, add, delete or clear saved memories</string>
+    <string name="settings_action_run">Run</string>
+    <string name="settings_model_cap_tools">Tool calls</string>
+    <string name="settings_model_custom_add">Add model</string>
+    <string name="settings_memory_add">Add memory</string>
+    <string name="settings_memory_clear">Clear memory</string>
+    <string name="settings_memory_clear_confirm">Confirm clear?</string>
+    <string name="settings_memory_delete">Del</string>
 </resources>

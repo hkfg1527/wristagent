@@ -28,12 +28,17 @@ data class MetaballFieldSnapshot(
     val leftBead: MetaballCircle = MetaballCircle(),
     val rightBead: MetaballCircle = MetaballCircle(),
     val smoothK: Float = 0f,
+    val reverseMergeActive: Boolean = false,
 )
 
 object MetaballFieldMath {
 
-    const val BREAK_THRESHOLD = 0.42f
+    const val BREAK_THRESHOLD = 0.68f
     const val SETTLED_EPSILON = 0.005f
+    const val REVERSE_MERGE_ENTER_PROGRESS = 0.88f
+    const val REVERSE_MERGE_EXIT_PROGRESS = 0.12f
+    private const val SMOOTH_K_RATIO = 0.72f
+    private const val REVERSE_MERGE_SMOOTH_K_RATIO = 0.80f
     private const val MAX_STRETCH_SHRINK = 0.06f
     private const val MAX_IMPACT_SWELL = 0.07f
 
@@ -46,6 +51,10 @@ object MetaballFieldMath {
 
     /** 侧翼进度跨越断桥阈值时，桥体拉断并在断点侧冒出卫星小珠。 */
     fun isBrokenOff(progress: Float): Boolean = progress >= BREAK_THRESHOLD
+
+    /** 反向合拢时是否正经过连接/拉丝重融区间。 */
+    fun inReverseMergeZone(progress: Float): Boolean =
+        progress in REVERSE_MERGE_EXIT_PROGRESS..REVERSE_MERGE_ENTER_PROGRESS
 
     /**
      * 主球半径倍率：
@@ -80,28 +89,50 @@ object MetaballFieldMath {
         leftBeadProgress: Float,
         rightBeadProgress: Float,
         animationsEnabled: Boolean,
+        collapsing: Boolean = false,
     ): MetaballFieldSnapshot {
         if (!animationsEnabled || orbBaseRadiusPx <= 0f || wingBaseRadiusPx <= 0f) {
             return MetaballFieldSnapshot(active = false)
         }
 
         val leftMotionActive = leftProgress > 0.02f &&
-            (abs(leftProgress - 1f) > SETTLED_EPSILON ||
+            (collapsing ||
+                abs(leftProgress - 1f) > SETTLED_EPSILON ||
                 (leftBeadProgress > 0f && leftBeadProgress < 1f - SETTLED_EPSILON))
         val rightMotionActive = rightProgress > 0.02f &&
-            (abs(rightProgress - 1f) > SETTLED_EPSILON ||
+            (collapsing ||
+                abs(rightProgress - 1f) > SETTLED_EPSILON ||
                 (rightBeadProgress > 0f && rightBeadProgress < 1f - SETTLED_EPSILON))
 
         if (!leftMotionActive && !rightMotionActive) {
             return MetaballFieldSnapshot(active = false)
         }
 
-        val stretchLeft = if (!isBrokenOff(leftProgress)) leftProgress.coerceAtLeast(0f) else 0f
-        val stretchRight = if (!isBrokenOff(rightProgress)) rightProgress.coerceAtLeast(0f) else 0f
+        val reverseMergeActive = collapsing &&
+            (inReverseMergeZone(leftProgress) || inReverseMergeZone(rightProgress))
+
+        val stretchLeft = if (collapsing) {
+            if (inReverseMergeZone(leftProgress)) leftProgress.coerceAtMost(BREAK_THRESHOLD) else 0f
+        } else {
+            if (!isBrokenOff(leftProgress)) leftProgress.coerceAtLeast(0f) else 0f
+        }
+        val stretchRight = if (collapsing) {
+            if (inReverseMergeZone(rightProgress)) rightProgress.coerceAtMost(BREAK_THRESHOLD) else 0f
+        } else {
+            if (!isBrokenOff(rightProgress)) rightProgress.coerceAtLeast(0f) else 0f
+        }
         val maxStretch = max(stretchLeft, stretchRight)
         val maxImpact = max(
-            if (isBrokenOff(leftProgress)) leftBeadProgress else 0f,
-            if (isBrokenOff(rightProgress)) rightBeadProgress else 0f,
+            if (collapsing) {
+                if (inReverseMergeZone(leftProgress)) leftBeadProgress else 0f
+            } else {
+                if (isBrokenOff(leftProgress)) leftBeadProgress else 0f
+            },
+            if (collapsing) {
+                if (inReverseMergeZone(rightProgress)) rightBeadProgress else 0f
+            } else {
+                if (isBrokenOff(rightProgress)) rightBeadProgress else 0f
+            },
         )
         val orbRadius = orbBaseRadiusPx * orbRadiusMultiplier(maxStretch, maxImpact)
 
@@ -134,6 +165,7 @@ object MetaballFieldMath {
             wingBaseRadiusPx = wingBaseRadiusPx,
             wingProgress = leftProgress,
             beadProgress = leftBeadProgress,
+            collapsing = collapsing,
         )
         val rightBead = evaluateBead(
             centerX = centerX,
@@ -143,9 +175,11 @@ object MetaballFieldMath {
             wingBaseRadiusPx = wingBaseRadiusPx,
             wingProgress = rightProgress,
             beadProgress = rightBeadProgress,
+            collapsing = collapsing,
         )
 
-        val smoothK = orbBaseRadiusPx * 0.42f
+        val smoothK = orbBaseRadiusPx *
+            if (reverseMergeActive) REVERSE_MERGE_SMOOTH_K_RATIO else SMOOTH_K_RATIO
         return MetaballFieldSnapshot(
             active = true,
             orb = MetaballCircle(centerX, centerY, orbRadius),
@@ -154,6 +188,7 @@ object MetaballFieldMath {
             leftBead = leftBead,
             rightBead = rightBead,
             smoothK = smoothK,
+            reverseMergeActive = reverseMergeActive,
         )
     }
 
@@ -165,14 +200,29 @@ object MetaballFieldMath {
         wingBaseRadiusPx: Float,
         wingProgress: Float,
         beadProgress: Float,
+        collapsing: Boolean,
     ): MetaballCircle {
-        if (!isBrokenOff(wingProgress) || beadProgress >= 1f - SETTLED_EPSILON) {
+        if (beadProgress >= 1f - SETTLED_EPSILON) {
             return MetaballCircle()
         }
         val p = beadProgress.coerceIn(0f, 1f)
+        if (collapsing) {
+            if (!inReverseMergeZone(wingProgress)) return MetaballCircle()
+            val bridgeReachX = centerX + directionSign * (wingMaxOffsetPx * wingProgress * 0.62f)
+            val beadX = bridgeReachX + (centerX - bridgeReachX) * (p * 0.55f)
+            val beadRadius = wingBaseRadiusPx * 0.34f * (1f - p * 0.65f)
+            return if (beadRadius > 0.5f) {
+                MetaballCircle(x = beadX, y = centerY, radius = beadRadius)
+            } else {
+                MetaballCircle()
+            }
+        }
+        if (!isBrokenOff(wingProgress)) {
+            return MetaballCircle()
+        }
         val breakPointX = centerX + directionSign * (wingMaxOffsetPx * BREAK_THRESHOLD * 0.85f)
         val beadX = breakPointX + (centerX - breakPointX) * p
-        val beadRadius = wingBaseRadiusPx * 0.28f * (1f - p * 0.85f)
+        val beadRadius = wingBaseRadiusPx * 0.30f * (1f - p * 0.82f)
         return if (beadRadius > 0.5f) {
             MetaballCircle(x = beadX, y = centerY, radius = beadRadius)
         } else {

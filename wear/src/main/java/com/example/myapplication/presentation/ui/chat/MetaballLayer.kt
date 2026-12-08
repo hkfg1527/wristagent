@@ -50,19 +50,22 @@ half4 main(float2 fragCoord) {
     float dBeads = min(dBeadL, dBeadR);
 
     float dField = smin(dOrb, dWings, uSmoothK);
-    dField = smin(dField, dBeads, uSmoothK * 0.65);
+    dField = smin(dField, dBeads, uSmoothK * 0.78);
 
-    float alpha = smoothstep(1.2, -1.2, dField);
+    float alpha = smoothstep(1.0, -1.0, dField);
     if (alpha <= 0.004) return half4(0.0);
 
     float wingWeight = clamp((dOrb - dWings) / max(uSmoothK, 1.0) * 0.5 + 0.5, 0.0, 1.0);
-    float4 baseRgb = mix(uOrbColor, uWingColor, wingWeight);
+    float4 activeWingTone = mix(uWingColor, uAccentColor, 0.42);
+    float4 baseRgb = mix(uOrbColor, activeWingTone, wingWeight * 0.68);
 
-    // 颈部与卫星珠沿莫奈强调色提亮一圈液态光泽
-    float bridgeHighlight = smoothstep(uSmoothK * 0.6, 0.0, abs(dOrb - dWings));
-    float beadHighlight = smoothstep(10.0, 0.0, dBeads);
-    float accentMix = clamp(bridgeHighlight * 0.45 + beadHighlight * 0.65, 0.0, 0.75);
-    float4 rgb = mix(baseRgb, uAccentColor, accentMix);
+    // 颈部、卫星珠与边缘轮廓提亮液态光泽，确保 OLED 小屏下清晰可见拉丝断桥与回融
+    float bridgeHighlight = smoothstep(uSmoothK * 0.90, 0.0, abs(dOrb - dWings));
+    float beadHighlight = smoothstep(14.0, 0.0, dBeads);
+    float rimGlow = smoothstep(3.8, 0.0, abs(dField)) * 0.36;
+    float accentMix = clamp(bridgeHighlight * 0.72 + beadHighlight * 0.88 + rimGlow, 0.0, 0.94);
+    float4 highlightTone = mix(uAccentColor, uOrbColor, 0.34);
+    float4 rgb = mix(baseRgb, highlightTone, accentMix);
 
     return half4(rgb.rgb * alpha, rgb.a * alpha);
 }

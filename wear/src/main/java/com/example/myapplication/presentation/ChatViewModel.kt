@@ -16,8 +16,11 @@ import com.example.myapplication.agent.ReplySpeech
 import com.example.myapplication.agent.ReplySpeaker
 import com.example.myapplication.agent.VoiceDraftGate
 import com.example.myapplication.agent.ChatSession
+import com.example.myapplication.agent.remote.ConsoleChatInbox
+import com.example.myapplication.agent.remote.PhoneDraftPacket
 import com.example.myapplication.agent.session.SessionStore
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -81,6 +84,8 @@ class ChatViewModel(
     private var executionEpoch: Long = 0L
     private var cancelledEpoch: Long = -1L
     private var noticeJob: Job? = null
+    private var compactJob: Job? = null
+    private var inboxJob: Job? = null
     private var consumedExternalSeq: Long? = null
 
     // ==================== 跨屏存活的镜头/底栏状态 ====================
@@ -144,6 +149,8 @@ class ChatViewModel(
 
         restoreSessions()
         persistSessions()
+        consumePendingPhoneDraft()
+        observePhoneDraftInbox()
     }
 
     /** 启动时恢复上次会话；历史同时灌回引擎，于是模型接着上文说，而不是从零开始。 */
@@ -204,6 +211,8 @@ class ChatViewModel(
         replySpeaker?.release()
         replySpeaker = null
         noticeJob?.cancel()
+        compactJob?.cancel()
+        inboxJob?.cancel()
         pendingContinuation = null
     }
 
@@ -530,6 +539,63 @@ class ChatViewModel(
     fun selectModel(modelName: String) {
         gateway.updatePreferences { it.modelName = modelName }
         closeSessionDrawer()
+    }
+
+    /** 手动触发上下文压缩：忙碌保护、异常可见，结束后通过瞬时提示条告知结果。 */
+    fun compactContextNow() {
+        if (_uiState.value.isExecuting || compactJob?.isActive == true) {
+            showNotice(R.string.ui_compact_busy, isError = false)
+            return
+        }
+        compactJob = workScope.launch {
+            try {
+                val compacted = gateway.compactNow()
+                if (compacted) {
+                    val compactedHistory = gateway.snapshotHistory()
+                    _uiState.update { current ->
+                        current.copy(
+                            sessions = current.sessions.map { session ->
+                                if (session.id == current.activeSessionId) {
+                                    session.copy(history = compactedHistory)
+                                } else {
+                                    session
+                                }
+                            }
+                        )
+                    }
+                    showNotice(R.string.ui_compact_success, isError = false)
+                } else {
+                    showNotice(R.string.ui_compact_skipped, isError = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                showNotice(R.string.ui_compact_failed, isError = true, args = listOf(reason))
+            }
+        }
+    }
+
+    private fun observePhoneDraftInbox() {
+        inboxJob = workScope.launch {
+            ConsoleChatInbox.revision.collect {
+                consumePendingPhoneDraft()
+            }
+        }
+    }
+
+    private fun consumePendingPhoneDraft() {
+        val packet = ConsoleChatInbox.consumeLatest() ?: return
+        applyPhoneDraftPacket(packet)
+    }
+
+    private fun applyPhoneDraftPacket(packet: PhoneDraftPacket) {
+        if (packet.imageDataUrls.isEmpty() && packet.prompt.isBlank()) return
+        packet.imageDataUrls.forEach { dataUrl -> addDraftImage(dataUrl) }
+        if (packet.prompt.isNotBlank()) {
+            changeDraft(packet.prompt)
+        }
+        openTextInput()
     }
 
     // ======================== 草稿与文字输入 ========================

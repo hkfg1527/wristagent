@@ -13,6 +13,12 @@
 
 ## [未发布]
 
+### R3-R4 手表端莫奈动态全覆盖、60fps 单胶囊缩顶、快捷菜单、融球与多模态重构（0.0.0.313）
+- 设置中心莫奈全覆盖与大尺寸重排：`SettingsHost` 接入 `WearMaterialTheme`，为 8 个分区配置高饱和莫奈容器层级、独立圆形彩色徽标与计数胶囊，行高提升至 Wear Compose M3 官方 `52.dp`，并实现 `ModelConfig` 单模型调优/远端拉取/记忆管理与 `Terminal` 皮肤同步。
+- 双滚轮曲线与 60fps 单胶囊缩顶变形：`SilkyScroll` 支持触摸中段 1.0f 仅边缘收窄、表冠居中突出；`SettingsContainerTransform` 移除每帧重排 `SharedTransitionLayout`，实现点击分类按钮单胶囊包裹居中标题带边框升顶。
+- 顶层触摸隔离与主屏纯文字化：移除主屏底部多余入口按钮；`TextInputDialog`、`SessionDrawer`、`ApprovalFloatingLayer` 新增高 `zIndex` 与全屏遮罩阻断透传（含审批瞬间 `suppressClosingMorph` 立即收尾）。
+- 右翼快捷菜单、高可见融球与多模态可用化：`SessionDrawer` 拆分为「上下文压缩 / 模型管理 / 会话管理」并监听 `ConsoleChatInbox`；`MetaballFieldMath`/`MetaballLayer`/`BottomInteractiveBlock` 留出 10dp 视觉空隙、提升断点阈值/高光对比并补充收拢回融；`TextInputDialog` 新增高对比图片按钮、真缩略图逐张删除、192dp IME 紧凑策略与「图库 / 手机推图 / 内置样例图」安全选择器。
+
 ### R1-R2 后端模型能力/视觉闭环与手机 Material 3 控制台重构（0.0.0.312）
 - 模型配置与多协议后端：新增 `ModelConfig`、`ModelConfigBook`、`ModelCapabilityResolver`、`EffectiveModelSettings`、`ToolCallProtocolPolicy`（禁用工具调用时彻底剥离 `tools`/`tool_choice` 防止 HTTP 400）与 `ThinkingPayloadPolicy`，升级 `ProviderProfile` v2（多协议/多 Key/Headers/Proxy）、`ModelCatalogFetcher` `/v1/models` 规范化及 `ModelStream` Anthropic/OpenAI SSE 解析与 429 指数退避。
 - 多模态图像闭环与防污：修复 `AgentDispatcher` 失败图像留存 `conversationHistory` 导致后续文本轮次永久 400 级联错误；`SessionCodec` 升级 v2 无损持久化图片/思考链并带字节预算保护；`ImageAttachmentProcessor` 补全 EXIF 方向纠偏与透明图白底压缩。

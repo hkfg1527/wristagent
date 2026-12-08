@@ -1,35 +1,24 @@
 package com.example.myapplication.presentation.ui.settings
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
@@ -64,7 +53,6 @@ import com.example.myapplication.presentation.ui.scroll.SilkyMotions
 import com.example.myapplication.presentation.ui.scroll.rememberSilkyMotion
 import com.example.myapplication.presentation.ui.scroll.silkyRotary
 import com.example.myapplication.presentation.ui.scroll.silkyRow
-import kotlinx.coroutines.flow.collect
 
 /**
  * M3E 设置页的统一几何。
@@ -79,21 +67,23 @@ import kotlinx.coroutines.flow.collect
  */
 object SettingsLayout {
 
-    /** 两种行的共同下限高度（Wear 触控下限 48dp）。 */
-    val RowMinHeight: Dp = 48.dp
+    /** 两种行的共同下限高度（对齐 Wear Compose M3 FilledTonalButtonTokens.ContainerHeight = 52dp）。 */
+    val RowMinHeight: Dp = 52.dp
 
     /** 行间距：4dp 的倍数，同组元素取下限。 */
     val RowSpacing: Dp = 4.dp
 
     /**
      * 详情页内容区行距（修复③「头重脚轻」重排）：标题栏转为轻量后，内容行按组间 8dp
-     * （仍是 4dp 的倍数）排布，视觉重心从标题移向内容。数值页内容高于屏、本来就靠滚动，
-     * 不受根页面裁剪红线约束（R3 只限根页面）。
+     * （仍是 4dp 的倍数）排布，视觉重心从标题移向内容。
      */
     val DetailRowSpacing: Dp = 8.dp
 
-    /** 行内左右留白（仅用于自绘的分区标题）。 */
-    val RowPadding: Dp = 12.dp
+    /** 行内左右留白（组标题与大胶囊行共用基准）。 */
+    val RowPadding: Dp = 14.dp
+
+    /** 52dp+ 大胶囊行内容内边距：给左侧图标圆标与右侧状态块留出舒适呼吸感。 */
+    val RowContentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
 }
 
 /**
@@ -149,7 +139,8 @@ fun SettingsScreenScaffold(
         // 精确落在屏心且保持 canScrollBackward == false（下拉退出判定不受影响）。
         val effectivePadding = if (centerFirstItem) {
             val centeredTopDp = SettingsFirstItemCenter.sectionsTopPaddingDp(
-                configuration.screenHeightDp.toFloat()
+                screenHeightDp = configuration.screenHeightDp.toFloat(),
+                firstSectionHeightDp = SettingsLayout.RowMinHeight.value,
             ).dp
             PaddingValues(
                 start = contentPadding.calculateStartPadding(layoutDirection),
@@ -255,14 +246,22 @@ fun SettingsNavRow(
     titleMaxLines: Int = 1,
     titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     edgeScaleMin: Float = SilkyMotions.M3e.edgeScaleMin,
+    leading: (@Composable () -> Unit)? = null,
+    subtitle: String? = null,
+    valueColor: Color? = null,
+    containerColor: Color? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val morphCenterYPx = remember { mutableFloatStateOf(Float.NaN) }
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val resolvedContainer = containerColor ?: MaterialTheme.colorScheme.surfaceContainer
     Card(
         onClick = onClick,
         enabled = enabled,
+        colors = CardDefaults.cardColors(containerColor = resolvedContainer),
+        contentPadding = SettingsLayout.RowContentPadding,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = SettingsLayout.RowMinHeight)
@@ -274,33 +273,53 @@ fun SettingsNavRow(
             },
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val valueMaxWidth = maxWidth * 0.5f
+            val valueMaxWidth = maxWidth * 0.45f
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = title,
-                    style = SettingsMorphText.morphedTextStyle(
-                        titleStyle,
-                        morphCenterYPx.floatValue,
-                        screenHeightPx,
-                        edgeScaleMin,
-                    ),
-                    maxLines = titleMaxLines,
-                    overflow = TextOverflow.Ellipsis,
+                if (leading != null) {
+                    leading()
+                }
+                Column(
                     modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.widthIn(max = valueMaxWidth),
-                )
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = SettingsMorphText.morphedTextStyle(
+                            titleStyle,
+                            morphCenterYPx.floatValue,
+                            screenHeightPx,
+                            edgeScaleMin,
+                        ),
+                        maxLines = titleMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (trailing != null) {
+                    trailing()
+                } else if (value.isNotEmpty()) {
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = valueColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = valueMaxWidth),
+                    )
+                }
             }
         }
     }
@@ -371,14 +390,25 @@ fun SettingsOptionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     edgeScaleMin: Float = SilkyMotions.M3e.edgeScaleMin,
+    leading: (@Composable () -> Unit)? = null,
+    badge: String? = null,
 ) {
     val morphCenterYPx = remember { mutableFloatStateOf(Float.NaN) }
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val colors = CardDefaults.cardColors(
+        containerColor = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+    )
     Card(
         onClick = onClick,
         enabled = enabled,
+        colors = colors,
+        contentPadding = SettingsLayout.RowContentPadding,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = SettingsLayout.RowMinHeight)
@@ -392,8 +422,11 @@ fun SettingsOptionRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (leading != null) {
+                leading()
+            }
             Text(
                 text = text,
                 style = SettingsMorphText.morphedTextStyle(
@@ -402,10 +435,19 @@ fun SettingsOptionRow(
                     screenHeightPx,
                     edgeScaleMin,
                 ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (!badge.isNullOrBlank()) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
             if (selected) {
                 Text(
                     text = "✓",

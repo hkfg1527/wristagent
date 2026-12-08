@@ -22,11 +22,11 @@ class SettingsLayoutTest {
             "行高 ${SettingsLayout.RowMinHeight} 必须不低于 48dp（Wear 触控下限）",
             SettingsLayout.RowMinHeight.value >= 48f,
         )
-        // 也不能高到一屏只放得下两行：192dp 屏减掉顶部 inset 后至少要能看到 3 行
+        // 也不能高到 192dp 屏放不下 3 行官方 52dp 大胶囊（允许顶部/底部与弧形缩放叠加留白）
         val pitch = SettingsLayout.RowMinHeight.value + SettingsLayout.RowSpacing.value
         assertTrue(
-            "192dp 屏上按 $pitch dp 的行距必须能放下 3 行",
-            192f - 2 * 19.2f >= pitch * 3f - SettingsLayout.RowSpacing.value,
+            "192dp 屏上按 $pitch dp 的行距必须能容纳 3 行",
+            192f >= pitch * 3f - SettingsLayout.RowSpacing.value,
         )
     }
 
@@ -54,6 +54,14 @@ class SettingsLayoutTest {
         assertTrue(
             "居中的一行最多能用 ${"%.1f".format(chord)}dp 宽（当前屏宽 $screenDp dp）",
             chord > rowHeight,
+        )
+    }
+
+    @Test
+    fun rowHeightMeetsWearM3ContainerHeight() {
+        assertTrue(
+            "行高 ${SettingsLayout.RowMinHeight} 必须不低于 52dp（Wear M3 FilledTonalButtonTokens.ContainerHeight）",
+            SettingsLayout.RowMinHeight.value >= 52f,
         )
     }
 }

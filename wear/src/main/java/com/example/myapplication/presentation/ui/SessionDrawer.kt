@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.example.myapplication.presentation.ui.chat.ModalPointerBlockerScrim
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.ButtonDefaults
@@ -62,6 +65,7 @@ import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.agent.ChatSession
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
+import com.example.myapplication.presentation.ui.settings.SettingsGroupLabel
 import com.example.myapplication.presentation.ui.settings.SettingsLayout
 import com.example.myapplication.presentation.ui.settings.SettingsOptionRow
 import com.example.myapplication.presentation.ui.settings.SettingsRowFrame
@@ -102,7 +106,9 @@ fun SessionDrawer(
     onCreateSession: () -> Unit,
     onDeleteSession: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
-    onClose: () -> Unit
+    onCompactNow: () -> Unit = {},
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -111,6 +117,7 @@ fun SessionDrawer(
 
     AnimatedVisibility(
         visible = isOpen,
+        modifier = modifier.zIndex(40f),
         enter = fadeIn(motionSpec(animationsEnabled, Wear.Motion.base())) +
             slideInHorizontally(motionSpec(animationsEnabled, Wear.Motion.page())) { it },
         exit = fadeOut(motionSpec(animationsEnabled, Wear.Motion.base())) +
@@ -152,10 +159,14 @@ fun SessionDrawer(
                 )
             }
 
-            Box(
+            SessionDrawerModalHost(
+                visible = true,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Wear.Palette.Bg)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Wear.Palette.Bg)
                     .onGloballyPositioned { coords ->
                         screenWidthPx = coords.size.width.toFloat()
                     }
@@ -220,7 +231,9 @@ fun SessionDrawer(
                         item(key = "header_title") {
                             SettingsRowFrame(index = 0, motion = motion) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Wear.Space.Md),
                                     horizontalArrangement = Arrangement.spacedBy(Wear.Space.Sm),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -236,8 +249,37 @@ fun SessionDrawer(
                             }
                         }
 
-                        // 模型切换触发键：平时收成一颗官方 FilledTonalButton，展示正在使用的模型；
-                        // 点一下后从下方按顺序飞出全部可用模型（有多少飞多少）。
+                        // 分区 1：上下文压缩
+                        item(key = "section_compact") {
+                            SettingsRowFrame(index = 1, motion = motion) {
+                                SettingsGroupLabel(
+                                    title = stringResource(R.string.ui_drawer_section_compact)
+                                )
+                            }
+                        }
+
+                        item(key = "action_compact_now") {
+                            SettingsRowFrame(index = 2, motion = motion) {
+                                SettingsOptionRow(
+                                    text = stringResource(R.string.ui_drawer_compact_now),
+                                    selected = false,
+                                    onClick = {
+                                        context.vibrateTick()
+                                        onCompactNow()
+                                    }
+                                )
+                            }
+                        }
+
+                        // 分区 2：模型管理（平时收成一颗官方 FilledTonalButton，点按后从下方按顺序飞出全部可用模型）
+                        item(key = "section_models") {
+                            SettingsRowFrame(index = 3, motion = motion) {
+                                SettingsGroupLabel(
+                                    title = stringResource(R.string.ui_drawer_section_models)
+                                )
+                            }
+                        }
+
                         item(key = "model_trigger") {
                             val triggerLabel = activeModelLabel ?: stringResource(R.string.ui_drawer_no_models)
                             val triggerHint = if (hasModels) {
@@ -252,7 +294,7 @@ fun SessionDrawer(
                             } else {
                                 stringResource(R.string.ui_drawer_current_model)
                             }
-                            SettingsRowFrame(index = rowIndices.modelTriggerIndex, motion = motion) {
+                            SettingsRowFrame(index = rowIndices.modelTriggerIndex + 3, motion = motion) {
                                 FilledTonalButton(
                                     onClick = {
                                         if (hasModels) {
@@ -301,7 +343,7 @@ fun SessionDrawer(
                                 // 选中态唯一来源：纯函数映射，不在这里字符串比对绘制
                                 selectedIndex = selectedChoiceIndex(availableModels, currentModelName),
                                 motion = motion,
-                                firstFrameIndex = rowIndices.modelRowsStartIndex,
+                                firstFrameIndex = rowIndices.modelRowsStartIndex + 3,
                                 keyOf = { "model_$it" },
                                 labelOf = { ModelLabels.label(it).ifBlank { it } },
                                 useRadioButton = true,
@@ -326,10 +368,21 @@ fun SessionDrawer(
                             )
                         }
 
+                        // 分区 3：会话管理
+                        item(key = "section_sessions") {
+                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                SettingsRowFrame(index = rowIndices.newSessionIndex + 3, motion = motion) {
+                                    SettingsGroupLabel(
+                                        title = stringResource(R.string.ui_drawer_section_sessions)
+                                    )
+                                }
+                            }
+                        }
+
                         // 新开对话：单行列表项（随模型列表展开/收起平滑让位）
                         item(key = "action_new_session") {
                             Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                SettingsRowFrame(index = rowIndices.newSessionIndex, motion = motion) {
+                                SettingsRowFrame(index = rowIndices.newSessionIndex + 4, motion = motion) {
                                     SettingsOptionRow(
                                         text = stringResource(R.string.ui_drawer_new_chat),
                                         selected = false,
@@ -342,7 +395,7 @@ fun SessionDrawer(
                         // 会话列表：标题 14sp + 次行 12sp + 44dp 删除键
                         itemsIndexed(sessions, key = { _, session -> session.id }) { index, session ->
                             Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                SettingsRowFrame(index = rowIndices.sessionRowBase + index, motion = motion) {
+                                SettingsRowFrame(index = rowIndices.sessionRowBase + 4 + index, motion = motion) {
                                     SessionRow(
                                         session = session,
                                         isSelected = session.id == activeSessionId,
@@ -356,7 +409,7 @@ fun SessionDrawer(
                         // 系统设置入口：抽屉底部的稳定入口，不再依赖"主键上滑且必须够快"这一易被判成长按的手势
                         item(key = "action_settings") {
                             Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                SettingsRowFrame(index = rowIndices.sessionRowBase + sessions.size, motion = motion) {
+                                SettingsRowFrame(index = rowIndices.sessionRowBase + 4 + sessions.size, motion = motion) {
                                     SettingsOptionRow(
                                         text = stringResource(R.string.ui_drawer_settings),
                                         selected = false,
@@ -375,8 +428,30 @@ fun SessionDrawer(
                         }
                     }
                 }
+                }
             }
         }
+    }
+}
+
+/**
+ * 会话抽屉模态宿主：可见时提供顶层 `.zIndex(40f)` 与全屏兄弟指针拦截遮罩。
+ */
+@Composable
+internal fun SessionDrawerModalHost(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (visible) Modifier.zIndex(40f) else Modifier)
+    ) {
+        if (visible) {
+            ModalPointerBlockerScrim()
+        }
+        content()
     }
 }
 

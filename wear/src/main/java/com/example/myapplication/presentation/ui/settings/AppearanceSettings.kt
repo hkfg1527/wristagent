@@ -115,6 +115,10 @@ class AppearanceStore internal constructor(private val prefs: SharedPreferences)
         prefs.edit().putInt(KEY_ACCENT, color.toArgb()).apply()
     }
 
+    fun clearAccent() {
+        prefs.edit().remove(KEY_ACCENT).apply()
+    }
+
 
     /** 把存储值灌进全局状态；界面随后只跟 [WearAppearance] 打交道。 */
     fun install(): AppearanceStore {
@@ -174,6 +178,17 @@ fun applyFontScaleTier(context: Context, tier: FontScaleTier) {
 fun applyAccentPreset(context: Context, preset: AccentPreset) {
     WearAppearance.accentOverride = preset.color
     AppearanceStore.of(context).saveAccent(preset.color)
+}
+
+/** 清除显式强调色覆盖，回到默认动态取色（Monet）。 */
+fun clearAccentOverride(context: Context) {
+    WearAppearance.accentOverride = null
+    AppearanceStore.of(context).clearAccent()
+}
+
+/** 切换到系统/表盘动态取色（Monet）：清除显式预设覆盖。 */
+fun applyMonetAccent(context: Context) {
+    clearAccentOverride(context)
 }
 
 /**

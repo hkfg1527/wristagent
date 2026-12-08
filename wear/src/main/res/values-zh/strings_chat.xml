@@ -11,4 +11,13 @@
     <string name="wearchat_voice_error">语音输入出错：%1$s</string>
 
     <string name="wearchat_dialog_mic">语音</string>
+    <string name="wearchat_attachment_picker_title">添加图片</string>
+    <string name="wearchat_attachment_option_gallery">系统相册</string>
+    <string name="wearchat_attachment_option_phone_push">手机推图</string>
+    <string name="wearchat_attachment_option_phone_push_ready">附加手机推图</string>
+    <string name="wearchat_attachment_option_phone_push_hint">通过 /api/chat/draft-image 推图</string>
+    <string name="wearchat_attachment_option_sample">本地样例图</string>
+    <string name="wearchat_attachment_remove_image_cd">删除第 %1$d 张图片</string>
+    <string name="wearchat_attachment_gallery_unavailable">当前手表无可用系统相册</string>
+    <string name="wearchat_attachment_phone_push_empty">暂无手机推图，请先在手机网页控制台上传图片</string>
 </resources>
