@@ -87,6 +87,7 @@ import com.example.myapplication.presentation.ui.BottomBarMode
 import com.example.myapplication.presentation.ui.BottomBarVisibility
 import com.example.myapplication.presentation.ui.ApprovalBlockHeight
 import com.example.myapplication.presentation.ui.CameraCurve
+import com.example.myapplication.presentation.ui.RenderableConversationItem
 import com.example.myapplication.presentation.ui.CameraIdle
 import com.example.myapplication.presentation.ui.CollapsedStripHeight
 import com.example.myapplication.presentation.ui.IdleBlockHeight
@@ -470,9 +471,26 @@ fun ChatScreen(
         // 目标（剩余距离）的上一帧值：收缩限速的基准
         var aimPx = 0f
         var hasAim = false
+        // 上一帧的用户提问条数：用来识别"用户刚发了一条"。
+        // 不能用"最后一条是不是 UserPrompt"——失败收尾时用户气泡与提示条可能在同一帧落地，最后一条已经是助手条目。
+        var lastSeenUserPrompts = 0
+        // 统计只在列表快照实例变化时重算：镜头循环逐帧执行，不能让长会话每帧白扫一遍。
+        var lastSeenItems: List<RenderableConversationItem>? = null
 
         while (isActive) {
             val turnKey = liveTurnKey.value
+            val itemsNow = liveConversationItems.value
+            val itemCount = itemsNow.size
+            val userPromptsNow: Int
+            if (itemsNow !== lastSeenItems) {
+                lastSeenItems = itemsNow
+                userPromptsNow = itemsNow.count { it is RenderableConversationItem.UserPrompt }
+            } else {
+                userPromptsNow = lastSeenUserPrompts
+            }
+            // 用户自己的输入是唯一可靠的"我就是想看到新内容"信号：只要它出现，本轮无条件恢复跟随
+            val userJustSent = userPromptsNow > lastSeenUserPrompts
+            lastSeenUserPrompts = userPromptsNow
             if (turnKey != cameraTurnKey) {
                 // 回合切换：只换目标，不重起驱动 —— 速度与亚像素残余继续沿用
                 cameraTurnKey = turnKey
@@ -482,11 +500,17 @@ fun ChatScreen(
                 if (turnKey != null) {
                     camera.onEvent(ReadingCameraEvent.TurnBodyAppeared)
                     // "原本就在底部"用上一帧的状态判定：本回合卡片刚出现时必然还在屏外
-                    followArmed = userAtEnd
+                    followArmed = userAtEnd || userJustSent
                     following = true
                 } else {
-                    followArmed = false
+                    followArmed = userJustSent
                 }
+            }
+            if (userJustSent) {
+                // 连"被用户叫停"一起解除：先翻历史再发消息是最常见路径，不解除会永远停在不再跟随
+                camera.onEvent(ReadingCameraEvent.TurnBodyAppeared)
+                following = true
+                followArmed = true
             }
 
             if (CameraIdle.shouldSleep(idleStreak)) {
@@ -528,7 +552,6 @@ fun ChatScreen(
 
             // ---- 用户是否仍看着内容结尾：必须每帧更新（它决定下一回合要不要跟随），
             // 所以不能藏在"允许跟随"的分支里面，否则用户翻历史时这一位永远是上一帧的旧值 ----
-            val itemCount = liveConversationItems.value.size
             userAtEnd = isContentEndVisible(listState, itemCount)
 
             // ---- 该不该跟随：四个条件同时成立才动列表（用户手势与沉浸态优先）----

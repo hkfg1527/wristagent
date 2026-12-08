@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
@@ -55,8 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -84,7 +87,9 @@ import com.example.myapplication.agent.contract.RiskLevel
 import com.example.myapplication.R
 import com.example.myapplication.presentation.ui.chat.MetaballFieldMath
 import com.example.myapplication.presentation.ui.chat.MetaballLayer
+import com.example.myapplication.presentation.ui.chat.MetaballLiquidTone
 import com.example.myapplication.presentation.ui.chat.WingContainerTransformMath
+import com.example.myapplication.presentation.ui.chat.WingLiquidMotion
 import com.example.myapplication.presentation.ui.theme.Wear
 import com.example.myapplication.presentation.ui.theme.accentRailOf
 import kotlinx.coroutines.Job
@@ -130,6 +135,12 @@ internal val CollapsedStripCorner = 4.dp
  * 两侧各写一个 58.dp 就会出现"按钮改了、镜头还在按旧高度对齐"。
  */
 internal val IdleBlockHeight = 58.dp
+
+/**
+ * 熔球画布高度：底栏 58dp 上下各出血 10dp。
+ * 旧实现画布 == 容器高度，液态桥上下隆起会被裁平，只剩一条贴边的细缝。
+ */
+internal val MetaballCanvasHeight = IdleBlockHeight + 20.dp
 
 /**
  * 底栏主球与两翼的视觉尺寸度量（与触控热区解耦，纯函数可单测）。
@@ -291,6 +302,10 @@ fun BottomInteractiveBlock(
 
     // 两翼动效的唯一驱动：弹簧规格由分流表 [M3eMotionRouting.springFor] 选出。
     // 上一次动效未收尾就再次呼出/收回时先取消旧协程，避免错峰延迟里残留一个反向动画。
+
+    // 两翼撞回主球时的受击微弹时间轴（0..1 线性推进，曲线在 MetaballFieldMath.orbImpactScale）。
+    // 只驱动主球图层的 scale，不进布局：圆形键内没有需要重排的文字。
+    val orbImpact = remember { Animatable(0f) }
     val launchWingMotion: (Boolean) -> Unit = { expand ->
         wingsMotionJob?.cancel()
         wingsMotionJob = scope.launch {
@@ -307,6 +322,14 @@ fun BottomInteractiveBlock(
                 launch { wingRightProgress.animateTo(0f, elastic) }
                 delay(delays.leftStartMs)
                 wingLeftProgress.animateTo(0f, elastic)
+                // 两翼撞回主球：主球受击微弹（先外扩 5%，再轻压收稳）
+                if (animationsEnabled) {
+                    orbImpact.snapTo(0f)
+                    orbImpact.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = ImpactPunchMs, easing = LinearEasing)
+                    )
+                }
             }
         }
     }
@@ -332,7 +355,8 @@ fun BottomInteractiveBlock(
     // 发送闪亮：抬手把这一句发出去的那一帧点满，走 quick() 140ms 衰减回静息（见 OrbEdgeHighlight）
     val sendFlash = remember { Animatable(0f) }
 
-    val orbScaleAnim by animateFloatAsState(
+
+    val orbScaleAnim = animateFloatAsState(
         targetValue = when {
             isOrbPressed -> OrbEdgeHighlight.PressedScale
             mode == BottomBlockMode.RECORDING -> 1.08f
@@ -489,7 +513,7 @@ fun BottomInteractiveBlock(
         contentAlignment = Alignment.Center
     ) {
         if (!isApproval && mode != BottomBlockMode.THINKING_STOP) {
-            // ================= 绒球/融球底层连线（画在两翼与主键下方，纯 SDF 无 blur） =================
+            // ================= 液态熔球层（画布比底栏高 20dp，上下隆起不再被 58dp 容器切掉） =================
             val collapseFracForMetaball = collapseProgress.coerceIn(0f, 1f).let { it * it }
             if (blockSizePx.width > 0 && blockSizePx.height > 0) {
                 val orbRadiusPx =
@@ -497,49 +521,53 @@ fun BottomInteractiveBlock(
                         collapseFracForMetaball
                 val wingRadiusPx =
                     with(density) { (BottomBarVisualMetrics.WingVisualDiameter / 2).toPx() }
-                val wingOffsetPx = with(density) { WingContainerTransformMath.WingCenterOffsetXDp.toPx() }
-                val isCollapsingWings = !isSplitExpanded &&
-                    (wingLeftProgress.value > 0.02f || wingRightProgress.value > 0.02f)
-                val metaballSnapshot = MetaballFieldMath.evaluate(
-                    centerX = blockSizePx.width / 2f,
-                    centerY = blockSizePx.height / 2f,
+                val wingOffsetPx =
+                    with(density) { WingContainerTransformMath.WingCenterOffsetXDp.toPx() }
+                // 逐帧进度全部在绘制阶段读（MetaballLayer 内部求值）：组合期读一次 Animatable
+                // 就等于整块每帧重组，这是主页 CPU 帧耗的主要来源之一。
+                MetaballLayer(
                     orbBaseRadiusPx = orbRadiusPx,
                     wingBaseRadiusPx = wingRadiusPx,
                     wingMaxOffsetPx = wingOffsetPx,
-                    leftProgress = if (suppressLeftWing) 0f else wingLeftProgress.value,
-                    rightProgress = wingRightProgress.value,
-                    leftBeadProgress = if (suppressLeftWing) 1f else leftBeadProgress.value,
-                    rightBeadProgress = rightBeadProgress.value,
+                    leftProgress = { if (suppressLeftWing) 0f else wingLeftProgress.value },
+                    rightProgress = { wingRightProgress.value },
+                    leftBeadProgress = { if (suppressLeftWing) 1f else leftBeadProgress.value },
+                    rightBeadProgress = { rightBeadProgress.value },
+                    collapsing = {
+                        !isSplitExpanded &&
+                            (wingLeftProgress.value > 0.02f || wingRightProgress.value > 0.02f)
+                    },
                     animationsEnabled = animationsEnabled && !isBusy && collapseFracForMetaball > 0.8f,
-                    collapsing = isCollapsingWings,
-                )
-                MetaballLayer(
-                    snapshot = metaballSnapshot,
                     orbColor = Wear.Palette.Orb,
-                    wingColor = Wear.Palette.SurfaceAlt,
+                    wingColor = MetaballLiquidTone.wingTone(
+                        orb = Wear.Palette.Orb,
+                        accent = Wear.Accent,
+                        surfaceAlt = Wear.Palette.SurfaceAlt,
+                    ),
                     accentColor = Wear.Accent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(MetaballCanvasHeight),
                 )
             }
 
-            // ================= 左右副键：左滑/右滑以弹性弹射出 (Spring Overshoot) =================
+            // ================= 左右副键：平移为主、轻微放大（0.86 → 1.0） =================
             if (!isBusy) {
-                // 两翼错峰后各看各的进度：呼出时左翼先显形，右翼晚 40ms；
-                // scale/alpha 分量 clamp 回 0..1（位移吃弹性、几何分量锁稳，见上方分流注释）
-                val leftProgress = wingLeftProgress.value
-                val leftAlpha = leftProgress.coerceIn(0f, 1f)
-                val rightProgress = wingRightProgress.value
-                val rightAlpha = rightProgress.coerceIn(0f, 1f)
+                // 可见性只认阈值翻转（derivedStateOf）：进度本身不进组合期读，避免每帧重组。
+                val leftWingShown by remember { derivedStateOf { wingLeftProgress.value > 0.02f } }
+                val rightWingShown by remember { derivedStateOf { wingRightProgress.value > 0.02f } }
+                val wingOffsetPx =
+                    with(density) { WingContainerTransformMath.WingCenterOffsetXDp.toPx() }
 
                 // 左副键：打开文字输入对话框。
-                if (leftAlpha > 0.02f) {
-                    val leftOffsetDp = (-WingContainerTransformMath.WingCenterOffsetXDp * leftProgress)
+                if (leftWingShown) {
                     // 纯图标副键：没有可见文字，无障碍名称只能由 contentDescription 提供
                     val leftWingDescription = stringResource(R.string.ui_bottom_open_keyboard)
                     Box(
-                        // 外层只负责**位置与点击判定**：命中区始终是完整 Touch 大小。
+                        // 外层只负责**位置与点击判定**：位移走 graphicsLayer，不触发重排
                         modifier = Modifier
-                            .offset(x = leftOffsetDp)
                             .size(Wear.Size.Touch)
+                            .graphicsLayer { translationX = -wingOffsetPx * wingLeftProgress.value }
                             .clickable(
                                 enabled = !suppressLeftWing,
                                 interactionSource = remember { MutableInteractionSource() },
@@ -555,19 +583,15 @@ fun BottomInteractiveBlock(
                             .semantics { contentDescription = leftWingDescription },
                         contentAlignment = Alignment.Center
                     ) {
-                        // 内层只负责**视觉**（直径收紧到 WingVisualDiameter，命中区仍是外层 Touch），形变期间隐藏静翼
+                        // 内层只负责**视觉**：直径收紧到 WingVisualDiameter，命中区仍是外层 Touch。
+                        // 熔球过渡期翼面几乎透明、由 shader 渲染液态融合，落定后才渐入实底。
+                        WingSurface(progress = { if (suppressLeftWing) 0f else wingLeftProgress.value })
                         Box(
-                            modifier = Modifier
-                                .size(BottomBarVisualMetrics.WingVisualDiameter)
-                                .graphicsLayer {
-                                    scaleX = 0.4f + 0.6f * leftAlpha
-                                    scaleY = 0.4f + 0.6f * leftAlpha
-                                    this.alpha = if (suppressLeftWing) 0f else leftAlpha
-                                }
-                                .clip(CircleShape)
-                                .background(Wear.Palette.SurfaceAlt)
-                                .border(1.dp, Wear.Palette.Border, CircleShape),
-                            contentAlignment = Alignment.Center
+                            modifier = Modifier.graphicsLayer {
+                                alpha = WingLiquidMotion.iconAlpha(
+                                    if (suppressLeftWing) 0f else wingLeftProgress.value
+                                )
+                            }
                         ) {
                             MinimalistKeyboardIcon(tint = Wear.Palette.TextSecondary)
                         }
@@ -575,40 +599,29 @@ fun BottomInteractiveBlock(
                 }
 
                 // 右副键：固定打开会话抽屉 (横向手势已被系统占用，不再按偏好渲染三种图标)
-                if (rightAlpha > 0.02f) {
-                    val rightOffsetDp = (WingContainerTransformMath.WingCenterOffsetXDp * rightProgress)
+                if (rightWingShown) {
                     val rightWingDescription = stringResource(R.string.ui_bottom_open_sessions)
                     Box(
                         modifier = Modifier
-                            .offset(x = rightOffsetDp)
                             .size(Wear.Size.Touch)
+                            .graphicsLayer { translationX = wingOffsetPx * wingRightProgress.value }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 role = Role.Button,
                                 onClick = {
                                     // 与左翼同一条规矩：翼点击只做它的事（开抽屉），不折叠翼膀。
-                                    // 抽屉是整屏浮层，关掉后翼必须还在原展开位 —— 用户看到的是
-                                    // "按了翼再回来，按钮没了"。主键点击的坍缩行为不动。
                                     onRightActionClick()
                                 }
                             )
                             .semantics { contentDescription = rightWingDescription },
                         contentAlignment = Alignment.Center
                     ) {
+                        WingSurface(progress = { wingRightProgress.value })
                         Box(
-                            // 视觉层：直径收紧到 WingVisualDiameter 留出融球净空隙，命中区仍是外层完整 Touch
-                            modifier = Modifier
-                                .size(BottomBarVisualMetrics.WingVisualDiameter)
-                                .graphicsLayer {
-                                    scaleX = 0.4f + 0.6f * rightAlpha
-                                    scaleY = 0.4f + 0.6f * rightAlpha
-                                    this.alpha = rightAlpha
-                                }
-                                .clip(CircleShape)
-                                .background(Wear.Palette.SurfaceAlt)
-                                .border(1.dp, Wear.Palette.Border, CircleShape),
-                            contentAlignment = Alignment.Center
+                            modifier = Modifier.graphicsLayer {
+                                alpha = WingLiquidMotion.iconAlpha(wingRightProgress.value)
+                            }
                         ) {
                             MinimalistLayersIcon(tint = Wear.Accent)
                         }
@@ -632,6 +645,11 @@ fun BottomInteractiveBlock(
             val keyWidth = lerpDp(CollapsedStripWidth, orbVisualTargetWidth, collapseFraction)
             val keyHeight = lerpDp(CollapsedStripHeight, BottomBarVisualMetrics.OrbVisualDiameter, collapseFraction)
             val keyCorner = lerpDp(CollapsedStripCorner, BottomBarVisualMetrics.OrbVisualDiameter / 2, collapseFraction)
+            // 组合期取色：Palette/Accent 是 @Composable 读取，不能进 drawBehind lambda
+            val isRecordingMode = mode == BottomBlockMode.RECORDING
+            val orbIdleColor = Wear.Palette.Orb
+            val orbRecordingColor = Wear.Palette.TextPrimary
+            val orbGlowColor = lerp(orbIdleColor, Wear.Accent, 0.22f)
             Box(
                 modifier = Modifier
                     .size(touchWidth, touchHeight)
@@ -725,16 +743,42 @@ fun BottomInteractiveBlock(
             ) {
                 Box(
                     modifier = Modifier
-                        .scale(orbScaleAnim)
+                        // scale 在绘制阶段读：orbScaleAnim 与受击微弹都不再触发组合重组
+                        .graphicsLayer {
+                            val impact = MetaballFieldMath.orbImpactScale(orbImpact.value)
+                            scaleX = orbScaleAnim.value * impact
+                            scaleY = orbScaleAnim.value * impact
+                        }
                         .size(keyWidth, keyHeight)
                         // 收起态（collapseFraction→0）由 ChatScreen 画贴底弧线，这里的实心块淡出，只保留热区
                         .shadow(elevation = 8.dp * collapseFraction, shape = RoundedCornerShape(keyCorner))
                         .clip(RoundedCornerShape(keyCorner))
-                        // 静息用 Orb（暗于正文），只有「此刻在录」才提亮到正文白：亮 = 现在可以动作
-                        .background(
-                            (if (mode == BottomBlockMode.RECORDING) Wear.Palette.TextPrimary else Wear.Palette.Orb)
-                                .copy(alpha = collapseFraction)
-                        ),
+                        // 静息用 Orb（暗于正文），只有「此刻在录」才提亮到正文白：亮 = 现在可以动作。
+                        // 熔球过渡期实心面自动让位（WingLiquidMotion.solidAlpha），由 shader 全权渲染液态融合；
+                        // 珠面再加一层极轻的莫奈强调色高光，避免"死白贴片"。
+                        .drawBehind {
+                            val progress = max(wingLeftProgress.value, wingRightProgress.value)
+                            val solid = WingLiquidMotion.solidAlpha(progress)
+                            if (solid <= 0.01f) return@drawBehind
+                            val cornerPx = keyCorner.toPx()
+                            val corner = CornerRadius(cornerPx, cornerPx)
+                            val baseColor = if (isRecordingMode) orbRecordingColor else orbIdleColor
+                            drawRoundRect(
+                                color = baseColor.copy(alpha = collapseFraction * solid),
+                                cornerRadius = corner
+                            )
+                            drawRoundRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        orbGlowColor.copy(alpha = 0.50f * collapseFraction * solid),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.34f, size.height * 0.28f),
+                                    radius = size.width * 0.95f
+                                ),
+                                cornerRadius = corner
+                            )
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                 // 图标随收起进度淡出并缩到 0.6：小条上不残留任何图形
@@ -864,6 +908,9 @@ fun BottomInteractiveBlock(
         }
     }
 }
+
+/** 两翼撞回主球的受击微弹时长：560ms 内走完"外扩 → 轻压 → 收稳"。 */
+private const val ImpactPunchMs = 560
 
 /** 长按完成时间：500ms。"记住"是一次永久的放行决定，单击不够，按住不放才生效。 */
 private const val RememberHoldMs = 500
@@ -1246,20 +1293,27 @@ fun MinimalistMicIcon(
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.size(ChatVisualMetrics.OrbGlyphDp.dp)) {
-        val stroke = 2.5.dp.toPx()
+        // 视觉区收紧到 ~20dp：四周留 2dp 光学呼吸空间，不顶格贴边
+        val inset = size.minDimension * 0.09f
+        val glyphW = size.width - inset * 2f
+        val glyphH = size.height - inset * 2f
         val centerX = size.width / 2f
-        val headWidth = size.width * 0.38f
-        val headHeight = size.height * 0.50f
-        val headTop = 0f
+        val top = inset
+
+        // M3E 实心收音头：圆角胶囊，取代旧的 2.5dp 粗黑空心框
+        val headWidth = glyphW * 0.34f
+        val headHeight = glyphH * 0.46f
         drawRoundRect(
             color = tint,
-            topLeft = Offset(centerX - headWidth / 2f, headTop),
+            topLeft = Offset(centerX - headWidth / 2f, top),
             size = Size(headWidth, headHeight),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(headWidth / 2f, headWidth / 2f),
-            style = Stroke(width = stroke)
+            cornerRadius = CornerRadius(headWidth / 2f, headWidth / 2f)
         )
-        val cradleRadius = size.width * 0.31f
-        val cradleCenterY = headTop + headHeight * 0.68f
+
+        // 纤细托架：半圆弧（1.8dp 圆头），与实心收音头留出细缝
+        val stroke = 1.8.dp.toPx()
+        val cradleRadius = glyphW * 0.30f
+        val cradleCenterY = top + headHeight * 0.82f
         drawArc(
             color = tint,
             startAngle = 0f,
@@ -1269,14 +1323,53 @@ fun MinimalistMicIcon(
             size = Size(cradleRadius * 2f, cradleRadius * 2f),
             style = Stroke(width = stroke, cap = StrokeCap.Round)
         )
+
+        // 底座：短杆 + 一条微短横线收束，不再是拖到画布底边的长杆
+        val stemBottom = top + glyphH
         drawLine(
             color = tint,
             start = Offset(centerX, cradleCenterY + cradleRadius),
-            end = Offset(centerX, size.height),
+            end = Offset(centerX, stemBottom - stroke * 0.6f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(centerX - glyphW * 0.16f, stemBottom),
+            end = Offset(centerX + glyphW * 0.16f, stemBottom),
             strokeWidth = stroke,
             cap = StrokeCap.Round
         )
     }
+}
+
+/**
+ * 翼面：熔球过渡期几乎透明（由 shader 渲染液态融合与拉丝），落定后才渐入实底。
+ * 几何与透明度全部在绘制阶段读进度：不触发组合重组，也不触发重排。
+ */
+@Composable
+private fun WingSurface(progress: () -> Float) {
+    Box(
+        modifier = Modifier
+            .size(BottomBarVisualMetrics.WingVisualDiameter)
+            .graphicsLayer {
+                val p = progress()
+                val wingScale = MetaballFieldMath.wingScaleOf(p)
+                scaleX = wingScale
+                scaleY = wingScale
+                alpha = WingLiquidMotion.surfaceAlpha(p)
+            }
+            .clip(CircleShape)
+            .drawBehind {
+                val strokePx = 1.dp.toPx()
+                drawCircle(color = Wear.Palette.SurfaceAlt)
+                drawCircle(
+                    color = Wear.Palette.Border,
+                    radius = size.minDimension / 2f - strokePx / 2f,
+                    style = Stroke(strokePx)
+                )
+            }
+    )
 }
 
 /**

@@ -74,9 +74,12 @@ internal object SettingsContainerTransform {
     const val ContentFadeDelayMs = 50
     const val ContentFadeOutMs = 90
 
-    /** 无超调（critically damped）：禁止过冲回弹引起缩放抖动。 */
-    private const val MorphDampingRatio = 1f
-    private const val MorphStiffness = Spring.StiffnessMediumLow
+    /**
+     * M3E Expressive 轻弹性：去程落顶与返回归位都要有自然的小回弹。
+     * 缩放/圆角仍走 0..1 夹取的确定性插值（不把过冲漏进尺寸通道），弹性只体现在位置与宽度上。
+     */
+    internal const val MorphDampingRatio = 0.78f
+    internal const val MorphStiffness = 380f
 
     fun pillMorphSpring(): SpringSpec<Float> = spring(
         dampingRatio = MorphDampingRatio,
@@ -115,6 +118,21 @@ internal class PillMorphOrigin(
     val accentColor: Color,
     val containerColor: Color,
     val startStyle: TextStyle,
+    // 起始模具的完整视觉要素：缺一个就不是 1:1，点击瞬间就会"掉元素"
+    val icon: SectionIcon? = null,
+    val badgeBg: Color = Color.Transparent,
+    val badgeTint: Color = Color.White,
+    val subtitle: String = "",
+    val countText: String = "",
+    /** 主标题相对卡片左边界的精确偏移（行内边距 + 图标直径 + 行内间距），不再写死 54dp。 */
+    val titleStartOffsetPx: Float = 0f,
+    val cardCornerRadiusPx: Float = 0f,
+    /**
+     * 源卡片在点击瞬间的可见缩放（[com.example.myapplication.presentation.ui.scroll.CircleFit]
+     * 的 `graphicsLayer` 系数）。`boundsInRoot` 是布局边界，乘上它才是屏幕上真正看到的矩形；
+     * 起点必须用可见矩形，否则圆屏边缘的行会"先跳一下"。
+     */
+    val visualScale: Float = 1f,
 )
 
 /**
@@ -228,7 +246,23 @@ internal fun <T> SettingsRouteHost(
             },
             label = "settings-route",
         ) { state ->
-            content(state)
+            // 子列表延迟到「形状基本落位」（p >= 0.55）之后才淡入：标题先上去、列表后进来。
+            // alpha 在 graphicsLayer 的绘制块里读进度 → 飞行期间只失效图层，不重组、不重排。
+            val isSectionPage = !isSectionsRoot(state) && sectionIdOf(state) != null
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val morphing = pillController.isMorphing && forwardMorph && isSectionPage
+                        alpha = if (morphing) {
+                            PillTakeoverTimeline.contentRevealAlpha(progress.value)
+                        } else {
+                            1f
+                        }
+                    },
+            ) {
+                content(state)
+            }
         }
 
         val activeOrigin = runningOrigin
@@ -255,32 +289,68 @@ private fun SinglePillMorphOverlay(
     targetCenter: Offset,
 ) {
     val density = LocalDensity.current
+    // 终点胶囊 = 文本宽 + 左右各 14dp 内边距（与 SettingsHeaderRow 的落定形态逐像素对齐）
     val horizontalPadPx = with(density) { 28.dp.toPx() }
     val strokePx = with(density) { 1.5.dp.toPx() }
-    val originHeightDp = with(density) { origin.boundsInRoot.height.toDp().value }.coerceAtLeast(36f)
-    val startTextOffsetPx = with(density) { 54.dp.toPx() }
+    val badgeLeftPadPx = with(density) { 14.dp.toPx() }
+    val badgeRadiusPx = with(density) { 17.dp.toPx() }
+    val visualScale = if (origin.visualScale.isFinite()) {
+        origin.visualScale.coerceIn(0.5f, 1.5f)
+    } else {
+        1f
+    }
+    // 起点 = 屏幕上真正看得到的那块矩形（含圆屏收边缩放），不是未缩放的布局边界
+    val start = remember(origin) {
+        PillTakeoverGeometry.scaledBounds(origin.boundsInRoot, visualScale)
+    }
+    val startHeightPx = start.height.coerceAtLeast(1f)
+    val startHeightDp = with(density) { start.height.toDp().value }.coerceAtLeast(36f)
+    // 起点圆角：显式给了就夹到半高，没给就跟随半高 —— Wear M3 的 Card 是整圆头（半径 = 半高），
+    // 于是帧 0 的模具与屏幕上的源卡逐像素同形。
+    val startCornerPx = if (origin.cardCornerRadiusPx > 0f) {
+        origin.cardCornerRadiusPx.coerceAtMost(startHeightPx / 2f)
+    } else {
+        startHeightPx / 2f
+    }
+    val titleInsetPx = (if (origin.titleStartOffsetPx > 0f) {
+        origin.titleStartOffsetPx
+    } else {
+        with(density) { PillTakeoverGeometry.titleStartOffsetDp(14f, 34f, 10f).dp.toPx() }
+    }) * visualScale
     val endStyle = MaterialTheme.typography.bodyMedium
     val style = SettingsMorphText.transitionTextStyle(origin.startStyle, endStyle, progress)
+    val hasSecondary = origin.subtitle.isNotBlank() || origin.countText.isNotBlank()
 
     var textWidthPx by remember(origin.title) { mutableFloatStateOf(0f) }
-    val defaultLineHeightPx = with(density) { 20.dp.toPx() }
-    var textHeightPx by remember(origin.title) { mutableFloatStateOf(defaultLineHeightPx) }
+    var textHeightPx by remember(origin.title) { mutableFloatStateOf(with(density) { 20.dp.toPx() }) }
 
-    val p = progress.coerceIn(0f, 1f)
+    val p = PillTakeoverTimeline.clampProgress(progress)
+    val minWrappedPx = with(density) { 88.dp.toPx() }
+    val maxWrappedPx = start.width.coerceAtLeast(1f)
     val wrappedWidthPx = if (textWidthPx > 0f) {
-        (textWidthPx + horizontalPadPx).coerceIn(with(density) { 88.dp.toPx() }, origin.boundsInRoot.width)
+        (textWidthPx + horizontalPadPx).coerceIn(minOf(minWrappedPx, maxWrappedPx), maxWrappedPx)
     } else {
-        origin.boundsInRoot.width * 0.55f
+        maxWrappedPx * 0.55f
     }
-
-    val currentW = PillHeaderMorphMath.boxWidthPx(origin.boundsInRoot.width, wrappedWidthPx, p)
+    val currentW = PillHeaderMorphMath.boxWidthPx(start.width, wrappedWidthPx, p)
     val currentH = with(density) {
-        PillHeaderMorphMath.boxHeightDp(p, startDp = originHeightDp, endDp = 36f).dp.toPx()
+        PillHeaderMorphMath.boxHeightDp(p, startDp = startHeightDp, endDp = 36f).dp.toPx()
     }
-    val centerX = origin.boundsInRoot.center.x + (targetCenter.x - origin.boundsInRoot.center.x) * p
-    val centerY = origin.boundsInRoot.center.y + (targetCenter.y - origin.boundsInRoot.center.y) * p
-    val bgColor = origin.containerColor.copy(alpha = SettingsHeaderMorphMath.containerAlpha(p))
-    val borderColor = origin.accentColor.copy(alpha = SettingsHeaderMorphMath.borderAlpha(p))
+    val centerX = start.center.x + (targetCenter.x - start.center.x) * p
+    val centerY = start.center.y + (targetCenter.y - start.center.y) * p
+
+    // 圆角从卡片的 14dp 连续长到胶囊半高：模具与真卡同形，不是"一个光秃秃的椭圆"
+    val cornerPx = PillTakeoverGeometry.cornerRadiusPx(p, startCornerPx, currentH / 2f)
+    val bgColor = origin.containerColor
+    // 起始帧必须完全等于原卡（无边框环），边框只在中后段浮现
+    val borderColor = origin.accentColor.copy(
+        alpha = SettingsHeaderMorphMath.borderAlpha(p) * (p * p).coerceIn(0f, 1f)
+    )
+
+    // 次要元素在前半程按序缩淡退场，而不是帧 0 凭空蒸发
+    val badgeAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.BadgeFadeEnd)
+    val subtitleAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.SubtitleFadeEnd)
+    val countAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.CountFadeEnd)
 
     Box(
         modifier = Modifier
@@ -288,39 +358,101 @@ private fun SinglePillMorphOverlay(
             .drawBehind {
                 val left = centerX - currentW / 2f
                 val top = centerY - currentH / 2f
-                val radius = CornerRadius(currentH / 2f, currentH / 2f)
+                val radius = CornerRadius(cornerPx, cornerPx)
                 drawRoundRect(
                     color = bgColor,
                     topLeft = Offset(left, top),
                     size = Size(currentW, currentH),
                     cornerRadius = radius,
                 )
-                drawRoundRect(
-                    color = borderColor,
-                    topLeft = Offset(left, top),
-                    size = Size(currentW, currentH),
-                    cornerRadius = radius,
-                    style = Stroke(width = strokePx),
-                )
+                if (borderColor.alpha > 0.01f) {
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = Offset(left, top),
+                        size = Size(currentW, currentH),
+                        cornerRadius = radius,
+                        style = Stroke(width = strokePx),
+                    )
+                }
             },
     ) {
+        val icon = origin.icon
+        if (icon != null && badgeAlpha > 0.01f) {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    translationX = start.left + badgeLeftPadPx * visualScale
+                    translationY = centerY - badgeRadiusPx * visualScale
+                    alpha = badgeAlpha
+                    val badgeScale = (0.82f + 0.18f * badgeAlpha) * visualScale
+                    scaleX = badgeScale
+                    scaleY = badgeScale
+                }
+            ) {
+                SectionTonalBadge(
+                    icon = icon,
+                    containerColor = origin.badgeBg,
+                    tint = origin.badgeTint,
+                )
+            }
+        }
+
+        if (origin.subtitle.isNotBlank() && subtitleAlpha > 0.01f) {
+            Text(
+                text = origin.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.graphicsLayer {
+                    translationX = start.left + titleInsetPx
+                    translationY = centerY + with(density) { 2.dp.toPx() }
+                    alpha = subtitleAlpha
+                },
+            )
+        }
+
+        if (origin.countText.isNotBlank() && countAlpha > 0.01f) {
+            Text(
+                text = origin.countText,
+                style = MaterialTheme.typography.bodySmall,
+                color = origin.badgeTint,
+                maxLines = 1,
+                modifier = Modifier.graphicsLayer {
+                    translationX = start.right - with(density) { 26.dp.toPx() }
+                    translationY = centerY - with(density) { 8.dp.toPx() }
+                    alpha = countAlpha
+                },
+            )
+        }
+
         Text(
             text = origin.title,
             style = style,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            // 允许两行：窄屏长标题（记忆与提示词）宁可折行也不要省略号
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { result ->
                 textWidthPx = result.size.width.toFloat()
                 textHeightPx = result.size.height.toFloat()
             },
-            modifier = Modifier
-                .graphicsLayer {
-                    val startX = origin.boundsInRoot.left + startTextOffsetPx
-                    val endX = centerX - textWidthPx / 2f
-                    translationX = startX + (endX - startX) * p
-                    translationY = centerY - textHeightPx / 2f
-                },
+            modifier = Modifier.graphicsLayer {
+                val startY = centerY - textHeightPx / 2f - if (hasSecondary) {
+                    with(density) { 9.dp.toPx() } * visualScale
+                } else {
+                    0f
+                }
+                val endY = centerY - textHeightPx / 2f
+                // 从「卡片内衬链起点」滑到「整行水平居中」：几何与 [PillTakeoverGeometry] 同一份实现
+                translationX = PillTakeoverGeometry.titleTranslationX(
+                    rowLeftPx = start.left,
+                    rowWidthPx = start.width,
+                    textWidthPx = textWidthPx,
+                    startInsetPx = titleInsetPx,
+                    progress = p,
+                )
+                translationY = startY + (endY - startY) * p
+            },
         )
     }
 }
@@ -433,6 +565,109 @@ internal object SettingsPillWrapperMorphMath {
 
     fun titleOffsetX(boxWidthPx: Float, textWidthPx: Float, progress: Float): Float =
         PillHeaderMorphMath.titleOffsetX(boxWidthPx, textWidthPx, progress)
+}
+
+/**
+ * 接管过程的时间轴（纯函数）：谁在前半程退、谁在中途才进场。
+ *
+ * 层次是这一页的全部观感来源：点击后**先**看到徽章/副标题/计数按序缩淡、形状原地长成整页，
+ * **再**看到子列表淡进来。三段不能同时发生，否则看起来就是"两个页面交叉淡入"。
+ */
+internal object PillTakeoverTimeline {
+
+    /** 徽章退净的进度（最后退，因为它最靠视觉中心）。 */
+    const val BadgeFadeEnd = 0.45f
+
+    /** 副标题退净的进度。 */
+    const val SubtitleFadeEnd = 0.40f
+
+    /** 右侧计数退净的进度（最先退，信息量最低）。 */
+    const val CountFadeEnd = 0.35f
+
+    /** 子列表开始淡入的进度。 */
+    const val ContentRevealStart = 0.55f
+
+    /** 落定态进度：动画起点必须从这里出发（1f），不得从 0 起。 */
+    const val SettleProgress = 1f
+
+    fun elementFade(progress: Float, end: Float): Float {
+        if (!end.isFinite() || end <= 0f) return 0f
+        val p = clampProgress(progress)
+        if (p >= end) return 0f
+        val t = (p / end).coerceIn(0f, 1f)
+        // 平滑退场：先稳住、后半段才加速消失，避免刚开始就"发灰"
+        return 1f - t * t * (3f - 2f * t)
+    }
+
+    fun contentRevealAlpha(progress: Float): Float {
+        val p = clampProgress(progress)
+        if (p <= ContentRevealStart) return 0f
+        val t = ((p - ContentRevealStart) / (1f - ContentRevealStart)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    fun clampProgress(progress: Float): Float =
+        if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f)
+}
+
+/**
+ * 1:1 同形接管的几何（纯函数）：
+ * - 圆角从源卡片的 14dp 连续长到胶囊半高，帧 0 与源卡完全同形；
+ * - 标题从「卡片内衬链（14 + 34 + 10）」的起点滑到整行水平居中。
+ */
+internal object PillTakeoverGeometry {
+
+    /**
+     * 圆角：p=0 精确等于源卡圆角（同形），p=1 精确等于胶囊半高（完全圆头）。
+     * 两端的值由调用方按密度给定，这里只做确定性插值。
+     */
+    fun cornerRadiusPx(progress: Float, startCornerPx: Float, endRadiusPx: Float): Float {
+        if (!startCornerPx.isFinite() || !endRadiusPx.isFinite()) return 0f
+        val p = PillTakeoverTimeline.clampProgress(progress)
+        val start = startCornerPx.coerceAtLeast(0f)
+        return start + (endRadiusPx.coerceAtLeast(0f) - start) * p
+    }
+
+    /** 标题相对卡片左边界的偏移 = 行内边距 + 徽章直径 + 行内间距（不写死 54dp/58dp）。 */
+    fun titleStartOffsetDp(horizontalPaddingDp: Float, badgeDiameterDp: Float, gapDp: Float): Float {
+        if (!horizontalPaddingDp.isFinite() || !badgeDiameterDp.isFinite() || !gapDp.isFinite()) return 0f
+        return (horizontalPaddingDp + badgeDiameterDp + gapDp).coerceAtLeast(0f)
+    }
+
+    /**
+     * 标题的水平位移：从「卡片内衬链起点」线性滑到「行内水平居中」。
+     * 文本比行还宽时按行宽夹取，标题永远不向右冲出容器。
+     */
+    fun titleTranslationX(
+        rowLeftPx: Float,
+        rowWidthPx: Float,
+        textWidthPx: Float,
+        startInsetPx: Float,
+        progress: Float,
+    ): Float {
+        if (!rowLeftPx.isFinite() || !rowWidthPx.isFinite() || rowWidthPx <= 0f) return 0f
+        val p = PillTakeoverTimeline.clampProgress(progress)
+        val text = if (textWidthPx.isFinite()) textWidthPx.coerceIn(0f, rowWidthPx) else 0f
+        val inset = if (startInsetPx.isFinite()) startInsetPx else 0f
+        val startX = rowLeftPx + inset
+        val endX = rowLeftPx + (rowWidthPx - text) / 2f
+        return startX + (endX - startX) * p
+    }
+
+    /** 以矩形中心为原点按 [scale] 缩放：把布局边界换成屏幕上真正看得到的可见矩形。 */
+    fun scaledBounds(bounds: Rect, scale: Float): Rect {
+        if (bounds.isEmpty) return bounds
+        val s = if (scale.isFinite()) scale.coerceIn(0.1f, 2f) else 1f
+        if (s == 1f) return bounds
+        val width = bounds.width * s
+        val height = bounds.height * s
+        return Rect(
+            left = bounds.center.x - width / 2f,
+            top = bounds.center.y - height / 2f,
+            right = bounds.center.x + width / 2f,
+            bottom = bounds.center.y + height / 2f,
+        )
+    }
 }
 
 @Composable

@@ -1,5 +1,9 @@
 package com.example.myapplication.presentation.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.myapplication.presentation.ui.theme.Wear
+
 /**
  * 会话抽屉标题的排版判据（纯运算，不碰 Compose）。
  *
@@ -25,4 +29,40 @@ object SessionDrawerHeader {
     /** 标题字号：窄屏 14sp，其余 16sp（= MaterialTheme titleMedium 的默认值）。 */
     fun titleFontSizeSp(screenWidthDp: Float): Float =
         if (screenWidthDp > 0f && screenWidthDp < CompactScreenWidthDp) 14f else 16f
+
+    /**
+     * 子页标题的窄屏阈值。
+     *
+     * 为什么单独一档：子页头部比根级多一颗 44dp 返回键，192dp 真表排完
+     * 「返回 44 + 间距 + 标题 + 间距 + 关闭 44 + 左右内边距」后只给标题剩 64dp，
+     * 14sp 的「会话管理」在真机字体缩放下被截成「会话…」（Pixel Watch 2 实测）。
+     * 所以 210dp 以下：内边距收到 4dp、间距收到 6dp、字号降到 12sp，标题拿到 84dp 且左对齐紧跟返回键。
+     */
+    const val NarrowPageWidthDp = 210f
+
+    private fun isNarrow(screenWidthDp: Float): Boolean =
+        screenWidthDp > 0f && screenWidthDp < NarrowPageWidthDp
+
+    /** 子页标题字号：窄屏 12sp（4 个汉字约 48dp，84dp 里放得下），其余沿用根级档。 */
+    fun subPageTitleFontSizeSp(screenWidthDp: Float): Float =
+        if (isNarrow(screenWidthDp)) 12f else titleFontSizeSp(screenWidthDp)
+
+    /** 标题行左右内边距：窄屏 4dp，其余 12dp。 */
+    fun headerHorizontalPaddingDp(screenWidthDp: Float): Dp =
+        if (isNarrow(screenWidthDp)) 4.dp else Wear.Space.Md
+
+    /** 标题行子项间距：窄屏 6dp，其余 8dp。 */
+    fun headerItemSpacingDp(screenWidthDp: Float): Dp =
+        if (isNarrow(screenWidthDp)) 6.dp else Wear.Space.Sm
+
+    /**
+     * 子页标题的可排版宽度：屏宽 − 左右内边距 − 返回键 − 关闭键 − 两段间距。
+     *
+     * 192dp 下 = 192 − 8 − 44 − 44 − 12 = 84dp；「会话管理」12sp 约 48dp，留 36dp 余量。
+     */
+    fun subPageTitleMaxWidthDp(screenWidthDp: Float): Float =
+        screenWidthDp -
+            2f * headerHorizontalPaddingDp(screenWidthDp).value -
+            2f * Wear.Size.Touch.value -
+            2f * headerItemSpacingDp(screenWidthDp).value
 }

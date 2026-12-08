@@ -1,8 +1,10 @@
 package com.example.myapplication.presentation.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -41,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -52,8 +55,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -66,8 +72,10 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.agent.ChatSession
+import com.example.myapplication.presentation.ui.chat.WingMenuHierarchy
+import com.example.myapplication.presentation.ui.chat.WingMenuPage
+import com.example.myapplication.presentation.ui.chat.WingMenuTransformMath
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
-import com.example.myapplication.presentation.ui.settings.SettingsGroupLabel
 import com.example.myapplication.presentation.ui.settings.SettingsLayout
 import com.example.myapplication.presentation.ui.settings.SettingsOptionRow
 import com.example.myapplication.presentation.ui.settings.SettingsRowFrame
@@ -86,15 +94,31 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * 会话抽屉：不透明实底，无重影
- * - 根部包裹 [WearMaterialTheme]：接入官方 `MotionScheme.expressive()` 与莫奈动态色；
- * - 容器为官方 M3E 页面语言：SettingsScreenScaffold（弧形时间 + ScrollIndicator + EdgeButton 返回）
- *   + TransformingLazyColumn，表冠滚动走骨架内置的 silkyRotary（与设置页同一套吸附与触感）；
- * - 模型切换收成一颗官方 `FilledTonalButton`（显示当前模型与总数）：点按后以官方
- *   `TransformingLazyColumnItemScope.animateItem` + `MotionScheme.expressive()` 弹性位移
- *   从下方飞出全部可用模型（官方 `RadioButton` 单选，选中态来自 [selectedChoiceIndex]）；
- * - 会话条目为双行信息 + 44dp 删除键（二次确认删除，3 秒无操作自动复原）；
- * - 右滑跟手阻尼退出，关动效（LocalAnimationsEnabled=false）时进出与回弹直接落位。
+ * 会话抽屉 —— 右翼的两级菜单。
+ *
+ * ## 层级
+ * 根级只有两颗**大条目**：「模型管理」「会话管理」；点进去，同一颗圆角容器**就地变形**成子页
+ * （不新开 Activity、不叠第二层容器），子页左上角一颗返回键回到根级。层级本身是纯状态机
+ * [WingMenuHierarchy]，动画方向由 `WingMenuState.stack` 的深度差决定，界面不另存方向标志。
+ *
+ * ## 容器变形（container transform 语义，不是交叉淡入）
+ * 只有**一个**圆角容器 [WingMenuPanel]：根卡 → 子页时，它的圆角 24dp→34dp、左右内缩
+ * 10dp→2dp、顶部内缩 10dp→0dp 连续插值，高度随内容 `animateContentSize` 连续生长；
+ * 进场层与退场层是**同一个 Box 的两层子节点**（退场层用 `matchParentSize` 不参与测量），
+ * 子项按行号错峰淡入淡出。全程没有 `AnimatedContent` / `Crossfade`，没有硬切。
+ * 弹簧与设置页 T2 接管同一组数字（0.78 / 380，见 [WingMenuTransformMath.morphSpring]）；
+ * 内容缩放恒 1f —— 从"已存在"状态开始，绝不从 0 缩放冒出。
+ *
+ * ## 与左翼的对称
+ * 曲率语言与左翼（`BottomInteractiveBlock` 的 22dp 圆翼）同一族：22 / 24 / 34 是一条
+ * "越像页面圆角越大"的单调阶梯，只读不复用左翼实现，也不改它。
+ *
+ * ## 骨架
+ * 仍是官方 M3E 页面骨架：SettingsScreenScaffold（弧形时间 + ScrollIndicator + EdgeButton 返回）
+ * + TransformingLazyColumn（表冠走骨架内置 silkyRotary，与设置页同一套吸附与触感）；
+ * 根部包 [WearMaterialTheme] 以接入官方 `MotionScheme.expressive()` 与莫奈动态色。
+ * 模型切换沿用官方 `FilledTonalButton` 触发器 + `animateItem` 飞出 + 官方 `RadioButton` 单选，
+ * 选中态唯一来源是 [selectedChoiceIndex]；会话行保持 48dp 下限（R3 红线）。
  */
 @Composable
 fun SessionDrawer(
@@ -126,8 +150,16 @@ fun SessionDrawer(
             slideOutHorizontally(motionSpec(animationsEnabled, Wear.Motion.page())) { it }
     ) {
         val listState = rememberTransformingLazyColumnState()
-        // 每次重新打开抽屉时恢复折叠态，先只露出一颗显示当前模型的按钮
-        var modelsExpanded by remember(isOpen) { mutableStateOf(false) }
+        // 每次重新打开抽屉都回到根级：抽屉是"入口"，不该记住上次翻到哪一页
+        var menu by remember(isOpen) { mutableStateOf(WingMenuHierarchy.initial()) }
+        // 每次换层都把模型列表收回，避免"进了会话页却还挂着模型单选"的错位
+        var modelsExpanded by remember(isOpen, menu.page) { mutableStateOf(false) }
+
+        // 容器变形进度：根级 0f、子页 1f。初值即当前层的目标值 —— 首次打开不会播一段
+        // 0→1 的假动画（"从已存在状态开始"的另一半意思）。
+        val morph = remember { Animatable(WingMenuTransformMath.progressTarget(menu.page)) }
+        var renderedPage by remember { mutableStateOf(menu.page) }
+        var outgoingPage by remember { mutableStateOf<WingMenuPage?>(null) }
 
         // 横滑跟手退出 (左右两向对称，基于增量 delta 累加，杜绝局部坐标递归反向漂移闪烁)
         val dragOffsetX = remember { Animatable(0f) }
@@ -162,6 +194,28 @@ fun SessionDrawer(
                     modelsExpanded = modelsExpanded && hasModels
                 )
             }
+            val isRoot = WingMenuHierarchy.isRoot(menu)
+            // 192dp 真表（Pixel Watch 2）走紧凑档：hero 两行、根条目只留标题，
+            // 保证「标题 + hero + 主按钮」与两颗大条目都在一屏弧内（真机裁切实测）
+            val compactPage = WingMenuTransformMath.heroIsCompact(screenWidthDp)
+
+            // 层级切换：记录退场层 → 用同一组弹簧把进度推到新目标 → 动画收尾再放掉退场层
+            LaunchedEffect(menu.page, animationsEnabled) {
+                val target = WingMenuTransformMath.progressTarget(menu.page)
+                if (!animationsEnabled) {
+                    outgoingPage = null
+                    renderedPage = menu.page
+                    morph.snapTo(target)
+                    return@LaunchedEffect
+                }
+                outgoingPage = renderedPage.takeIf { it != menu.page }
+                renderedPage = menu.page
+                morph.animateTo(
+                    targetValue = target,
+                    animationSpec = motionSpec(animationsEnabled, WingMenuTransformMath.morphSpring())
+                )
+                outgoingPage = null
+            }
 
             SessionDrawerModalHost(
                 visible = true,
@@ -171,276 +225,703 @@ fun SessionDrawer(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Wear.Palette.Bg)
-                    .onGloballyPositioned { coords ->
-                        screenWidthPx = coords.size.width.toFloat()
-                    }
-                    // 手势节点不携带位移：位移放在内层，否则"局部坐标 + 自身平移"会互相放大
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                val offset = dragOffsetX.value
-                                if (abs(offset) >= dismissThresholdPx) {
-                                    // 退场朝手指实际拖拽的方向滑出，而不是固定向右
-                                    val direction = if (offset >= 0f) 1f else -1f
-                                    scope.launch {
-                                        dragOffsetX.animateTo(
-                                            direction * screenWidthPx,
-                                            motionSpec(animationsEnabled, Wear.Motion.quick())
-                                        )
-                                        onClose()
+                        .onGloballyPositioned { coords ->
+                            screenWidthPx = coords.size.width.toFloat()
+                        }
+                        // 手势节点不携带位移：位移放在内层，否则"局部坐标 + 自身平移"会互相放大
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    val offset = dragOffsetX.value
+                                    if (abs(offset) >= dismissThresholdPx) {
+                                        // 退场朝手指实际拖拽的方向滑出，而不是固定向右
+                                        val direction = if (offset >= 0f) 1f else -1f
+                                        scope.launch {
+                                            dragOffsetX.animateTo(
+                                                direction * screenWidthPx,
+                                                motionSpec(animationsEnabled, Wear.Motion.quick())
+                                            )
+                                            onClose()
+                                        }
+                                    } else {
+                                        scope.launch {
+                                            dragOffsetX.animateTo(
+                                                0f,
+                                                motionSpec(animationsEnabled, Wear.Motion.micro())
+                                            )
+                                        }
                                     }
-                                } else {
+                                },
+                                onDragCancel = {
                                     scope.launch {
                                         dragOffsetX.animateTo(
                                             0f,
                                             motionSpec(animationsEnabled, Wear.Motion.micro())
                                         )
                                     }
-                                }
-                            },
-                            onDragCancel = {
-                                scope.launch {
-                                    dragOffsetX.animateTo(0f, motionSpec(animationsEnabled, Wear.Motion.micro()))
-                                }
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                // 物理增量累加，手指停下时 dragAmount=0，位移保持不动，绝对无闪烁
-                                change.consume()
-                                val next = (dragOffsetX.value + dragAmount)
-                                    .coerceIn(-screenWidthPx, screenWidthPx)
-                                scope.launch {
-                                    dragOffsetX.snapTo(next)
-                                }
-                            }
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            translationX = dragOffsetX.value
-                            // 位移可正可负，衰减与判定一律按绝对值，左右两向关闭观感一致
-                            alpha = (1f - abs(dragOffsetX.value) / (screenWidthPx * 1.5f)).coerceIn(0f, 1f)
-                        }
-                ) {
-                    SettingsScreenScaffold(
-                        state = listState,
-                        // EdgeButton 返回与头部关闭叉号是同一个动作：滚动开了才出现的月牙返回键
-                        onBack = onClose,
-                        rowSpacing = SettingsLayout.RowSpacing,
-                    ) { motion ->
-                        // 顶部标题与关闭键
-                        item(key = "header_title") {
-                            SettingsRowFrame(index = 0, motion = motion) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = Wear.Space.Md),
-                                    horizontalArrangement = Arrangement.spacedBy(Wear.Space.Sm),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    BasicText(
-                                        text = stringResource(R.string.ui_drawer_title),
-                                        modifier = Modifier.weight(1f),
-                                        // 192dp 真表只剩 116dp 给标题，16sp 会把「模型与会话管理」截成
-                                        // 「模型与会…」；窄屏降一档到 14sp（见 SessionDrawerHeader）
-                                        style = Wear.TextTitle.copy(
-                                            fontSize = SessionDrawerHeader
-                                                .titleFontSizeSp(screenWidthDp)
-                                                .sp
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    CloseButton(onClick = onClose)
-                                }
-                            }
-                        }
-
-                        // 分区 1：上下文压缩
-                        item(key = "section_compact") {
-                            SettingsRowFrame(index = 1, motion = motion) {
-                                SettingsGroupLabel(
-                                    title = stringResource(R.string.ui_drawer_section_compact)
-                                )
-                            }
-                        }
-
-                        item(key = "action_compact_now") {
-                            SettingsRowFrame(index = 2, motion = motion) {
-                                SettingsOptionRow(
-                                    text = stringResource(R.string.ui_drawer_compact_now),
-                                    selected = false,
-                                    onClick = {
-                                        context.vibrateTick()
-                                        onCompactNow()
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    // 物理增量累加，手指停下时 dragAmount=0，位移保持不动，绝对无闪烁
+                                    change.consume()
+                                    val next = (dragOffsetX.value + dragAmount)
+                                        .coerceIn(-screenWidthPx, screenWidthPx)
+                                    scope.launch {
+                                        dragOffsetX.snapTo(next)
                                     }
-                                )
-                            }
-                        }
-
-                        // 分区 2：模型管理（平时收成一颗官方 FilledTonalButton，点按后从下方按顺序飞出全部可用模型）
-                        item(key = "section_models") {
-                            SettingsRowFrame(index = 3, motion = motion) {
-                                SettingsGroupLabel(
-                                    title = stringResource(R.string.ui_drawer_section_models)
-                                )
-                            }
-                        }
-
-                        item(key = "model_trigger") {
-                            val triggerLabel = activeModelLabel ?: stringResource(R.string.ui_drawer_no_models)
-                            val triggerHint = if (hasModels) {
-                                stringResource(
-                                    if (modelsExpanded) {
-                                        R.string.ui_drawer_model_count_tap_collapse
-                                    } else {
-                                        R.string.ui_drawer_model_count_tap_expand
-                                    },
-                                    availableModels.size
-                                )
-                            } else {
-                                stringResource(R.string.ui_drawer_current_model)
-                            }
-                            SettingsRowFrame(index = rowIndices.modelTriggerIndex + 3, motion = motion) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        if (hasModels) {
-                                            context.vibrateTick()
-                                            modelsExpanded = !modelsExpanded
-                                        }
-                                    },
-                                    enabled = hasModels,
-                                    colors = if (modelsExpanded) {
-                                        ButtonDefaults.filledVariantButtonColors()
-                                    } else {
-                                        ButtonDefaults.filledTonalButtonColors()
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = SettingsLayout.RowMinHeight),
-                                    icon = {
-                                        Text(
-                                            text = "▾",
-                                            modifier = Modifier.graphicsLayer {
-                                                rotationZ = chevronRotation
-                                            }
-                                        )
-                                    },
-                                    secondaryLabel = {
-                                        Text(
-                                            text = triggerHint,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = triggerLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                )
-                            }
-                        }
-
-                        if (modelsExpanded && hasModels) {
-                            choiceRows(
-                                options = availableModels,
-                                // 选中态唯一来源：纯函数映射，不在这里字符串比对绘制
-                                selectedIndex = selectedChoiceIndex(availableModels, currentModelName),
-                                motion = motion,
-                                firstFrameIndex = rowIndices.modelRowsStartIndex + 3,
-                                keyOf = { "model_$it" },
-                                labelOf = { ModelLabels.label(it).ifBlank { it } },
-                                useRadioButton = true,
-                                itemModifier = {
-                                    Modifier.animateItem(
-                                        fadeInSpec = itemFadeInSpec,
-                                        placementSpec = itemPlacementSpec,
-                                        fadeOutSpec = itemFadeOutSpec
-                                    )
-                                },
-                                rowWrapper = { index, content ->
-                                    FlyOutModelRow(
-                                        index = index,
-                                        animationsEnabled = animationsEnabled,
-                                        content = content
-                                    )
-                                },
-                                onPick = { modelKey ->
-                                    context.vibrateTick()
-                                    onSelectModel?.invoke(modelKey)
-                                },
+                                }
                             )
-                        }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                translationX = dragOffsetX.value
+                                // 位移可正可负，衰减与判定一律按绝对值，左右两向关闭观感一致
+                                alpha = (1f - abs(dragOffsetX.value) / (screenWidthPx * 1.5f))
+                                    .coerceIn(0f, 1f)
+                            }
+                    ) {
+                        SettingsScreenScaffold(
+                            state = listState,
+                            // 子页的返回 = 退回根级；根级的返回 = 关抽屉（EdgeButton 与头部返回键同源）
+                            onBack = {
+                                if (isRoot) onClose() else menu = WingMenuHierarchy.back(menu)
+                            },
+                            rowSpacing = if (compactPage) 2.dp else SettingsLayout.RowSpacing,
+                        ) { motion ->
+                            item(key = "header_title") {
+                                SettingsRowFrame(index = 0, motion = motion) {
+                                    SessionDrawerHeaderRow(
+                                        title = when (menu.page) {
+                                            WingMenuPage.Root ->
+                                                stringResource(R.string.ui_drawer_title)
 
-                        // 分区 3：会话管理
-                        item(key = "section_sessions") {
-                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                SettingsRowFrame(index = rowIndices.newSessionIndex + 3, motion = motion) {
-                                    SettingsGroupLabel(
-                                        title = stringResource(R.string.ui_drawer_section_sessions)
+                                            WingMenuPage.Model ->
+                                                stringResource(R.string.ui_drawer_section_models)
+
+                                            WingMenuPage.Session ->
+                                                stringResource(R.string.ui_drawer_section_sessions)
+                                        },
+                                        // 子页头部比根级多一颗 44dp 返回键：窄屏降到 12sp 并收内边距，
+                                        // 否则 192dp 真表上「会话管理」会被截成「会话…」
+                                        titleFontSizeSp = if (isRoot) {
+                                            SessionDrawerHeader.titleFontSizeSp(screenWidthDp)
+                                        } else {
+                                            SessionDrawerHeader.subPageTitleFontSizeSp(screenWidthDp)
+                                        },
+                                        horizontalPaddingDp =
+                                            SessionDrawerHeader.headerHorizontalPaddingDp(screenWidthDp),
+                                        itemSpacingDp =
+                                            SessionDrawerHeader.headerItemSpacingDp(screenWidthDp),
+                                        showBack = !isRoot,
+                                        onBack = { menu = WingMenuHierarchy.back(menu) },
+                                        onClose = onClose,
                                     )
                                 }
                             }
-                        }
 
-                        // 新开对话：单行列表项（随模型列表展开/收起平滑让位）
-                        item(key = "action_new_session") {
-                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                SettingsRowFrame(index = rowIndices.newSessionIndex + 4, motion = motion) {
-                                    SettingsOptionRow(
-                                        text = stringResource(R.string.ui_drawer_new_chat),
-                                        selected = false,
-                                        onClick = onCreateSession,
+                            // ============ 唯一一颗会变形的圆角容器 ============
+                            item(key = "wing_menu_panel") {
+                                Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                    WingMenuPanel(
+                                        progress = morph.value,
+                                        cornerRadiusDp = WingMenuTransformMath.cornerRadiusDp(morph.value),
+                                        horizontalInsetDp = WingMenuTransformMath.horizontalInsetDp(morph.value),
+                                        // 窄屏把顶部内缩让给内容：192dp 真表上 10dp 的呼吸感
+                                        // 正好把第二颗大条目挤出弧外（真机实测 198dp > 192dp）
+                                        topInsetDp = if (compactPage) {
+                                            0.dp
+                                        } else {
+                                            WingMenuTransformMath.topInsetDp(morph.value)
+                                        },
+                                        contentScale = WingMenuTransformMath.contentScale(morph.value),
+                                        animationsEnabled = animationsEnabled,
+                                    ) {
+                                        // 进场层：驱动容器高度
+                                        WingMenuLevel(
+                                            page = menu.page,
+                                            progress = morph.value,
+                                            gapDp = if (compactPage) 4.dp else Wear.Space.Sm,
+                                        ) { index, childModifier ->
+                                            WingPageChild(
+                                                page = menu.page,
+                                                index = index,
+                                                modifier = childModifier,
+                                                activeModelLabel = activeModelLabel,
+                                                modelCount = if (hasModels) availableModels.size else 0,
+                                                hasModels = hasModels,
+                                                modelsExpanded = modelsExpanded,
+                                                sessionCount = sessions.size,
+                                                chevronRotation = chevronRotation,
+                                                compactPage = compactPage,
+                                                onEnter = { target ->
+                                                    context.vibrateTick()
+                                                    menu = WingMenuHierarchy.enter(menu, target)
+                                                },
+                                                onToggleModels = {
+                                                    if (hasModels) {
+                                                        context.vibrateTick()
+                                                        modelsExpanded = !modelsExpanded
+                                                    }
+                                                },
+                                                onCompactNow = {
+                                                    context.vibrateTick()
+                                                    onCompactNow()
+                                                },
+                                            )
+                                        }
+                                        // 退场层：只覆盖绘制，matchParentSize 不参与容器测量 → 高度插值不跳
+                                        outgoingPage?.takeIf { it != menu.page }?.let { leaving ->
+                                            WingMenuLevel(
+                                                page = leaving,
+                                                progress = morph.value,
+                                                gapDp = if (compactPage) 4.dp else Wear.Space.Sm,
+                                                modifier = Modifier.matchParentSize(),
+                                            ) { index, childModifier ->
+                                                WingPageChild(
+                                                    page = leaving,
+                                                    index = index,
+                                                    modifier = childModifier,
+                                                    activeModelLabel = activeModelLabel,
+                                                    modelCount = if (hasModels) availableModels.size else 0,
+                                                    hasModels = hasModels,
+                                                    modelsExpanded = modelsExpanded,
+                                                    sessionCount = sessions.size,
+                                                    chevronRotation = chevronRotation,
+                                                    compactPage = compactPage,
+                                                    onEnter = {},
+                                                    onToggleModels = {},
+                                                    onCompactNow = {},
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ============ 模型子页：展开后的模型单选行 ============
+                            if (menu.page == WingMenuPage.Model) {
+                                if (modelsExpanded && hasModels) {
+                                    choiceRows(
+                                        options = availableModels,
+                                        // 选中态唯一来源：纯函数映射，不在这里字符串比对绘制
+                                        selectedIndex = selectedChoiceIndex(availableModels, currentModelName),
+                                        motion = motion,
+                                        firstFrameIndex = rowIndices.modelRowsStartIndex,
+                                        keyOf = { "model_$it" },
+                                        labelOf = { ModelLabels.label(it).ifBlank { it } },
+                                        useRadioButton = true,
+                                        itemModifier = {
+                                            Modifier.animateItem(
+                                                fadeInSpec = itemFadeInSpec,
+                                                placementSpec = itemPlacementSpec,
+                                                fadeOutSpec = itemFadeOutSpec
+                                            )
+                                        },
+                                        rowWrapper = { index, content ->
+                                            FlyOutModelRow(
+                                                index = index,
+                                                animationsEnabled = animationsEnabled,
+                                                content = content
+                                            )
+                                        },
+                                        onPick = { modelKey ->
+                                            context.vibrateTick()
+                                            onSelectModel?.invoke(modelKey)
+                                        },
                                     )
                                 }
                             }
-                        }
 
-                        // 会话列表：标题 14sp + 次行 12sp + 44dp 删除键
-                        itemsIndexed(sessions, key = { _, session -> session.id }) { index, session ->
-                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                SettingsRowFrame(index = rowIndices.sessionRowBase + 4 + index, motion = motion) {
-                                    SessionRow(
-                                        session = session,
-                                        isSelected = session.id == activeSessionId,
-                                        onClick = { onSelectSession(session.id) },
-                                        onDelete = { onDeleteSession(session.id) }
-                                    )
+                            // ============ 会话子页：新开 / 切换 / 删除 / 设置 ============
+                            if (menu.page == WingMenuPage.Session) {
+                                item(key = "action_new_session") {
+                                    Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                        SettingsRowFrame(index = 2, motion = motion) {
+                                            SettingsOptionRow(
+                                                text = stringResource(R.string.ui_drawer_new_chat),
+                                                selected = false,
+                                                onClick = onCreateSession,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                itemsIndexed(sessions, key = { _, session -> session.id }) { index, session ->
+                                    Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                        SettingsRowFrame(index = 3 + index, motion = motion) {
+                                            SessionRow(
+                                                session = session,
+                                                isSelected = session.id == activeSessionId,
+                                                onClick = { onSelectSession(session.id) },
+                                                onDelete = { onDeleteSession(session.id) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 系统设置入口：会话页底部的稳定入口，不再依赖"主键上滑且必须够快"这一易被判成长按的手势
+                                item(key = "action_settings") {
+                                    Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                        SettingsRowFrame(index = 3 + sessions.size, motion = motion) {
+                                            SettingsOptionRow(
+                                                text = stringResource(R.string.ui_drawer_settings),
+                                                selected = false,
+                                                onClick = onOpenSettings,
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
 
-                        // 系统设置入口：抽屉底部的稳定入口，不再依赖"主键上滑且必须够快"这一易被判成长按的手势
-                        item(key = "action_settings") {
-                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                SettingsRowFrame(index = rowIndices.sessionRowBase + 4 + sessions.size, motion = motion) {
-                                    SettingsOptionRow(
-                                        text = stringResource(R.string.ui_drawer_settings),
-                                        selected = false,
-                                        onClick = onOpenSettings,
-                                    )
+                            // 圆屏底部预留：脚手架 contentPadding 已给 EdgeButton 留位，
+                            // 这里只垫一小段让最后一行滚到底时完整可见。
+                            item(key = "bottom_reserve") {
+                                Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                    Spacer(modifier = Modifier.height(Wear.Space.Lg))
                                 }
-                            }
-                        }
-
-                        // 圆屏底部预留：脚手架 contentPadding 已给 EdgeButton 留位，
-                        // 这里只垫一小段让最后一行滚到底时完整可见。
-                        item(key = "bottom_reserve") {
-                            Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                Spacer(modifier = Modifier.height(Wear.Space.Lg))
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 每个层级的子项数量：根级两颗大条目，子页一条主信息 + 一颗主按钮。 */
+private const val WingLevelChildCount = 2
+
+/**
+ * 会话抽屉的唯一容器：一颗会变形的圆角容器。
+ *
+ * 圆角 / 左右内缩 / 顶部内缩 / 高度全部由纯数学驱动，且高度随内容 `animateContentSize`
+ * 连续生长 —— 没有任何一帧是"换了一个容器"。内容缩放恒 1f（不从 0 冒出）。
+ */
+@Composable
+private fun WingMenuPanel(
+    progress: Float,
+    cornerRadiusDp: Dp,
+    horizontalInsetDp: Dp,
+    topInsetDp: Dp,
+    contentScale: Float,
+    animationsEnabled: Boolean,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(cornerRadiusDp)
+    // 尺寸通道复用同一组弹簧数字（0.78 / 380），但换成布局尺寸的规格。
+    // 注意：ζ=0.78 本身带约 2% 的回弹，高度会"微微收一下"—— 这是与设置页 T2 同一只手的
+    // 手感来源，幅度远小于一行字的行高；几何常量（圆角/内缩）仍走 clamp(0..1)，绝不抖。
+    val layoutSpring = remember {
+        spring<IntSize>(
+            dampingRatio = WingMenuTransformMath.MorphDampingRatio,
+            stiffness = WingMenuTransformMath.MorphStiffness,
+        )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = horizontalInsetDp, end = horizontalInsetDp, top = topInsetDp)
+            .animateContentSize(motionSpec(animationsEnabled, layoutSpring))
+            .graphicsLayer {
+                // 用户红线：从"已存在"状态开始，禁止从 0 缩放冒出（恒 1f）
+                scaleX = contentScale
+                scaleY = contentScale
+            }
+            .clip(shape)
+            .background(Wear.Palette.SurfaceAlt)
+            .border(width = 1.dp, color = Wear.Palette.Border.copy(alpha = 0.75f), shape = shape)
+            // 竖向留白收一档（8dp）：192dp 真表上根页整体要压进一屏，横向仍是 12dp 呼吸感
+            .padding(vertical = Wear.Space.Sm, horizontal = Wear.Space.Md),
+        content = content,
+    )
+}
+
+/**
+ * 一个层级的两个子项：只认 [WingMenuTransformMath.childProgress] 算出的自身进度。
+ *
+ * 根级是"离场层"：进度取补并镜像窗口，于是返回时错峰顺序天然反转 —— 界面里不需要
+ * 再写一份"返回时倒着播"的分支。
+ */
+@Composable
+private fun WingMenuLevel(
+    page: WingMenuPage,
+    progress: Float,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    gapDp: Dp = Wear.Space.Sm,
+    child: @Composable (index: Int, modifier: Modifier) -> Unit,
+) {
+    val density = LocalDensity.current
+    val leaving = page == WingMenuPage.Root
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gapDp)) {
+        for (index in 0 until WingLevelChildCount) {
+            val childProgress = WingMenuTransformMath.childProgress(
+                progress = progress,
+                index = index,
+                count = WingLevelChildCount,
+                reversed = leaving,
+            )
+            val presence = if (leaving) 1f - childProgress else childProgress
+            val risePx = with(density) {
+                (WingMenuTransformMath.ChildRiseDp * (1f - presence)).toPx()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = presence
+                        translationY = risePx
+                    }
+            ) {
+                child(index, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/** 层级子项的内容：根级两颗大条目；模型页「当前模型 + 切换」；会话页「上下文压缩 + 立即压缩」。 */
+@Composable
+private fun WingPageChild(
+    page: WingMenuPage,
+    index: Int,
+    modifier: Modifier,
+    activeModelLabel: String?,
+    modelCount: Int,
+    hasModels: Boolean,
+    modelsExpanded: Boolean,
+    sessionCount: Int,
+    chevronRotation: Float,
+    compactPage: Boolean,
+    onEnter: (WingMenuPage) -> Unit,
+    onToggleModels: () -> Unit,
+    onCompactNow: () -> Unit,
+) {
+    // 紧凑档的 hero 预算：窄屏 84dp（真机 192dp 一屏内必须放下 hero + 主按钮）
+    val heroMaxHeightDp = if (compactPage) 84.dp else 104.dp
+    val heroPrimaryMaxLines = if (compactPage) 1 else 2
+    when (page) {
+        WingMenuPage.Root -> if (index == 0) {
+            WingRootEntry(
+                title = stringResource(R.string.ui_drawer_section_models),
+                subtitle = activeModelLabel
+                    ?: stringResource(R.string.ui_drawer_no_models),
+                glyph = WingGlyphKind.Ring,
+                showSubtitle = !compactPage,
+                modifier = modifier,
+                onClick = { onEnter(WingMenuPage.Model) },
+            )
+        } else {
+            WingRootEntry(
+                title = stringResource(R.string.ui_drawer_section_sessions),
+                subtitle = stringResource(R.string.ui_drawer_sessions_count, sessionCount),
+                glyph = WingGlyphKind.Stack,
+                showSubtitle = !compactPage,
+                modifier = modifier,
+                onClick = { onEnter(WingMenuPage.Session) },
+            )
+        }
+
+        WingMenuPage.Model -> if (index == 0) {
+            WingHero(
+                // 紧凑档只剩一行「当前模型名」：页标题已经是「模型管理」，
+                // 三行 hero + 官方 FilledTonalButton（自带 52dp 容器高）在 192dp 真表上会顶出弧外
+                label = if (compactPage) "" else stringResource(R.string.ui_drawer_current_model),
+                primary = activeModelLabel ?: stringResource(R.string.ui_drawer_no_models),
+                secondary = if (modelCount > 0 && !compactPage) {
+                    stringResource(R.string.ui_drawer_model_count, modelCount)
+                } else {
+                    null
+                },
+                maxHeightDp = heroMaxHeightDp,
+                primaryMaxLines = heroPrimaryMaxLines,
+                compact = compactPage,
+                modifier = modifier,
+            )
+        } else {
+            val triggerLabel = activeModelLabel ?: stringResource(R.string.ui_drawer_no_models)
+            val triggerHint = if (hasModels) {
+                stringResource(
+                    if (modelsExpanded) {
+                        R.string.ui_drawer_model_count_tap_collapse
+                    } else {
+                        R.string.ui_drawer_model_count_tap_expand
+                    },
+                    modelCount
+                )
+            } else {
+                stringResource(R.string.ui_drawer_current_model)
+            }
+            FilledTonalButton(
+                onClick = onToggleModels,
+                enabled = hasModels,
+                colors = if (modelsExpanded) {
+                    ButtonDefaults.filledVariantButtonColors()
+                } else {
+                    ButtonDefaults.filledTonalButtonColors()
+                },
+                modifier = modifier.heightIn(min = SettingsLayout.RowMinHeight),
+                icon = {
+                    Text(
+                        text = "▾",
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                    )
+                },
+                secondaryLabel = if (compactPage) {
+                    // 窄屏不收次行：官方按钮带 secondaryLabel 会长到 85dp（真机实测），
+                    // 一颗按钮就把「模型管理」子页顶出圆屏弧外
+                    null
+                } else {
+                    { Text(text = triggerHint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                },
+                label = {
+                    Text(text = triggerLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            )
+        }
+
+        WingMenuPage.Session -> if (index == 0) {
+            if (compactPage) {
+                // 紧凑档：单行的分区标签（"上下文压缩"）——页标题已经是「会话管理」，
+                // 按钮已经是「立即压缩」，再留两行解释就只剩"被裁"这一个结果（真机 209dp > 192dp）
+                WingHero(
+                    label = "",
+                    primary = stringResource(R.string.ui_drawer_section_compact),
+                    secondary = null,
+                    maxHeightDp = heroMaxHeightDp,
+                    primaryMaxLines = 1,
+                    compact = true,
+                    modifier = modifier,
+                )
+            } else {
+                WingHero(
+                    label = stringResource(R.string.ui_drawer_section_compact),
+                    primary = stringResource(R.string.ui_drawer_compact_hint),
+                    secondary = stringResource(R.string.ui_drawer_sessions_count, sessionCount),
+                    maxHeightDp = heroMaxHeightDp,
+                    primaryMaxLines = heroPrimaryMaxLines,
+                    compact = false,
+                    modifier = modifier,
+                )
+            }
+        } else {
+            FilledTonalButton(
+                onClick = onCompactNow,
+                colors = ButtonDefaults.filledTonalButtonColors(),
+                modifier = modifier.heightIn(min = SettingsLayout.RowMinHeight),
+                label = {
+                    Text(
+                        text = stringResource(R.string.ui_drawer_compact_now),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            )
+        }
+    }
+}
+
+/** 根级大条目：48dp 起步的可点整行，左侧一颗几何字形、右侧一颗 chevron。 */
+@Composable
+private fun WingRootEntry(
+    title: String,
+    subtitle: String,
+    glyph: WingGlyphKind,
+    showSubtitle: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(Wear.Radius.Group)
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            // 内层比容器暗一档：容器是"面"，条目是"面上的按钮"，不是同色一层
+            .background(Wear.Palette.Surface)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Wear.Space.Md, vertical = Wear.Space.Sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Wear.Space.Sm),
+    ) {
+        WingGlyph(kind = glyph, tint = Wear.Palette.TextSecondary)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            BasicText(
+                text = title,
+                style = Wear.TextBody.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = Wear.Palette.TextPrimary
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            // 窄屏只留标题：两颗大条目必须一屏内看完（192dp 真机第二颗曾被圆屏切掉）
+            if (showSubtitle) {
+                BasicText(
+                    text = subtitle,
+                    style = Wear.TextCaption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        WingChevron(tint = Wear.Palette.TextMuted)
+    }
+}
+
+/**
+ * 子页主信息块：小标签 + 主值 + 可选次行，左侧一条 2dp 竖饰线把"当前在哪一页"钉住。
+ *
+ * 窄屏（[compact]）走两行紧凑档：标签 + 单行主值，次行省略，并且总高不超过 [maxHeightDp] ——
+ * 真机 192dp 上原三行版把「立即压缩」挤到圆屏弧外。
+ */
+@Composable
+private fun WingHero(
+    label: String,
+    primary: String,
+    secondary: String?,
+    maxHeightDp: Dp,
+    primaryMaxLines: Int,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .heightIn(min = if (compact) 32.dp else 52.dp, max = maxHeightDp)
+            .padding(horizontal = Wear.Space.Xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Wear.Space.Sm),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 2.dp, height = if (compact) 18.dp else 28.dp)
+                .clip(CircleShape)
+                .background(Wear.Palette.TextMuted.copy(alpha = 0.7f))
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (label.isNotBlank()) {
+                BasicText(
+                    text = label,
+                    style = Wear.TextCaption.copy(color = Wear.Palette.TextMuted),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicText(
+                text = primary,
+                style = Wear.TextBody.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = Wear.Palette.TextPrimary
+                ),
+                maxLines = primaryMaxLines,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!compact && !secondary.isNullOrBlank()) {
+                BasicText(
+                    text = secondary,
+                    style = Wear.TextCaption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** 根级的几何字形：环（模型）/ 三横（会话）。与设置页一样只画线，不引入图标库。 */
+private enum class WingGlyphKind { Ring, Stack }
+
+@Composable
+private fun WingGlyph(kind: WingGlyphKind, tint: Color) {
+    Canvas(modifier = Modifier.size(Wear.Space.Lg)) {
+        val stroke = 1.4.dp.toPx()
+        when (kind) {
+            WingGlyphKind.Ring -> {
+                drawCircle(
+                    color = tint.copy(alpha = 0.55f),
+                    radius = size.minDimension / 2f - stroke,
+                    style = Stroke(width = stroke)
+                )
+                drawCircle(color = tint, radius = size.minDimension * 0.16f)
+            }
+
+            WingGlyphKind.Stack -> {
+                val gap = size.height / 4f
+                for (i in 0 until 3) {
+                    val y = gap * (i + 0.5f)
+                    drawLine(
+                        color = tint.copy(alpha = 0.9f - i * 0.2f),
+                        start = Offset(size.width * 0.12f, y),
+                        end = Offset(size.width * 0.88f, y),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
                 }
             }
         }
+    }
+}
+
+/** 10dp chevron：只画线，粗细与头部返回键同一套。 */
+@Composable
+private fun WingChevron(tint: Color) {
+    Canvas(modifier = Modifier.size(Wear.Size.ChevronGlyph)) {
+        val stroke = 1.6.dp.toPx()
+        drawLine(
+            color = tint,
+            start = Offset(size.width * 0.32f, size.height * 0.16f),
+            end = Offset(size.width * 0.74f, size.height * 0.5f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(size.width * 0.74f, size.height * 0.5f),
+            end = Offset(size.width * 0.32f, size.height * 0.84f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/** 头部：根级只有标题 + 关闭；子页多一颗 44dp 返回键，标题左对齐紧跟返回键、换成子页名。 */
+@Composable
+private fun SessionDrawerHeaderRow(
+    title: String,
+    titleFontSizeSp: Float,
+    horizontalPaddingDp: Dp,
+    itemSpacingDp: Dp,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPaddingDp),
+        horizontalArrangement = Arrangement.spacedBy(itemSpacingDp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showBack) {
+            BackButton(onClick = onBack)
+        }
+        BasicText(
+            text = title,
+            modifier = Modifier.weight(1f),
+            // 标题左对齐紧跟返回键（不居中）：子页比根级多一颗 44dp 返回键，
+            // 192dp 真表上居中排法只剩 64dp，「会话管理」会被截成「会话…」。
+            // 窄屏由 SessionDrawerHeader 把字号降到 12sp、内边距收到 4dp，标题拿到 84dp。
+            style = Wear.TextTitle.copy(
+                fontSize = titleFontSizeSp.sp,
+                textAlign = TextAlign.Start
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        CloseButton(onClick = onClose)
     }
 }
 
@@ -605,6 +1086,38 @@ private fun SessionRow(
             }
 
             DeleteButton(onClick = { confirmingDelete = true })
+        }
+    }
+}
+
+/** 44dp 头部返回键：Canvas 左向 chevron，与根卡里的右向 chevron 同一套粗细。 */
+@Composable
+private fun BackButton(onClick: () -> Unit) {
+    val backDescription = stringResource(R.string.ui_drawer_back)
+    Box(
+        modifier = Modifier
+            .size(Wear.Size.Touch)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = backDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(Wear.Space.Lg)) {
+            val stroke = 1.8.dp.toPx()
+            drawLine(
+                color = Wear.Palette.TextPrimary,
+                start = Offset(size.width * 0.62f, size.height * 0.14f),
+                end = Offset(size.width * 0.26f, size.height * 0.5f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Wear.Palette.TextPrimary,
+                start = Offset(size.width * 0.26f, size.height * 0.5f),
+                end = Offset(size.width * 0.62f, size.height * 0.86f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
         }
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -172,6 +173,15 @@ internal fun ConversationList(
                 // 思考胶囊、工具调用与逐字流式文本 100% 完整包含在卡片内部
                 // 问候卡且密钥未配置时在卡内补一条警示微行（只出现在空态，普通消息卡不带）
                 val isGreetingCard = EmptyStatePolicy.isGreetingTurn(item)
+                // 192dp 圆屏空态：问候卡正文降到 13sp/17sp，否则四行中文撑到主球上（见 EmptyStateLayout）
+                val greetingBodyStyle = if (isGreetingCard && EmptyStateLayout.isCompact(screenWidthDp)) {
+                    Wear.TextBody.copy(
+                        fontSize = EmptyStateLayout.greetingFontSizeSp(screenWidthDp).sp,
+                        lineHeight = EmptyStateLayout.greetingLineHeightSp(screenWidthDp).sp
+                    )
+                } else {
+                    Wear.TextBody
+                }
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = if (hasUserPrompt) Alignment.CenterStart else Alignment.Center
@@ -186,7 +196,16 @@ internal fun ConversationList(
                         thinkingIntensity = thinkingIntensity,
                         isRecordingVoice = isRecordingVoice,
                         shockwaveProgress = shockwaveProgress,
-                        gridSpacingDp = gridSpacingDp
+                        gridSpacingDp = gridSpacingDp,
+                        // 192dp 空态：问候卡垂直内边距收窄，卡片底边才让得开主球顶部
+                        verticalPaddingDp = if (isGreetingCard) {
+                            EmptyStateLayout.greetingCardVerticalPaddingDp(
+                                screenWidthDp = screenWidthDp,
+                                defaultVerticalPaddingDp = ChatVisualMetrics.AgentCardVerticalPaddingDp
+                            )
+                        } else {
+                            null
+                        }
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -221,6 +240,7 @@ internal fun ConversationList(
                                             text = block.content,
                                             isStreaming = block.isStreaming,
                                             textAlign = if (hasUserPrompt) TextAlign.Start else TextAlign.Center,
+                                            bodyStyle = greetingBodyStyle,
                                             // 单次刷新吐出十几字以上就是"过快"：不做逐字动画，只直接刷新文本
                                         )
                                     }
@@ -266,6 +286,11 @@ internal fun ConversationListScaffold(
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
     val horizontalPaddingDp = ChatVisualMetrics.listHorizontalPaddingDp(screenWidthDp).dp
+    // 空态紧凑屏整列上提：问候卡底边必须让开主球顶部（EmptyStateLayout 已按实测几何定档）
+    val density = LocalDensity.current
+    val emptyStateLiftPx = with(density) { EmptyStateLayout.listLiftDp(screenWidthDp).dp.toPx() }
+    val emptyStateLiftActive =
+        emptyStateGuidance != EmptyStateGuidance.Hidden && emptyStateLiftPx > 0f
 
     ScalingLazyColumn(
         state = listState,
@@ -295,6 +320,7 @@ internal fun ConversationListScaffold(
             .graphicsLayer {
                 alpha = listAlpha
                 renderEffect = if (isApprovalFocus) listBlurEffect else null
+                if (emptyStateLiftActive) translationY = -emptyStateLiftPx
             }
             // 边缘淡出：DstIn 必须落在离屏图层里，否则会把下方已画的点阵一起抹掉。
             // 顶部渐隐必须盖住整个曲面时钟带（TopContentInset=34dp），

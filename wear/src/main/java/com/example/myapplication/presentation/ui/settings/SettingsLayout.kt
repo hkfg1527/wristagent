@@ -14,15 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -220,21 +215,21 @@ fun SettingsRowFrame(
 }
 
 /**
- * 导航行：标题在左、取值在右。
+ * 导航行：标题在左、取值在右（240dp）或标题下压一行（192dp）。
  *
  * 高度只给 [SettingsLayout.RowMinHeight] 下限。取值列**按内容取宽、最多占一半**，
- * 剩下的整段宽度归标题：240dp 的边缘行半列只有 135–179px，两列对半分时
- * `Request timeout` / `Temperature` 这类标题必被截断，而它们的取值其实只有 `40 s`。
- * 取值确实很长（接口地址）时照旧省略，完整值在详情页里。
+ * 剩下的整段宽度归标题。
  *
- * B1：标题字号/行高随行的展开比例联动（[SettingsMorphText]）——屏心回到基准字号，
- * 靠近上下缘按收边下限缩小。比例只看行中心的竖直位置，量位置用 `onGloballyPositioned`，
- * 收敛性与 `CircleFit` 同源（字号只影响内容高度，行高由 48dp 下限主导，不会振荡）。
+ * 字号/行高/是否两列全部来自 [SettingsType]（按屏幕可用宽度取档，见 [rememberSettingsType]）：
+ * 192dp 的标题列只有 ~86dp，`记忆与提示词` 用 `bodyLarge` 必被 ellipsis 压成 `记忆与提…`；
+ * 换成 13.5sp + 允许两行 + 取值下移一行之后，标题能完整换行显示，不再靠省略号掩盖。
  *
- * @param titleMaxLines 标题允许几行。第一层分区卡传 2：`Memory & prompt` 在半列里放不下。
- * @param titleStyle 标题字号。第一层分区卡传 `bodyMedium`：边缘卡的标题列只有 167px，
- *   `Connection` / `Generation` 用 `bodyLarge` 会在词中间折行（`Connectio` / `n`）。
- * @param edgeScaleMin 展开比例的下限，与行的收边下限保持同一条曲线（[SilkyMotion.edgeScaleMin]）。
+ * 刻意**不再**在组合阶段读「行中心 Y」去缩放字号（旧的 [SettingsMorphText] 联动）：
+ * 那是每帧 `onGloballyPositioned` → 状态写入 → 重组 + 文本重排，真机上就是滚动时文字抖。
+ * 圆屏收边已经由 [CircleFit] 的 `graphicsLayer` 统一缩整行，文字跟着行一起缩，比例一致。
+ *
+ * @param titleMaxLines 标题行数上限；null = 跟随 [SettingsType] 档位（窄屏 2 行 / 宽屏 1 行）。
+ * @param titleStyle 标题基准字号；最终字号仍会被 [SettingsType] 覆盖成响应式档位。
  */
 @Composable
 fun SettingsNavRow(
@@ -243,7 +238,7 @@ fun SettingsNavRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    titleMaxLines: Int = 1,
+    titleMaxLines: Int? = null,
     titleStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     edgeScaleMin: Float = SilkyMotions.M3e.edgeScaleMin,
     leading: (@Composable () -> Unit)? = null,
@@ -252,11 +247,13 @@ fun SettingsNavRow(
     containerColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val morphCenterYPx = remember { mutableFloatStateOf(Float.NaN) }
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val type = rememberSettingsType()
     val resolvedContainer = containerColor ?: MaterialTheme.colorScheme.surfaceContainer
+    val resolvedTitleStyle = titleStyle.copy(
+        fontSize = type.title,
+        lineHeight = type.titleLineHeight,
+    )
+    val resolvedMaxLines = titleMaxLines ?: type.titleMaxLines
     Card(
         onClick = onClick,
         enabled = enabled,
@@ -264,13 +261,7 @@ fun SettingsNavRow(
         contentPadding = SettingsLayout.RowContentPadding,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = SettingsLayout.RowMinHeight)
-            .onGloballyPositioned { coordinates ->
-                if (coordinates.size.height > 0) {
-                    morphCenterYPx.floatValue =
-                        coordinates.positionInRoot().y + coordinates.size.height / 2f
-                }
-            },
+            .heightIn(min = type.rowMinHeight),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val valueMaxWidth = maxWidth * 0.45f
@@ -288,20 +279,25 @@ fun SettingsNavRow(
                 ) {
                     Text(
                         text = title,
-                        style = SettingsMorphText.morphedTextStyle(
-                            titleStyle,
-                            morphCenterYPx.floatValue,
-                            screenHeightPx,
-                            edgeScaleMin,
-                        ),
-                        maxLines = titleMaxLines,
+                        style = resolvedTitleStyle,
+                        maxLines = resolvedMaxLines,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = materialSecondaryText(type),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // 窄屏：取值下移到标题下面一整行，避免和标题抢同一行宽度
+                    if (type.stackedValue && trailing == null && value.isNotEmpty()) {
+                        Text(
+                            text = value,
+                            style = materialValueText(type),
+                            color = valueColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -309,10 +305,10 @@ fun SettingsNavRow(
                 }
                 if (trailing != null) {
                     trailing()
-                } else if (value.isNotEmpty()) {
+                } else if (!type.stackedValue && value.isNotEmpty()) {
                     Text(
                         text = value,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = materialValueText(type),
                         color = valueColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -325,11 +321,28 @@ fun SettingsNavRow(
     }
 }
 
+/** 次要文字样式（[SettingsType] 档位）。 */
+@Composable
+private fun materialSecondaryText(type: SettingsType): TextStyle =
+    MaterialTheme.typography.bodySmall.copy(
+        fontSize = type.secondary,
+        lineHeight = type.secondaryLineHeight,
+    )
+
+/** 取值文字样式（[SettingsType] 档位，比标题低一档）。 */
+@Composable
+private fun materialValueText(type: SettingsType): TextStyle =
+    MaterialTheme.typography.bodyMedium.copy(
+        fontSize = type.secondary,
+        lineHeight = type.secondaryLineHeight,
+    )
+
+
 /**
  * 开关行：官方 `SplitSwitchButton`（左标题右开关），下限高度与导航行相同。
  *
  * 官方组件自带"点标签也能切换"的语义（`onContainerClick`），所以不需要再包一层 Card。
- * B1：标题字号/行高随展开比例联动，与 [SettingsNavRow] 同一条曲线。
+ * 标题字号/行高来自 [SettingsType]（窄屏 13.5sp 允许两行），不再每帧按行位置缩放。
  */
 @Composable
 fun SettingsToggleRow(
@@ -340,10 +353,7 @@ fun SettingsToggleRow(
     modifier: Modifier = Modifier,
     edgeScaleMin: Float = SilkyMotions.M3e.edgeScaleMin,
 ) {
-    val morphCenterYPx = remember { mutableFloatStateOf(Float.NaN) }
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val type = rememberSettingsType()
     SplitSwitchButton(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -352,23 +362,15 @@ fun SettingsToggleRow(
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = SettingsLayout.RowMinHeight)
-            .onGloballyPositioned { coordinates ->
-                if (coordinates.size.height > 0) {
-                    morphCenterYPx.floatValue =
-                        coordinates.positionInRoot().y + coordinates.size.height / 2f
-                }
-            },
+            .heightIn(min = type.rowMinHeight),
         label = {
             Text(
                 text = title,
-                style = SettingsMorphText.morphedTextStyle(
-                    MaterialTheme.typography.bodyLarge,
-                    morphCenterYPx.floatValue,
-                    screenHeightPx,
-                    edgeScaleMin,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = type.title,
+                    lineHeight = type.titleLineHeight,
                 ),
-                maxLines = 1,
+                maxLines = type.titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
         },
@@ -393,10 +395,7 @@ fun SettingsOptionRow(
     leading: (@Composable () -> Unit)? = null,
     badge: String? = null,
 ) {
-    val morphCenterYPx = remember { mutableFloatStateOf(Float.NaN) }
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val type = rememberSettingsType()
     val colors = CardDefaults.cardColors(
         containerColor = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
@@ -411,13 +410,7 @@ fun SettingsOptionRow(
         contentPadding = SettingsLayout.RowContentPadding,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = SettingsLayout.RowMinHeight)
-            .onGloballyPositioned { coordinates ->
-                if (coordinates.size.height > 0) {
-                    morphCenterYPx.floatValue =
-                        coordinates.positionInRoot().y + coordinates.size.height / 2f
-                }
-            },
+            .heightIn(min = type.rowMinHeight),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -429,21 +422,19 @@ fun SettingsOptionRow(
             }
             Text(
                 text = text,
-                style = SettingsMorphText.morphedTextStyle(
-                    MaterialTheme.typography.bodyMedium,
-                    morphCenterYPx.floatValue,
-                    screenHeightPx,
-                    edgeScaleMin,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = type.title,
+                    lineHeight = type.titleLineHeight,
                 ),
                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = type.titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (!badge.isNullOrBlank()) {
                 Text(
                     text = badge,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = materialSecondaryText(type),
                     color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
@@ -451,7 +442,7 @@ fun SettingsOptionRow(
             if (selected) {
                 Text(
                     text = "✓",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = materialValueText(type),
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -461,13 +452,14 @@ fun SettingsOptionRow(
 
 /** 分区标题：一行小字，不占一张卡的位置，也不手绘任何徽标。 */@Composable
 fun SettingsGroupLabel(title: String, modifier: Modifier = Modifier) {
+    val type = rememberSettingsType()
     Box(
         modifier = modifier.fillMaxWidth().padding(horizontal = SettingsLayout.RowPadding),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = materialSecondaryText(type),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

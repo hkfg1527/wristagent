@@ -43,6 +43,7 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
+import com.example.myapplication.presentation.RotaryBus
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -106,12 +107,25 @@ private object ScrollInputModeRegistry {
  * 把表冠接到 [TransformingLazyColumnState] 上，并追踪当前输入模式（触摸回 [ScrollInputMode.TOUCH]，旋转切 [ScrollInputMode.CROWN]）。
  *
  * `snapBehavior` 让表冠和触摸用同一套吸附逻辑，否则两种输入会打架（表冠滚半格、触摸吸附整格）。
+ *
+ * **两条输入通道都要接**：Wear 机型可能把表冠映射成音量键 / `ACTION_SCROLL`，那条路径由
+ * `MainActivity` 接管后经 [RotaryBus] 广播（Compose 的焦点随时可能被别处拿走，实测收不到
+ * `onRotaryScrollEvent`）。没有这条兜底时，页面 `RotaryBus.acquire` 了阀门却没人消费，
+ * 表冠事件被 Activity 吞掉 —— 列表不动、光晕也永远停在 1.0。
  */
 @Composable
 fun Modifier.silkyRotary(state: TransformingLazyColumnState): Modifier {
     val rotaryFocus = remember { FocusRequester() }
     val view = LocalView.current
     val modeState = remember(view) { ScrollInputModeRegistry.stateFor(view) }
+    // Activity 层表冠通道：像素语义增量，直接喂给同一个 ScrollableState（不经过手势层，
+    // 因此不会和 rotaryScrollable 双滚：Activity 吞掉事件时 Compose 根本收不到）。
+    LaunchedEffect(state, modeState) {
+        RotaryBus.events.collect { delta ->
+            modeState.value = ScrollInputMode.CROWN
+            state.dispatchRawDelta(delta)
+        }
+    }
     return this
         .pointerInput(modeState) {
             awaitPointerEventScope {
@@ -180,9 +194,10 @@ fun CircleFit(
     val density = LocalDensity.current
     val screenH = with(density) { cfg.screenHeightDp.dp.toPx() }
     val view = LocalView.current
-    val mode = remember(view) { ScrollInputModeRegistry.stateFor(view) }.value
+    val modeState = remember(view) { ScrollInputModeRegistry.stateFor(view) }
+    val mode = modeState.value
     val animationsEnabled = LocalAnimationsEnabled.current
-    val crownWeight by animateFloatAsState(
+    val crownWeight = animateFloatAsState(
         targetValue = if (mode == ScrollInputMode.CROWN) 1f else 0f,
         animationSpec = if (animationsEnabled) {
             spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
@@ -195,15 +210,6 @@ fun CircleFit(
     var top by remember { mutableStateOf(screenH / 2f - 24f) }
     var bottom by remember { mutableStateOf(screenH / 2f + 24f) }
 
-    val scale = listScaleForMode(
-        centerY = (top + bottom) / 2f,
-        viewportHeight = screenH,
-        mode = mode,
-        crownWeight = crownWeight,
-        touchMinEdgeScale = 0.84f,
-        crownMinScale = minOf(0.74f, minScale),
-    )
-
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
@@ -214,8 +220,28 @@ fun CircleFit(
                 }
             }
             .graphicsLayer {
-                scaleX = scale
+                // 缩放与表冠横向微展全部在绘制阶段求值：滚动时零重组、零重排
+                val centerY = (top + bottom) / 2f
+                val weight = crownWeight.value
+                val scale = listScaleForMode(
+                    centerY = centerY,
+                    viewportHeight = screenH,
+                    mode = modeState.value,
+                    crownWeight = weight,
+                    touchMinEdgeScale = 0.84f,
+                    crownMinScale = minOf(0.74f, minScale),
+                )
+                val normDist = if (screenH > 0f) {
+                    (abs(centerY - screenH / 2f) / (screenH / 2f)).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
                 scaleY = scale
+                scaleX = CrownFlare.rowScaleX(
+                    baseScale = scale,
+                    normDist = normDist,
+                    crownWeight = weight,
+                )
             },
     ) {
         content()
@@ -226,10 +252,51 @@ fun CircleFit(
 // 2b. 双模滚动缩放曲线（触摸 vs 表冠）
 // ---------------------------------------------------------------------------
 
+/**
+ * 表冠模式下的「横向微展」：居中行水平方向轻展 1.04~1.06，边缘行回到 1.0。
+ *
+ * 触摸模式恒为 1.0（触摸滚动时行宽不得抖动）；只在表冠且靠近屏心时展开，
+ * 与边缘收窄叠加形成"旋转表盘"的焦点透视感。
+ */
+fun crownFlareScaleX(
+    normDist: Float,
+    crownWeight: Float,
+    flare: Float = 0.05f,
+): Float {
+    if (!normDist.isFinite() || !crownWeight.isFinite()) return 1f
+    val w = crownWeight.coerceIn(0f, 1f)
+    val centrality = (1f - normDist.coerceIn(0f, 1f)).let { it * it * (3f - 2f * it) }
+    return 1f + flare.coerceIn(0f, 0.12f) * w * centrality
+}
+
 /** 列表当前的滚动输入模式：触摸拖动 / 旋转表冠。 */
 enum class ScrollInputMode {
     TOUCH,
     CROWN,
+}
+
+/**
+ * 皇冠横向光晕接到行缩放上的唯一入口（纯函数）。
+ *
+ * `scaleX = baseScale * CrownFlare.rowScaleX(...)`：光晕是**乘法**，不替换收边系数 ——
+ * 否则边缘行（0.76）会被光晕补回 1.0，收边白做。触摸态精确为 1.0，行宽不呼吸。
+ */
+object CrownFlare {
+
+    /** 屏心峰值：1.04–1.06 之间的手调值。 */
+    const val PeakScaleX = 1.05f
+
+    /**
+     * 行在 `graphicsLayer` 里的最终 `scaleX`。
+     *
+     * - 触摸态 / 非有限输入 → 原样返回 [baseScale]（行宽绝不呼吸）；
+     * - 表冠态 → 乘上 [crownFlareScaleX] 的中心权重曲线，屏心最多 ×1.05。
+     */
+    fun rowScaleX(baseScale: Float, normDist: Float, crownWeight: Float): Float {
+        if (!baseScale.isFinite()) return 1f
+        if (!normDist.isFinite() || !crownWeight.isFinite()) return baseScale
+        return baseScale * crownFlareScaleX(normDist = normDist, crownWeight = crownWeight)
+    }
 }
 
 /**
@@ -396,8 +463,9 @@ fun Modifier.reportEdgeDistance(state: MutableState<Float>): Modifier = this.onG
  * 几何缩放已经由 [CircleFit] 做过一次，这里再乘一次会让同一行被压两遍（越靠边越扁）。
  * 不用官方 `scrollProgress`：它在 material3 里是 `DrawScope` 的成员扩展属性，普通 lambda 取不到。
  */
-fun Modifier.silkyEdgeFade(distance: Float, motion: SilkyMotion): Modifier = this.graphicsLayer {
-    alpha = SilkyMotions.edgeAlpha(distance, motion)
+fun Modifier.silkyEdgeFade(distance: () -> Float, motion: SilkyMotion): Modifier = this.graphicsLayer {
+    // 距离在绘制阶段读：滚动时只失效绘制，不推翻整行的组合 —— 这是"文字乱跳而框没跟上"的根因
+    alpha = SilkyMotions.edgeAlpha(distance(), motion)
 }
 
 /** 一行的完整装饰：上报边缘距离 → 边缘淡出 → 入场位移。 */
@@ -407,7 +475,7 @@ fun Modifier.silkyRow(index: Int, motion: SilkyMotion): Modifier {
     val progress = rememberEnterProgress(index, motion)
     return this
         .reportEdgeDistance(distance)
-        .silkyEdgeFade(distance.value, motion)
+        .silkyEdgeFade({ distance.floatValue }, motion)
         .silkyEnter(progress, motion)
 }
 

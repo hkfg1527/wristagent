@@ -1,5 +1,6 @@
 package com.example.myapplication.presentation.ui
 
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.animation.AnimatedVisibility
@@ -388,7 +389,9 @@ fun SpringStreamingText(
     modifier: Modifier = Modifier,
     animateCursor: Boolean = true,
     // 自适应对齐：整屏只剩回答时居中，有用户消息时靠左（见 ConversationList 的 hasUserPrompt）
-    textAlign: TextAlign = TextAlign.Start
+    textAlign: TextAlign = TextAlign.Start,
+    // 正文档位默认 bodyMedium；192dp 空态问候卡会传入更小的紧凑档（见 EmptyStateLayout）
+    bodyStyle: TextStyle = Wear.TextBody
 ) {
     // 增量清洗 + 记忆化：
     //  1) StreamMarkdownStripper 只处理新增的完整行（否则 2000 字回复每 32ms 全量重算是 O(n²)）；
@@ -418,7 +421,7 @@ fun SpringStreamingText(
     BasicText(
         modifier = modifier,
         text = annotated,
-        style = Wear.TextBody.copy(textAlign = textAlign)
+        style = bodyStyle.copy(textAlign = textAlign)
     )
 }
 
@@ -466,6 +469,7 @@ fun AgentSquareBlurBox(
     isRecordingVoice: Boolean = false,
     shockwaveProgress: Float = -1f,
     gridSpacingDp: Float = 16f,
+    verticalPaddingDp: Float? = null,
     content: @Composable () -> Unit
 ) {
     val seam = 4.dp
@@ -497,7 +501,7 @@ fun AgentSquareBlurBox(
         border = approvalBorder,
         contentPadding = PaddingValues(
             horizontal = ChatVisualMetrics.AgentCardHorizontalPaddingDp.dp,
-            vertical = ChatVisualMetrics.AgentCardVerticalPaddingDp.dp
+            vertical = (verticalPaddingDp ?: ChatVisualMetrics.AgentCardVerticalPaddingDp).dp
         )
     ) {
         content()

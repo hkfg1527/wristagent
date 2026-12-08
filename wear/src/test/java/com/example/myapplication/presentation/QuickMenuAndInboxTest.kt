@@ -8,9 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -157,10 +159,15 @@ class QuickMenuAndInboxTest {
         composeRule.onAllNodes(matcher).onFirst().assertIsDisplayed()
     }
 
-    // ============ 1. 快捷菜单三分栏契约 ============
+    // ============ 1. 快捷菜单两级结构契约 ============
 
+    /**
+     * T4 起快捷菜单是**两级**：根级两颗大条目（模型管理 / 会话管理）→ 同一颗容器就地变形成子页。
+     * 旧契约（三层分组平铺在同一层）已被用户需求取代，这里按新层级重写，覆盖面不减：
+     * 模型切换、压缩触发、新建/切换会话、设置入口全部仍然逐个点击验证。
+     */
     @Test
-    fun sessionDrawer_rendersThreeQuickMenuSectionsAndCompactNowTriggersCallback() {
+    fun sessionDrawer_rootLeadsToModelAndSessionSubPages() {
         var compactClicks = 0
         var selectedModel: String? = null
         var createdSession = false
@@ -195,27 +202,36 @@ class QuickMenuAndInboxTest {
         }
         composeRule.waitForIdle()
 
-        // 1) 上下文压缩分组与「立即压缩」按钮（无 Emoji）
-        scrollUntilDisplayed(hasText("上下文压缩"))
+        // 根级：只有两颗入口，不再平铺压缩/模型/会话/设置
+        scrollUntilDisplayed(hasText("模型管理"))
+        scrollUntilDisplayed(hasText("会话管理"))
+
+        // 1) 模型管理子页：当前模型 + 展开切换
+        composeRule.onNodeWithText("模型管理").performClick()
+        composeRule.waitForIdle()
+        val currentModelLabel = ModelLabels.label("deepseek-chat")
+        val targetModelLabel = ModelLabels.label("gpt-4o")
+        scrollUntilDisplayed(hasText(currentModelLabel))
+        // 子页里模型名同时出现在"当前模型"主信息和切换按钮上：只点那颗按钮
+        composeRule.onNode(hasText(currentModelLabel) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        scrollUntilDisplayed(hasText(targetModelLabel))
+        composeRule.onNodeWithText(targetModelLabel).performClick()
+        composeRule.waitForIdle()
+        assertEquals("子页里选中模型必须回调", "gpt-4o", selectedModel)
+
+        // 2) 返回根级 → 会话管理子页（返回键是 Canvas 图形，无障碍名走 contentDescription）
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.waitForIdle()
+        scrollUntilDisplayed(hasText("会话管理"))
+        composeRule.onNodeWithText("会话管理").performClick()
+        composeRule.waitForIdle()
+
         scrollUntilDisplayed(hasText("立即压缩"))
         composeRule.onNodeWithText("立即压缩").performClick()
         composeRule.waitForIdle()
         assertEquals("点击「立即压缩」必须触发 onCompactNow()", 1, compactClicks)
 
-        // 2) 模型管理分组：保留 FilledTonalButton + choiceRows(useRadioButton = true) 切换
-        scrollUntilDisplayed(hasText("模型管理"))
-        val currentModelLabel = ModelLabels.label("deepseek-chat")
-        val targetModelLabel = ModelLabels.label("gpt-4o")
-        scrollUntilDisplayed(hasText(currentModelLabel))
-        composeRule.onNodeWithText(currentModelLabel).performClick()
-        composeRule.waitForIdle()
-        scrollUntilDisplayed(hasText(targetModelLabel))
-        composeRule.onNodeWithText(targetModelLabel).performClick()
-        composeRule.waitForIdle()
-        assertEquals("gpt-4o", selectedModel)
-
-        // 3) 会话管理分组：新建 / 切换会话 + 设置入口
-        scrollUntilDisplayed(hasText("会话管理"))
         scrollUntilDisplayed(hasText("新开对话", substring = true))
         composeRule.onNode(hasText("新开对话", substring = true)).performClick()
         composeRule.waitForIdle()

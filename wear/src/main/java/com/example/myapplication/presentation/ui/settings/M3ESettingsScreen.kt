@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,7 +36,9 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.itemsIndexed
@@ -142,6 +146,7 @@ fun M3ESettingsScreen(
                 } else {
                     M3ESectionPage(
                         section = section,
+                        values = values,
                         pillController = pillController,
                         onToggle = { key, on ->
                             store.applyToggle(key, on)
@@ -289,6 +294,23 @@ private fun M3ESectionsPage(
     onBack: () -> Unit,
 ) {
     val sectionBounds = remember { mutableMapOf<SettingsSectionId, Rect>() }
+    val density = LocalDensity.current
+    val type = rememberSettingsType()
+    // 1:1 同形接管的内衬链：卡片内边距 14 + 徽章 34 + 行内间距 10 = 58dp
+    val titleStartOffsetPx = with(density) {
+        PillTakeoverGeometry.titleStartOffsetDp(
+            horizontalPaddingDp = 14f,
+            badgeDiameterDp = SectionBadgeSizeDp,
+            gapDp = 10f,
+        ).dp.toPx()
+    }
+    // 0 = 圆角跟随卡片半高：Wear M3 的 Card 是整圆头（半径 = 半高），
+    // 接管帧 0 必须与屏幕上这张卡逐像素同形，所以把"实际圆角"交给 overlay 按高度算。
+    val cardCornerRadiusPx = 0f
+    val cardTitleStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = type.title,
+        lineHeight = type.titleLineHeight,
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         SettingsScreenScaffold(state = state, onBack = onBack, centerFirstItem = true) { motion ->
@@ -302,16 +324,36 @@ private fun M3ESectionsPage(
                 val (badgeBg, badgeTint, accentRing) = resolveMonetColors(visual.tonalRole)
                 val titleText = stringResource(section.titleRes)
                 val subtitleText = sectionSubtitle(section.id, values)
-                val cardTitleStyle = MaterialTheme.typography.bodyMedium
+                val countText = section.items.size.toString()
+                // 窄屏右侧不放计数胶囊：它会挤掉副标题的宽度（deepseek-chat 被截成 deepseek…）。
+                // 计数本身在分区页里就是逐行可见的，不靠这张胶囊传达信息。
+                val countBadge: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(badgeBg.copy(alpha = 0.72f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = countText,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = type.secondary),
+                            color = badgeTint,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
                 val isSuppressed = pillController.isMorphing && pillController.activeSectionId == section.id
 
-                SettingsRowFrame(index = index + 1, motion = motion, fit = true) {
+                // fit = false：参与容器变形的那一行不套 CircleFit 的 graphicsLayer 缩放，
+                // 否则共享元素读到的是"没缩过"的布局边界，点击瞬间会先跳一下（1:1 同形接管的硬前提）。
+                SettingsRowFrame(index = index + 1, motion = motion, fit = false) {
                     SettingsNavRow(
                         title = titleText,
                         value = "",
                         subtitle = subtitleText,
-                        titleMaxLines = 1,
+                        titleMaxLines = type.titleMaxLines,
                         titleStyle = cardTitleStyle,
                         containerColor = surfaceColor,
                         leading = {
@@ -321,22 +363,7 @@ private fun M3ESectionsPage(
                                 tint = badgeTint,
                             )
                         },
-                        trailing = {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(percent = 50))
-                                    .background(badgeBg.copy(alpha = 0.72f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = section.items.size.toString(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = badgeTint,
-                                    maxLines = 1,
-                                )
-                            }
-                        },
+                        trailing = if (type.stackedValue) null else countBadge,
                         onClick = {
                             val bounds = sectionBounds[section.id] ?: Rect.Zero
                             onOpen(
@@ -348,6 +375,15 @@ private fun M3ESectionsPage(
                                     accentColor = accentRing,
                                     containerColor = surfaceColor,
                                     startStyle = cardTitleStyle,
+                                    // 起点模具的完整视觉要素：缺一个，点击瞬间就会"掉元素"
+                                    icon = visual.icon,
+                                    badgeBg = badgeBg,
+                                    badgeTint = badgeTint,
+                                    subtitle = subtitleText,
+                                    // 窄屏没有右侧计数胶囊，接管起点也不能凭空多一个
+                                    countText = if (type.stackedValue) "" else countText,
+                                    titleStartOffsetPx = titleStartOffsetPx,
+                                    cardCornerRadiusPx = cardCornerRadiusPx,
                                 ),
                             )
                         },
@@ -366,10 +402,14 @@ private fun M3ESectionsPage(
     }
 }
 
+/** 分区徽章直径（与 [SectionTonalBadge] 的内部尺寸一致，供接管内衬链计算标题起点）。 */
+private const val SectionBadgeSizeDp = 34f
+
 /** 第二层：分区内设置项。顶部为紧贴标题文本的莫奈边框胶囊，点击返回。 */
 @Composable
 private fun M3ESectionPage(
     section: SettingSection,
+    values: SettingsValues,
     pillController: PillMorphController,
     onToggle: (SettingsKey, Boolean) -> Unit,
     onOpenDetail: (SettingsKey) -> Unit,
@@ -379,21 +419,42 @@ private fun M3ESectionPage(
     val visual = sectionVisualSpec(section.id)
     val (_, _, accentRing) = resolveMonetColors(visual.tonalRole)
     val isSuppressed = pillController.isMorphing && pillController.activeSectionId == section.id
+    val type = rememberSettingsType()
+    val subtitle = sectionSubtitle(section.id, values)
 
     SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
         item(key = "header") {
-            SettingsHeaderRow(
-                title = stringResource(section.titleRes),
-                motion = motion,
-                onBack = onBack,
-                pillWrapped = true,
-                pillBorderColor = accentRing,
-                pillContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                alphaOverride = if (isSuppressed) 0f else 1f,
-                onPillPositioned = { center ->
-                    pillController.targetPillCenter = center
-                },
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                SettingsHeaderRow(
+                    title = stringResource(section.titleRes),
+                    motion = motion,
+                    onBack = onBack,
+                    pillWrapped = true,
+                    pillBorderColor = accentRing,
+                    pillContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    alphaOverride = if (isSuppressed) 0f else 1f,
+                    onPillPositioned = { center ->
+                        pillController.targetPillCenter = center
+                    },
+                )
+                // 分区页保留一级卡片上的那句状态摘要：进到第二层后不丢上下文（内容更真实，不是空页）
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = type.secondary,
+                            lineHeight = type.secondaryLineHeight,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 6.dp, start = 12.dp, end = 12.dp),
+                    )
+                }
+            }
         }
         itemsIndexed(section.items, key = { _, item -> item.key.name }) { index, item ->
             SettingsRowFrame(index = index + 1, motion = motion) {
@@ -507,7 +568,7 @@ private fun sectionSubtitle(id: SettingsSectionId, values: SettingsValues): Stri
 }
 
 @Composable
-private fun SectionTonalBadge(
+internal fun SectionTonalBadge(
     icon: SectionIcon,
     containerColor: Color,
     tint: Color,
@@ -529,7 +590,7 @@ private fun SectionTonalBadge(
     }
 }
 
-private fun sectionIconVector(icon: SectionIcon): ImageVector = ImageVector.Builder(
+internal fun sectionIconVector(icon: SectionIcon): ImageVector = ImageVector.Builder(
     name = icon.name,
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,

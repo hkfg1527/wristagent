@@ -1,5 +1,7 @@
 package com.example.myapplication.presentation.ui.chat
 
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -111,6 +113,184 @@ object WingContainerTransformMath {
         if (endSize <= 0f) return 1f
         val startFraction = startSize / endSize
         return startFraction + (1f - startFraction) * sizeProgress
+    }
+}
+
+/** 右翼两级菜单的层级（根级 → 模型管理 / 会话管理子页）。 */
+enum class WingMenuPage {
+    Root,
+    Model,
+    Session;
+
+    companion object {
+        /** 根级展开出来的子页，顺序即根级大条目的自上而下顺序。 */
+        val subPages: List<WingMenuPage> = listOf(Model, Session)
+    }
+}
+
+/** 右翼菜单的层级状态：[stack] 是来路，非空即有返回键可用。 */
+data class WingMenuState(
+    val page: WingMenuPage = WingMenuPage.Root,
+    val stack: List<WingMenuPage> = emptyList(),
+)
+
+/**
+ * 根级 ↔ 子页的状态机（纯逻辑，无 Compose）。
+ *
+ * 只保证一件事：**来路不丢**。`stack` 是完整的历史，返回时逐级回退；
+ * 动画方向（正向推进 / 反向反演）由 `page` 与 [WingMenuState.stack] 的深度差决定，
+ * 所以这里不需要额外的 `direction` 字段，也就没有"方向和状态对不上"的可能。
+ */
+object WingMenuHierarchy {
+
+    fun initial(): WingMenuState = WingMenuState()
+
+    fun enter(state: WingMenuState, page: WingMenuPage): WingMenuState =
+        if (page == state.page) state else WingMenuState(page = page, stack = state.stack + state.page)
+
+    fun back(state: WingMenuState): WingMenuState =
+        if (state.page == WingMenuPage.Root || state.stack.isEmpty()) {
+            // 根级再返回不是"退出抽屉"，而是没有可回退的层级 —— 由调用方决定是否 close
+            state
+        } else {
+            WingMenuState(page = state.stack.last(), stack = state.stack.dropLast(1))
+        }
+
+    fun depth(state: WingMenuState): Int = state.stack.size
+
+    fun isRoot(state: WingMenuState): Boolean = state.page == WingMenuPage.Root
+}
+
+/**
+ * 右翼两级菜单「同一个圆角容器原地变形」的纯数学（JVM 可单测）。
+ *
+ * 与左翼的曲率语言保持同一族：左翼命中区是 44dp 圆（半径 22dp，见 [WingContainerTransformMath.arcRadiusDp]），
+ * 根卡取其上的 24dp（= `Wear.Radius.Card`），子页再长到 34dp —— 22 / 24 / 34 是一条
+ * "越像页面，圆角越大"的单调阶梯，两翼不会出现一套圆一套方的割裂。
+ *
+ * 三条硬约束（都有单测钉着）：
+ * 1. **圆角 / 内缩 / 位移全部走 clamp(0..1) 的确定性插值**：expressive 弹簧允许过冲，
+ *    但过冲只准留在时间轴上，绝不准漏进几何通道（否则真机上会看到卡片"抖一下"）；
+ * 2. **内容缩放恒为 1f**：用户红线是"从已存在状态开始"，不许从 0 缩放冒出；
+ * 3. **错峰只由行号决定**：`childProgress` 是唯一来源，UI 里不许再写 if (index == 0) 的延迟。
+ *
+ * 弹簧数字与设置页 T2 的接管手感同源（`SettingsContainerTransform` 的 0.78 / 380）：
+ * 同一只手在设置页和会话抽屉里推开容器，回弹的"重量"必须一样。
+ */
+object WingMenuTransformMath {
+
+    /** 根卡圆角：与 `Wear.Radius.Card` 同值，保证与设置页卡片同一族。 */
+    val RootCornerDp: Dp = Wear.Radius.Card
+
+    /** 子页圆角：容器接管整页后放大一档，读作"这是一页"，不再是一张卡。 */
+    val SubPageCornerDp: Dp = 34.dp
+
+    /** 根卡左右内缩：圆屏两侧留出安全弦。 */
+    val RootInsetDp: Dp = 10.dp
+
+    /** 子页左右内缩：几乎贴满，仍是圆角容器。 */
+    val SubPageInsetDp: Dp = 2.dp
+
+    /** 根卡顶部内缩：与标题行拉开呼吸。 */
+    val RootTopInsetDp: Dp = 10.dp
+
+    /** 子页顶部内缩：内容从标题行下沿直接开始。 */
+    val SubPageTopInsetDp: Dp = 0.dp
+
+    /** 内容缩放恒为 1f —— 不是"从 0 缩放冒出"的反面教材，而是唯一允许的取值。 */
+    const val ContentScale = 1f
+
+    /** 子项入场时的下沉位移。 */
+    val ChildRiseDp: Dp = 10.dp
+
+    /** 错峰总跨度：最后一项的窗口起点占 p 的比例（1 − StaggerSpan = 收尾窗口宽度）。 */
+    const val StaggerSpan = 0.45f
+
+    /** 单个子项的淡入窗口宽度（p 的比例）；StaggerSpan + ChildWindow = 1，保证 p=1 时全部落定。 */
+    const val ChildWindow = 0.55f
+
+    /** 与设置页 T2 接管同一组数字（见 `SettingsContainerTransform`）。 */
+    const val MorphDampingRatio = 0.78f
+    const val MorphStiffness = 380f
+
+    fun morphSpring(): SpringSpec<Float> = spring(
+        dampingRatio = MorphDampingRatio,
+        stiffness = MorphStiffness,
+    )
+
+    fun cornerRadiusDp(progress: Float): Dp = lerpDp(RootCornerDp, SubPageCornerDp, progress)
+
+    fun horizontalInsetDp(progress: Float): Dp = lerpDp(RootInsetDp, SubPageInsetDp, progress)
+
+    fun topInsetDp(progress: Float): Dp = lerpDp(RootTopInsetDp, SubPageTopInsetDp, progress)
+
+    /** 恒 1f（见类注释第 2 条）。保留函数形态是为了让 UI 只有一个取值入口。 */
+    fun contentScale(progress: Float): Float = ContentScale
+
+    /**
+     * 第 [index] 个子项在整体进度 [progress] 下的自身进度（0..1）。
+     *
+     * - [count] ≤ 1 时没有错峰可言，直接返回整体进度；
+     * - [reversed] 用于返回方向：窗口按行号镜像翻转，于是"最后进来的先走"；
+     * - 任何 p 都 clamp(0..1)，弹簧过冲不会让透明度溢出。
+     */
+    fun childProgress(
+        progress: Float,
+        index: Int,
+        count: Int,
+        reversed: Boolean = false,
+    ): Float {
+        val safeCount = count.coerceAtLeast(1)
+        val global = progress.coerceIn(0f, 1f)
+        if (safeCount <= 1) return global
+        val safeIndex = index.coerceIn(0, safeCount - 1)
+        val slot = if (reversed) safeCount - 1 - safeIndex else safeIndex
+        val start = slot.toFloat() / (safeCount - 1) * StaggerSpan
+        return ((global - start) / ChildWindow).coerceIn(0f, 1f)
+    }
+
+    /** 第 [index] 个子项的下沉位移：进度 0 时沉 [distance]，落定后归零。 */
+    fun childRiseDp(
+        progress: Float,
+        index: Int,
+        count: Int,
+        reversed: Boolean = false,
+        distance: Dp = ChildRiseDp,
+    ): Dp {
+        val settled = childProgress(progress, index, count, reversed)
+        return (distance.value * (1f - settled)).dp
+    }
+
+    /** 层级 → 容器变形进度的目标值：根级 0f，任何子页 1f。 */
+    fun progressTarget(page: WingMenuPage): Float =
+        if (page == WingMenuPage.Root) 0f else 1f
+
+    /** 窄屏阈值：192dp 真表（Pixel Watch 2）在此之下，240dp 模拟器在上。 */
+    const val CompactPageWidthThreshold = 210f
+
+    /**
+     * 窄屏（<210dp）是否改用紧凑档：真机 384px/192dp 上「标题 + hero + 主按钮 + 两颗大条目」
+     * 必须在**不滚动**的前提下全部进弧内，否则第二颗条目与「立即压缩」会被圆屏切掉（真机实测）。
+     */
+    fun heroIsCompact(screenWidthDp: Float): Boolean =
+        screenWidthDp > 0f && screenWidthDp < CompactPageWidthThreshold
+
+    /** 紧凑档 hero 的高度上限；宽屏保持原来的三行版。 */
+    fun heroMaxHeightDp(screenWidthDp: Float): Dp =
+        if (heroIsCompact(screenWidthDp)) 84.dp else 104.dp
+
+    /** hero 主文案允许的行数：紧凑档单行省略，宽屏两行。 */
+    fun heroPrimaryMaxLines(screenWidthDp: Float): Int =
+        if (heroIsCompact(screenWidthDp)) 1 else 2
+
+    /** 根级大条目是否显示次行：紧凑档只留标题（把高度让给"不滚动看全"）。 */
+    fun rootEntryShowsSubtitle(screenWidthDp: Float): Boolean =
+        !heroIsCompact(screenWidthDp)
+
+    /** 两端插值并夹取到 0..1：几何通道绝不过冲。 */
+    private fun lerpDp(from: Dp, to: Dp, progress: Float): Dp {
+        val t = progress.coerceIn(0f, 1f)
+        return (from.value + (to.value - from.value) * t).dp
     }
 }
 
