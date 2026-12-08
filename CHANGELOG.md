@@ -13,6 +13,11 @@
 
 ## [未发布]
 
+### 真表 192dp 首轮验收 + 会话抽屉标题排版修复（0.0.0.315）
+- Pixel Watch 2（`42021RTJWWP97H`，384×384 / 320dpi）重新上线，完成 `0.0.0.314` Release 装机与逐屏验收：迎新 5 页、空态、两翼与融球、文字输入（系统 IME 全屏、自带文本条与发送键，实测输入送达并发出）、设置单胶囊缩框升顶变形、会话抽屉。
+- 修复会话抽屉标题在 192dp 被截成「模型与会…」：标题字号改为按屏宽取档（`SessionDrawerHeader.titleFontSizeSp`，<210dp 用 14sp，其余 16sp），真表实测「模型与会话管理」完整显示；新增 `SessionDrawerHeaderTest` 4 条（192 / 209 / 210 / 240 四组数据）。
+- 记录两处 192dp 待修：空态问候卡（3 行文本 + 警示行）与浮起的融球/两翼重叠；失败提示条落到列表尾部时会被底栏遮住（详见 `docs/SESSION-2026-12-08-315.md` §3）。
+
 ### 明文回环放行 + R3/R4 四处修补实机复核（0.0.0.314）
 - 明文 HTTP 只对回环放行：新增 `res/xml/network_security_config.xml` 并在 `AndroidManifest` 接线，`localhost` / `127.0.0.1` / `10.0.2.2` 可走 http，其余域名仍强制 https。修掉 MCP 默认端点 `http://127.0.0.1:8000/sse` 与本地联调注定报 `Cleartext HTTP traffic ... not permitted` 的老问题（`docs/QUESTIONS-FOR-PREVIOUS-DEV.md` 里挂着的未测项）。
 - 新增 `NetworkCleartextPolicyGuardTest`（3 条，已做变异验证）：钉住 manifest 必须挂这份配置、禁止用 `usesCleartextTraffic` 一刀切、放行名单恰好是三个回环名。

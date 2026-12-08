@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.myapplication.presentation.ui.chat.ModalPointerBlockerScrim
 import androidx.wear.compose.foundation.lazy.itemsIndexed
@@ -130,6 +132,8 @@ fun SessionDrawer(
         // 横滑跟手退出 (左右两向对称，基于增量 delta 累加，杜绝局部坐标递归反向漂移闪烁)
         val dragOffsetX = remember { Animatable(0f) }
         var screenWidthPx by remember { mutableFloatStateOf(384f) }
+        // 标题字号按屏宽取档（192dp 真表比 240dp 模拟器少 48dp 可用宽度）
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
         val dismissThresholdPx = with(density) { 50.dp.toPx() }
 
         WearMaterialTheme {
@@ -240,7 +244,13 @@ fun SessionDrawer(
                                     BasicText(
                                         text = stringResource(R.string.ui_drawer_title),
                                         modifier = Modifier.weight(1f),
-                                        style = Wear.TextTitle,
+                                        // 192dp 真表只剩 116dp 给标题，16sp 会把「模型与会话管理」截成
+                                        // 「模型与会…」；窄屏降一档到 14sp（见 SessionDrawerHeader）
+                                        style = Wear.TextTitle.copy(
+                                            fontSize = SessionDrawerHeader
+                                                .titleFontSizeSp(screenWidthDp)
+                                                .sp
+                                        ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
