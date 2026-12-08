@@ -905,6 +905,41 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
   3. `emulator-5556`（Wear OS XL Round，**SDK 37**，`480×480`，density 320 / `240dp`）：`e37-{onboard,empty,wings,input,drawer,drawer-open,settings,detail}.png` + 系统 M3E 对照 `.dsh-shots/sys-m3e-settings.png`。
 - 并排核对结论：三端均自动适配对应表盘莫奈动态色（手表暖黄系、模拟器淡紫系）；192dp 与 240dp 两档圆屏双翼、对话框、迎新、抽屉与设置首屏均居中无越界；`e37-settings.png` 与 `sys-m3e-settings.png` 的胶囊圆角、`TransformingLazyColumn` 边缘缩放与标题居中视觉语言一致。
 
+## 0.0.0.314 · 明文回环放行 + R3/R4 四处修补实机复核（emulator-5554 / 480×480 / 240dp，Android 13）
+
+抽帧方法：`adb shell settings put global animator_duration_scale 10` 把 Compose 弹簧拉慢十倍后连拍，
+否则 180ms 的位移在 `screencap`（每张约 300ms）面前只剩首尾两帧。
+
+- 审批弹出：`.dsh-shots/313-ar-1..10.png` —— 第 1 帧对话框仍在、第 2 帧已 snap 收尾（无过渡帧）、
+  第 3 帧起审批浮层独占；`Tap to reject` 左下角全程没有左翼键盘圆标残影。
+- 双图输入：`.dsh-shots/313-draft-two.png` —— 两张缩略图 + 一行中文，文字在胶囊内上下等距、无裁边；
+  同机实测三张缩略图时也正常（`.dsh-shots/313-draft2.png`）。
+- 抽屉标题：`.dsh-shots/313-drawer-5554-2026-12-08T15-00-34-670Z.png` —— 标题文字左缘 x=52px（26dp），
+  同高度圆屏弦左端 x=49px（`sqrt(240²−145²)=191`，屏宽 480px），已进安全区，余量 3px。
+- 融球：`.dsh-shots/313-exp-4..7.png` 与放大图 `313-exp5-crop.png` —— 展开过程主球与翼球之间可见液态桥，
+  静置回到 10dp 净空；`.dsh-shots/313-mb-*.png` 为收拢方向。
+- 明文策略实测（这是本轮修掉的真实缺陷）：`baseUrl=http://127.0.0.1:18089` 在修复前直接报
+  `请求失败 · Cleartext HTTP traffic to 127.0.0.1 not permitted`（`.dsh-shots/313-restart.png`）；
+  挂上 `res/xml/network_security_config.xml` 后同一地址成功拉到 mock 模型清单并走完 SSE 工具调用。
+
+## 0.0.0.315 · Pixel Watch 2 首轮实机验收（`42021RTJWWP97H` / 384×384 / 320dpi / 192dp）
+
+- 迎新与空态：`.dsh-shots/watch-314-onboarding-2026-12-08T15-16-14-132Z.png`（强调色取的是表盘同源暖黄，
+  不是硬编码紫）、`watch-314-after-onboarding.png`、`watch-314-home.png`。
+- 两翼与融球：`.dsh-shots/watch-wing-3.png` / `watch-wing-4.png` —— 主球 + 两副键弹到位，静置 10dp 净空。
+- 文字输入与 IME：`.dsh-shots/watch-dialog.png`（卡片按官方 5.2% / 10% 铺满 192dp）、
+  `.dsh-shots/watch-typed-real.png`（Gboard Wear 全屏 IME 自带文本条与发送键）、
+  `watch-ime3.xml`（输入 `hello` 后应用自己的 `EditText` 文本同步为 `hello`）、
+  `watch-sent.png`（点发送后出现用户气泡）。结论：Wear 的 IME 是全屏接管，应用无需也不该和它抢高度。
+- 设置容器变形：`.dsh-shots/watch-morph-2.png`（点击瞬间该胶囊自身收窄升顶）、`watch-morph-5.png`（落定）。
+- 抽屉标题字号：修复前 `watch-drawer.png` 显示「模型与会…」；修复后 `watch-drawer-fixed2.png` 完整显示
+  「模型与会话管理」。判据：标题行可用宽度 = 192 − 2×12（左右 `Wear.Space.Md`）− 44（关闭键）− 8（间距）
+  = **116dp**；`titleMedium`(16sp) 下 7 个中文字约 112dp 已顶格，降到 14sp 约 98dp。
+- 空态重叠实测（未修，见 `docs/SESSION-2026-12-08-315.md` §3）：问候卡 y≈36.5..149.5dp
+  （正文 3 行 57dp + 卡内边距 20dp + 警示行 48dp = 105dp），融球占 128.5..172.5dp → **重叠 21dp**；
+  可用带宽 = 128.5 − 46（顶部时钟带）= **82.5dp**，缺口 22.5dp。
+- 未取得：物理表冠手感、真实模型审批链路、60fps 录屏审计（见 `docs/SESSION-2026-12-08-315.md` §3）。
+
 
 
 

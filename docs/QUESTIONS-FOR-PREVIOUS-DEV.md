@@ -293,7 +293,13 @@
 - **我查到的**：`MCP_ENDPOINT` 默认 `http://127.0.0.1:8000/sse`（明文）；`targetSdk = 37`；manifest **没有** `usesCleartextTraffic`，也没有 `networkSecurityConfig`（`res/xml/` 目录不存在）。HTTP 客户端是 JDK `HttpURLConnection`。
 - **问题**：这条明文出站你在真机上验证过吗？如果按 Android 默认策略被拦，MCP 功能实际上是不可用的——这是已知问题还是没测过？
 
-  **答：**
+  **答（2026-12-08，0.0.0.314 结案）**：**测过了，确实被拦**。把 `baseUrl` 指到 `http://127.0.0.1:18089`
+  后真机直接报 `Cleartext HTTP traffic to 127.0.0.1 not permitted`（`.dsh-shots/313-restart.png`），
+  连本地 mock 都走不通，MCP 默认端点同理不可用。已修：新增
+  `wear/src/main/res/xml/network_security_config.xml`，`base-config` 继续 `false`，只对
+  `localhost` / `127.0.0.1` / `10.0.2.2` 放行，manifest 用 `android:networkSecurityConfig` 接线；
+  `NetworkCleartextPolicyGuardTest` 三条守住（含变异验证）。局域网 http 端点（如 PC 上的 Ollama）
+  仍然不通，属于待主人拍板的产品取舍，见 `docs/SESSION-2026-12-08-315.md`。
 
 ### G4 · `CONTEXT.md` 168 KB / 1634 行，还能继续追加吗？
 
@@ -500,6 +506,9 @@ data class Info(
 我加它是给「以后手机端 Data Layer」留的口子，一直没用上。如果你没有手机配套计划，删掉减依赖。
 
 **G3 · 我没在真机上验过明文 MCP。**
+> 2026-12-08 结案：确实被平台拦（真机实测 `Cleartext HTTP traffic ... not permitted`），已在 0.0.0.314 用
+> 只放行回环的 `network_security_config.xml` 修掉，并被 `NetworkCleartextPolicyGuardTest` 钉住。下文是当时原文，留作证据。
+
 `targetSdk 37` 默认禁明文，manifest 也没有 `networkSecurityConfig`，所以按默认策略这条**很可能是不可用的**。判定方法：真机打开 MCP 工具，看是否报 `CleartextNotPermitted`。要修就加 `res/xml/network_security_config.xml` 只放行用户配置的那一个 host，或要求 https。**这是我没测过的项，别信我，去测。**
 
 **G4 · 该停止追加以叙事为主的写法。**
