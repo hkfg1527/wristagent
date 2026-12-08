@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  明文 HTTP 默认继续禁止（targetSdk 33+ 的平台默认值），只对本机回环地址放行：
+  MCP 默认端点 http://127.0.0.1:8000/sse 与本地联调用的 mock 服务都落在这里，
+  而这两者出不了本机、没有中间人面。局域网 http:// 端点仍然要求 https，
+  与设置页校验文案「Must start with http:// or https://」的差异记在
+  docs/SESSION-2026-12-08-313.md 的待办里。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <!-- 10.0.2.2 是 Android 模拟器里指向宿主机的固定回环别名 -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

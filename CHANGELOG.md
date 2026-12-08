@@ -13,6 +13,11 @@
 
 ## [未发布]
 
+### 明文回环放行 + R3/R4 四处修补实机复核（0.0.0.314）
+- 明文 HTTP 只对回环放行：新增 `res/xml/network_security_config.xml` 并在 `AndroidManifest` 接线，`localhost` / `127.0.0.1` / `10.0.2.2` 可走 http，其余域名仍强制 https。修掉 MCP 默认端点 `http://127.0.0.1:8000/sse` 与本地联调注定报 `Cleartext HTTP traffic ... not permitted` 的老问题（`docs/QUESTIONS-FOR-PREVIOUS-DEV.md` 里挂着的未测项）。
+- 新增 `NetworkCleartextPolicyGuardTest`（3 条，已做变异验证）：钉住 manifest 必须挂这份配置、禁止用 `usesCleartextTraffic` 一刀切、放行名单恰好是三个回环名。
+- R3/R4 四处修补在 480px 模拟器（5554 / Android 13）复测通过：审批浮层弹出的瞬间左翼键盘小圆标不再压到 `Tap to reject` 左下角（`suppressClosingMorph` 收尾后抽帧无残影）、双图输入行文字上下居中且不裁切、快捷菜单标题左右留白不再贴上弧、融球展开过程可见液态桥且静置保持 10dp 净空。
+
 ### R3-R4 手表端莫奈动态全覆盖、60fps 单胶囊缩顶、快捷菜单、融球与多模态重构（0.0.0.313）
 - 设置中心莫奈全覆盖与大尺寸重排：`SettingsHost` 接入 `WearMaterialTheme`，为 8 个分区配置高饱和莫奈容器层级、独立圆形彩色徽标与计数胶囊，行高提升至 Wear Compose M3 官方 `52.dp`，并实现 `ModelConfig` 单模型调优/远端拉取/记忆管理与 `Terminal` 皮肤同步。
 - 双滚轮曲线与 60fps 单胶囊缩顶变形：`SilkyScroll` 支持触摸中段 1.0f 仅边缘收窄、表冠居中突出；`SettingsContainerTransform` 移除每帧重排 `SharedTransitionLayout`，实现点击分类按钮单胶囊包裹居中标题带边框升顶。
