@@ -11,8 +11,9 @@ import com.example.myapplication.agent.ProviderProfileBook
  * - 网页加第 6 套 → 200 + `ok:true` → 账本里只有 5 套，**第 6 套静默消失**；
  * - 两行同名 → `previous` 让它们拿到同一个 id → 第二行被 `add` 丢掉，同样静默。
  *
- * 这不是"再补一个返回码"能修的（0.0.0.95 就只改了返回码，红队一条请求即证伪）：
  * 必须在这里就地检测"这一行有没有真的进账本"。
+ * v2 扩展：同时保留/更新 `apiProtocol`、`apiKeys`、`customHeadersJson`、`proxyUrl`，
+ * 旧客户端行未携带这些键时沿用既有配置而非清零。
  *
  * @return 重建好的账本；任何一行落不下去就返回 null，调用方据此回 `rejected`。
  */
@@ -30,14 +31,50 @@ internal fun rebuildProviderBookFromWebRows(
         if (name.isEmpty()) return null
         // 同一份提交里出现同名行：名字在界面上就是主键，两行同名等于要求"两条记录一个身份"，拒绝
         if (!seenNames.add(name)) return null
-        // 同名视为同一套（网页编辑既有行时 id 必须沿用，否则 apiKey 会丢）
+        // 同名视为同一套（网页编辑既有行时 id 必须沿用，否则 apiKey 等凭据会丢）
         val previous = existing.profiles.firstOrNull { it.name == name }
+
+        val apiProtocol = if (row.containsKey("apiProtocol")) {
+            (row["apiProtocol"] as? String)?.trim()?.ifBlank { ProviderProfile.DEFAULT_API_PROTOCOL }
+                ?: ProviderProfile.DEFAULT_API_PROTOCOL
+        } else {
+            previous?.apiProtocol ?: ProviderProfile.DEFAULT_API_PROTOCOL
+        }
+
+        val apiKeys = if (row.containsKey("apiKeys")) {
+            (row["apiKeys"] as? List<*>)
+                ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+                ?: emptyList()
+        } else {
+            previous?.apiKeys ?: emptyList()
+        }
+
+        val customHeadersJson = if (row.containsKey("customHeadersJson")) {
+            when (val rawHeaders = row["customHeadersJson"]) {
+                is String -> rawHeaders.ifBlank { ProviderProfile.DEFAULT_CUSTOM_HEADERS_JSON }
+                is Map<*, *> -> ConsoleJson.write(rawHeaders)
+                else -> previous?.customHeadersJson ?: ProviderProfile.DEFAULT_CUSTOM_HEADERS_JSON
+            }
+        } else {
+            previous?.customHeadersJson ?: ProviderProfile.DEFAULT_CUSTOM_HEADERS_JSON
+        }
+
+        val proxyUrl = if (row.containsKey("proxyUrl")) {
+            (row["proxyUrl"] as? String)?.trim().orEmpty()
+        } else {
+            previous?.proxyUrl ?: ""
+        }
+
         val profile = ProviderProfile(
             id = previous?.id ?: newId(),
             name = name,
             baseUrl = (row["baseUrl"] as? String).orEmpty(),
             apiKey = previous?.apiKey ?: fallbackApiKey,
-            modelName = (row["model"] as? String).orEmpty()
+            modelName = (row["model"] as? String).orEmpty(),
+            apiProtocol = apiProtocol,
+            apiKeys = apiKeys,
+            customHeadersJson = customHeadersJson,
+            proxyUrl = proxyUrl,
         )
         val next = book.add(profile)
         if (next.profiles.size == book.profiles.size) {

@@ -1,10 +1,15 @@
 package com.example.myapplication.presentation.ui.settings
 
 import com.example.myapplication.R
+import com.example.myapplication.agent.ModelCapabilities
+import com.example.myapplication.agent.ModelCapabilityResolver
 import com.example.myapplication.agent.net.ResponseClass
 import com.example.myapplication.agent.net.ResponseClassifier
 import com.example.myapplication.presentation.ModelCycle
 import kotlinx.coroutines.TimeoutCancellationException
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -12,7 +17,11 @@ import java.net.UnknownHostException
 /** 模型条目来源：远端端点实拉 vs 内置默认名。 */
 enum class ModelSource { REMOTE, BUILT_IN }
 
-data class ModelEntry(val id: String, val source: ModelSource)
+data class ModelEntry(
+    val id: String,
+    val source: ModelSource,
+    val capabilities: ModelCapabilities? = null
+)
 
 /** 拉取失败分类：只区分能把用户指向不同动作的几种。 */
 enum class ModelFetchFailure { DNS, TIMEOUT, UNAUTHORIZED, NON_JSON, HTTP, UNKNOWN }
@@ -71,6 +80,102 @@ object ModelCatalog {
 
     private fun sameAsBuiltInDefaults(ids: List<String>): Boolean =
         ids.map { it.lowercase() }.toSet() == BUILT_IN_MODEL_IDS.map { it.lowercase() }.toSet()
+
+    fun inferCapabilities(modelId: String): ModelCapabilities =
+        ModelCapabilityResolver.infer(modelId)
+}
+
+/**
+ * Parses `/models` JSON payloads into [ModelEntry] items with capability metadata or heuristics.
+ */
+object RemoteModelCatalogParser {
+    fun parse(body: String): List<ModelEntry> {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val array = extractModelArray(trimmed) ?: return emptyList()
+        val entries = mutableListOf<ModelEntry>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val rawId = obj.optString("id").ifBlank {
+                obj.optString("name").removePrefix("models/")
+            }.trim()
+            if (rawId.isEmpty()) continue
+            entries.add(
+                ModelEntry(
+                    id = rawId,
+                    source = ModelSource.REMOTE,
+                    capabilities = parseCapabilities(rawId, obj)
+                )
+            )
+        }
+        return entries
+    }
+
+    private fun extractModelArray(trimmedJson: String): JSONArray? = try {
+        if (trimmedJson.startsWith("[")) {
+            JSONArray(trimmedJson)
+        } else {
+            val root = JSONObject(trimmedJson)
+            root.optJSONArray("data") ?: root.optJSONArray("models")
+        }
+    } catch (_: JSONException) {
+        null
+    }
+
+    private fun parseCapabilities(modelId: String, obj: JSONObject): ModelCapabilities {
+        val inferred = ModelCatalog.inferCapabilities(modelId)
+        val caps = obj.optJSONObject("capabilities")
+        val supportedParams = obj.optJSONArray("supported_parameters")
+        val inputModalities = obj.optJSONObject("architecture")?.optJSONArray("input_modalities")
+
+        val toolCall = optNullableBoolean(caps, "tool_call", "tools", "function_calling")
+            ?: optNullableBoolean(obj, "supports_tool_call")
+            ?: supportedParams?.let { containsIgnoreCase(it, "tools") }
+            ?: inferred.supportsToolCall
+
+        val vision = optNullableBoolean(caps, "vision", "image_input")
+            ?: optNullableBoolean(obj, "supports_vision")
+            ?: inputModalities?.let { containsIgnoreCase(it, "image") || containsIgnoreCase(it, "vision") }
+            ?: inferred.supportsVision
+
+        val thinking = optNullableBoolean(caps, "thinking", "reasoning")
+            ?: optNullableBoolean(obj, "supports_thinking")
+            ?: supportedParams?.let { containsIgnoreCase(it, "reasoning") || containsIgnoreCase(it, "include_reasoning") }
+            ?: inferred.supportsThinking
+
+        val contextWindow = listOf("context_length", "context_window", "max_context_tokens", "inputTokenLimit")
+            .firstNotNullOfOrNull { key -> obj.optInt(key, -1).takeIf { it > 0 } }
+
+        val thinkingBudget = listOf("thinking_budget_tokens", "thinking_budget")
+            .firstNotNullOfOrNull { key ->
+                caps?.optInt(key, -1)?.takeIf { it > 0 } ?: obj.optInt(key, -1).takeIf { it > 0 }
+            }
+
+        return ModelCapabilities(
+            supportsToolCall = toolCall,
+            supportsVision = vision,
+            supportsThinking = thinking,
+            thinkingBudgetTokens = thinkingBudget,
+            contextWindowTokens = contextWindow
+        )
+    }
+
+    private fun optNullableBoolean(obj: JSONObject?, vararg keys: String): Boolean? {
+        if (obj == null) return null
+        for (key in keys) {
+            if (obj.has(key) && !obj.isNull(key)) {
+                return obj.optBoolean(key)
+            }
+        }
+        return null
+    }
+
+    private fun containsIgnoreCase(array: JSONArray, target: String): Boolean {
+        for (i in 0 until array.length()) {
+            if (array.optString(i).equals(target, ignoreCase = true)) return true
+        }
+        return false
+    }
 }
 
 /**

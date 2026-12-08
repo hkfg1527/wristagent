@@ -3,6 +3,10 @@ package com.example.myapplication.agent
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,12 +14,46 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 
 /**
- * 手表端多模态图片预处理：等比降采样、2 次幂采样率、JPEG base64 编码与历史旧图剥离（防 OOM 与流量爆炸）。
+ * 手表端多模态图片预处理：EXIF 纠偏、透明通道白底扁平化、等比降采样、2 次幂采样率、JPEG base64 编码与历史旧图剥离。
  */
 object ImageAttachmentProcessor {
 
     const val DEFAULT_MAX_EDGE_PX = 768
     const val DEFAULT_MAX_BYTES = 512 * 1024
+
+    /** EXIF Orientation 常量对应的顺时针旋转角度与水平镜像标志（纯策略计算）。 */
+    fun orientationDegreesAndFlip(exifOrientation: Int): Pair<Int, Boolean> = when (exifOrientation) {
+        EXIF_FLIP_HORIZONTAL -> 0 to true
+        EXIF_ROTATE_180 -> 180 to false
+        EXIF_FLIP_VERTICAL -> 180 to true
+        EXIF_TRANSPOSE -> 90 to true
+        EXIF_ROTATE_90 -> 90 to false
+        EXIF_TRANSVERSE -> 270 to true
+        EXIF_ROTATE_270 -> 270 to false
+        else -> 0 to false
+    }
+
+    private const val EXIF_FLIP_HORIZONTAL = 2
+    private const val EXIF_ROTATE_180 = 3
+    private const val EXIF_FLIP_VERTICAL = 4
+    private const val EXIF_TRANSPOSE = 5
+    private const val EXIF_ROTATE_90 = 6
+    private const val EXIF_TRANSVERSE = 7
+    private const val EXIF_ROTATE_270 = 8
+
+    /** 含透明通道的图片导出为无 Alpha 的格式（如 JPEG）时需白底扁平化，避免透明变黑。 */
+    fun needsAlphaWhiteFlatten(hasAlpha: Boolean, targetMimeType: String = "image/jpeg"): Boolean {
+        if (!hasAlpha) return false
+        val normalized = targetMimeType.trim().lowercase()
+        return normalized == "image/jpeg" || normalized == "image/jpg"
+    }
+
+    /** 规范化 Vision detail 字段（low / high / auto）。 */
+    fun imageDetailValue(detail: String): String = when (detail.trim().lowercase()) {
+        "low" -> "low"
+        "high" -> "high"
+        else -> "auto"
+    }
 
     fun computeTargetDimensions(
         srcWidth: Int,
@@ -101,6 +139,15 @@ object ImageAttachmentProcessor {
                 BitmapFactory.decodeStream(stream, null, decodeOpts)
             } ?: throw IllegalStateException("无法解码所选图片")
 
+            val exifOrientation = runCatching {
+                resolver.openInputStream(uri)?.use { stream ->
+                    ExifInterface(stream).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                }
+            }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+
             val (targetW, targetH) = computeTargetDimensions(sampled.width, sampled.height, maxEdgePx)
             val scaled = if (targetW in 1 until sampled.width || targetH in 1 until sampled.height) {
                 Bitmap.createScaledBitmap(sampled, targetW.coerceAtLeast(1), targetH.coerceAtLeast(1), true).also {
@@ -110,12 +157,36 @@ object ImageAttachmentProcessor {
                 sampled
             }
 
+            val (degrees, flipX) = orientationDegreesAndFlip(exifOrientation)
+            val oriented = if (degrees != 0 || flipX) {
+                val matrix = Matrix().apply {
+                    if (flipX) postScale(-1f, 1f)
+                    if (degrees != 0) postRotate(degrees.toFloat())
+                }
+                Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, matrix, true).also {
+                    if (it !== scaled && !scaled.isRecycled) scaled.recycle()
+                }
+            } else {
+                scaled
+            }
+
+            val outputBitmap = if (needsAlphaWhiteFlatten(oriented.hasAlpha(), "image/jpeg")) {
+                Bitmap.createBitmap(oriented.width, oriented.height, Bitmap.Config.ARGB_8888).also { flat ->
+                    val canvas = Canvas(flat)
+                    canvas.drawColor(Color.WHITE)
+                    canvas.drawBitmap(oriented, 0f, 0f, null)
+                    if (!oriented.isRecycled) oriented.recycle()
+                }
+            } else {
+                oriented
+            }
+
             try {
                 var quality = 85
                 var compressed: ByteArray
                 do {
                     val out = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    outputBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
                     compressed = out.toByteArray()
                     quality -= 15
                 } while (compressed.size > maxBytes && quality >= 25)
@@ -123,7 +194,7 @@ object ImageAttachmentProcessor {
                 encodeJpegDataUrl(compressed, "image/jpeg", maxBytes)
                     ?: throw IllegalStateException("图片压缩后仍超出传输上限")
             } finally {
-                if (!scaled.isRecycled) scaled.recycle()
+                if (!outputBitmap.isRecycled) outputBitmap.recycle()
             }
         }
     }

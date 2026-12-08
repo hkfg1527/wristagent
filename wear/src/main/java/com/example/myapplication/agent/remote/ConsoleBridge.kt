@@ -7,18 +7,29 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
 import android.speech.SpeechRecognizer
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.example.myapplication.agent.AgentDispatcher
 import com.example.myapplication.agent.AgentPreferences
+import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.agent.SandboxLevel
 import com.example.myapplication.agent.SettingsChangeBus
 import com.example.myapplication.agent.ToolApprovalPolicy
+import com.example.myapplication.agent.TtsQueueMode
 import com.example.myapplication.agent.ProviderProfile
 import com.example.myapplication.agent.ProviderProfileBook
 import com.example.myapplication.agent.ReplyStyle
 import com.example.myapplication.appearance.SettingsStyle
 import com.example.myapplication.agent.providerProfileId
+import com.example.myapplication.agent.contract.AgentMemory
+import com.example.myapplication.agent.contract.MemoryEntry
 import com.example.myapplication.agent.contract.SecurityMode
 import com.example.myapplication.agent.privilege.PrivilegeManager
+import com.example.myapplication.presentation.ui.settings.AccentPreset
+import com.example.myapplication.presentation.ui.settings.AppearanceStore
+import com.example.myapplication.presentation.ui.settings.HapticAmplitude
+import com.example.myapplication.presentation.ui.settings.WearAppearance
 import com.example.myapplication.voice.AsrResult
 import com.example.myapplication.voice.AudioRecordWavCapture
 import com.example.myapplication.voice.VoiceAsrGateway
@@ -55,8 +66,11 @@ class ConsoleTokenStore(context: Context) {
     }
 }
 
-/** settings 的全部读写都落到现有 [AgentPreferences]，键名与其真实属性一一对应。 */
-class AgentPreferencesSettingsPort(private val preferences: AgentPreferences) : ConsoleSettingsPort {
+/** settings 的全部读写都落到现有 [AgentPreferences] 与外观存储，键名与其真实属性一一对应。 */
+class AgentPreferencesSettingsPort(
+    private val preferences: AgentPreferences,
+    private val appearancePrefs: SharedPreferences? = null,
+) : ConsoleSettingsPort {
 
     override fun snapshot(): Map<String, Any?> = linkedMapOf(
         "baseUrl" to preferences.baseUrl,
@@ -103,6 +117,32 @@ class AgentPreferencesSettingsPort(private val preferences: AgentPreferences) : 
         "wifiOnlyRequests" to preferences.wifiOnlyRequests,
         "hapticsEnabled" to preferences.hapticsEnabled,
         "hasCompletedOnboarding" to preferences.hasCompletedOnboarding,
+        "samplingTopP" to preferences.samplingTopP,
+        "reasoningEffort" to preferences.reasoningEffort,
+        "showThoughtChain" to preferences.showThoughtChain,
+        "idleSpinStopAfter" to preferences.idleSpinStopAfter,
+        "ttsSpeechRate" to preferences.ttsSpeechRate,
+        "ttsVolume" to preferences.ttsVolume,
+        "ttsQueueMode" to preferences.ttsQueueMode.name,
+        "rotaryGain" to preferences.rotaryScrollGain,
+        "hapticAmplitude" to preferences.hapticAmplitude.name,
+        "fontScale" to readFontScale(),
+        "accentPreset" to readAccentPreset(),
+        "modelConfigsJson" to preferences.modelConfigsJson,
+        "contextWindowTokens" to preferences.contextWindowTokens,
+        "keepLastTurns" to preferences.keepLastTurns,
+        "compactStrategy" to preferences.compactStrategy,
+        "summaryModel" to preferences.summaryModel,
+        "maxAgentSteps" to preferences.maxAgentSteps,
+        "toolRulesJson" to preferences.toolRulesJson,
+        "mcpHeadersJson" to preferences.mcpHeadersJson,
+        "mcpDisabledToolsJson" to preferences.mcpDisabledToolsJson,
+        "promptPresetsJson" to preferences.promptPresetsJson,
+        "activePromptPresetId" to preferences.activePromptPresetId,
+        "subagentMaxDepth" to preferences.subagentMaxDepth,
+        "subagentIdleSpinLimit" to preferences.subagentIdleSpinLimit,
+        "imageDetail" to preferences.imageDetail,
+        "parallelToolCalls" to preferences.parallelToolCalls,
     )
 
     override fun write(key: String, value: Any): ConsoleWriteResult {
@@ -208,6 +248,96 @@ class AgentPreferencesSettingsPort(private val preferences: AgentPreferences) : 
             }
             "historyCompressThreshold" -> preferences.historyCompressThreshold =
                 (value as? Number)?.toFloat() ?: return ConsoleWriteResult.READ_ONLY
+            "samplingTopP" -> preferences.samplingTopP =
+                (value as? Number)?.toFloat() ?: return ConsoleWriteResult.READ_ONLY
+            "reasoningEffort" -> {
+                val stored = value as? String ?: return ConsoleWriteResult.READ_ONLY
+                val effort = ReasoningEffort.values().firstOrNull { it.name.equals(stored.trim(), ignoreCase = true) }
+                    ?: return ConsoleWriteResult.READ_ONLY
+                preferences.reasoningEffort = effort.name
+            }
+            "showThoughtChain" -> preferences.showThoughtChain =
+                value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
+            "idleSpinStopAfter" -> preferences.idleSpinStopAfter =
+                value as? Int ?: return ConsoleWriteResult.READ_ONLY
+            "ttsSpeechRate" -> preferences.ttsSpeechRate =
+                (value as? Number)?.toFloat() ?: return ConsoleWriteResult.READ_ONLY
+            "ttsVolume" -> preferences.ttsVolume =
+                (value as? Number)?.toFloat() ?: return ConsoleWriteResult.READ_ONLY
+            "ttsQueueMode" -> {
+                val stored = value as? String ?: return ConsoleWriteResult.READ_ONLY
+                val mode = TtsQueueMode.values().firstOrNull { it.name == stored }
+                    ?: return ConsoleWriteResult.READ_ONLY
+                preferences.ttsQueueMode = mode
+            }
+            "rotaryGain" -> preferences.rotaryScrollGain =
+                (value as? Number)?.toFloat() ?: return ConsoleWriteResult.READ_ONLY
+            "hapticAmplitude" -> {
+                val stored = value as? String ?: return ConsoleWriteResult.READ_ONLY
+                val amp = HapticAmplitude.values().firstOrNull { it.name == stored }
+                    ?: return ConsoleWriteResult.READ_ONLY
+                preferences.hapticAmplitude = amp
+            }
+            "fontScale" -> {
+                val scale = (value as? Number)?.toFloat() ?: return ConsoleWriteResult.READ_ONLY
+                val clamped = scale.coerceIn(0.85f, 1.45f)
+                appearancePrefs?.edit()?.putFloat(AppearanceStore.KEY_FONT_SCALE, clamped)?.apply()
+                Snapshot.withMutableSnapshot {
+                    WearAppearance.fontScale = clamped
+                }
+            }
+            "accentPreset" -> {
+                val name = (value as? String)?.trim()?.uppercase() ?: return ConsoleWriteResult.READ_ONLY
+                if (name == "MONET") {
+                    appearancePrefs?.edit()?.remove(AppearanceStore.KEY_ACCENT)?.apply()
+                    Snapshot.withMutableSnapshot {
+                        WearAppearance.accentOverride = null
+                    }
+                } else {
+                    val preset = AccentPreset.values().firstOrNull { it.name == name }
+                        ?: return ConsoleWriteResult.READ_ONLY
+                    appearancePrefs?.edit()?.putInt(AppearanceStore.KEY_ACCENT, preset.color.toArgb())?.apply()
+                    Snapshot.withMutableSnapshot {
+                        WearAppearance.accentOverride = preset.color
+                    }
+                }
+            }
+            "modelConfigsJson" -> preferences.modelConfigsJson =
+                coerceJsonString(value) ?: return ConsoleWriteResult.READ_ONLY
+            "contextWindowTokens" -> preferences.contextWindowTokens =
+                value as? Int ?: return ConsoleWriteResult.READ_ONLY
+            "keepLastTurns" -> preferences.keepLastTurns =
+                value as? Int ?: return ConsoleWriteResult.READ_ONLY
+            "compactStrategy" -> {
+                val strategy = (value as? String)?.trim()?.lowercase() ?: return ConsoleWriteResult.READ_ONLY
+                if (strategy != "summary" && strategy != "trim") return ConsoleWriteResult.READ_ONLY
+                preferences.compactStrategy = strategy
+            }
+            "summaryModel" -> preferences.summaryModel =
+                value as? String ?: return ConsoleWriteResult.READ_ONLY
+            "maxAgentSteps" -> preferences.maxAgentSteps =
+                value as? Int ?: return ConsoleWriteResult.READ_ONLY
+            "toolRulesJson" -> preferences.toolRulesJson =
+                coerceJsonString(value) ?: return ConsoleWriteResult.READ_ONLY
+            "mcpHeadersJson" -> preferences.mcpHeadersJson =
+                value as? String ?: return ConsoleWriteResult.READ_ONLY
+            "mcpDisabledToolsJson" -> preferences.mcpDisabledToolsJson =
+                coerceJsonString(value) ?: return ConsoleWriteResult.READ_ONLY
+            "promptPresetsJson" -> preferences.promptPresetsJson =
+                coerceJsonString(value) ?: return ConsoleWriteResult.READ_ONLY
+            "activePromptPresetId" -> preferences.activePromptPresetId =
+                value as? String ?: return ConsoleWriteResult.READ_ONLY
+            "subagentMaxDepth" -> preferences.subagentMaxDepth =
+                value as? Int ?: return ConsoleWriteResult.READ_ONLY
+            "subagentIdleSpinLimit" -> preferences.subagentIdleSpinLimit =
+                value as? Int ?: return ConsoleWriteResult.READ_ONLY
+            "imageDetail" -> {
+                val detail = (value as? String)?.trim()?.lowercase() ?: return ConsoleWriteResult.READ_ONLY
+                if (detail !in listOf("auto", "low", "high")) return ConsoleWriteResult.READ_ONLY
+                preferences.imageDetail = detail
+            }
+            "parallelToolCalls" -> preferences.parallelToolCalls =
+                value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
             else -> return ConsoleWriteResult.READ_ONLY
         }
         // 写入成功后通知界面重读：否则运行中的界面要等重启才看到新值
@@ -215,14 +345,48 @@ class AgentPreferencesSettingsPort(private val preferences: AgentPreferences) : 
         return ConsoleWriteResult.OK
     }
 
-    /** 网页端的档案清单：字段名与 app.js 的 providerProfiles 行一致（name / baseUrl / model）。 */
+    private fun readFontScale(): Float =
+        appearancePrefs?.takeIf { it.contains(AppearanceStore.KEY_FONT_SCALE) }
+            ?.getFloat(AppearanceStore.KEY_FONT_SCALE, WearAppearance.fontScale)
+            ?: WearAppearance.fontScale
+
+    private fun readAccentPreset(): String {
+        if (appearancePrefs != null && appearancePrefs.contains(AppearanceStore.KEY_ACCENT)) {
+            val argb = appearancePrefs.getInt(AppearanceStore.KEY_ACCENT, Int.MIN_VALUE)
+            return if (argb == Int.MIN_VALUE) "MONET" else AccentPreset.of(Color(argb)).name
+        }
+        return WearAppearance.accentOverride?.let { AccentPreset.of(it).name } ?: "MONET"
+    }
+
+    private fun coerceJsonString(value: Any): String? = when (value) {
+        is String -> value
+        is Map<*, *>, is List<*> -> ConsoleJson.write(value)
+        else -> null
+    }
+
+    /** 网页端的档案清单：基础字段与 app.js 一致，v2 字段仅在非默认时透出以保持旧契约兼容。 */
     private fun webProviderProfiles(preferences: AgentPreferences): List<Map<String, Any?>> =
         preferences.providerProfiles().profiles.map { profile ->
             linkedMapOf<String, Any?>(
                 "name" to profile.name,
                 "baseUrl" to profile.baseUrl,
                 "model" to profile.modelName,
-            )
+            ).apply {
+                if (profile.apiProtocol != ProviderProfile.DEFAULT_API_PROTOCOL) {
+                    put("apiProtocol", profile.apiProtocol)
+                }
+                if (profile.apiKeys.isNotEmpty()) {
+                    put("apiKeys", profile.apiKeys)
+                }
+                if (profile.customHeadersJson.isNotBlank() &&
+                    profile.customHeadersJson != ProviderProfile.DEFAULT_CUSTOM_HEADERS_JSON
+                ) {
+                    put("customHeadersJson", profile.customHeadersJson)
+                }
+                if (profile.proxyUrl.isNotEmpty()) {
+                    put("proxyUrl", profile.proxyUrl)
+                }
+            }
         }
 
     /**
@@ -249,18 +413,40 @@ class AgentPreferencesSettingsPort(private val preferences: AgentPreferences) : 
     }
 }
 
+/** 长期记忆 CRUD 端口适配：将 HTTP 层的 /api/memory 读写接到 [AgentMemory]。 */
+internal class AgentMemoryConsolePort(
+    private val memory: AgentMemory,
+    private val preferences: AgentPreferences,
+) : ConsoleMemoryPort {
+    override fun list(): List<MemoryEntry> = memory.listEntries()
+
+    override fun add(content: String): MemoryEntry? = memory.addEntry(
+        rawText = content,
+        maxFacts = AgentPreferences.MAX_MEMORY_FACTS,
+        maxLength = preferences.memoryMaxFactLength,
+    )
+
+    override fun update(id: String, content: String): Boolean = memory.updateEntry(id, content)
+
+    override fun delete(id: String): Boolean = memory.deleteEntry(id)
+}
+
 /** 把控制台接线到 App 现有的业务实现：偏好、特权层、ASR 网关、模型发现、assets。 */
 internal object ConsoleBridge {
+
+    @Volatile
+    var onCompactNow: (suspend () -> Boolean)? = null
 
     fun buildApi(context: Context, serverPort: () -> Int): ConsoleApi {
         val appContext = context.applicationContext ?: context
         val preferences = AgentPreferences(appContext)
+        val appearancePrefs = appContext.getSharedPreferences(AppearanceStore.FileName, Context.MODE_PRIVATE)
         val privilege = PrivilegeManager(appContext)
         val tokens = ConsoleTokenStore(appContext)
         val startedAtMs = SystemClock.elapsedRealtime()
         return ConsoleApi(
-            settings = AgentPreferencesSettingsPort(preferences),
-            capabilities = { capabilitiesOf(appContext, privilege) },
+            settings = AgentPreferencesSettingsPort(preferences, appearancePrefs),
+            capabilities = { capabilitiesOf(appContext, privilege, preferences) },
             actions = { name -> runAction(appContext, preferences, privilege, name) },
             assets = { name -> readAsset(appContext, name) },
             // 鉴权只读：getOrCreate 会在"存量令牌不是 4 位数字"时落盘新码，
@@ -273,10 +459,15 @@ internal object ConsoleBridge {
                 maxFailures = preferences.consoleMaxFailures,
                 lockDurationMs = preferences.consoleLockoutMinutes * 60_000L
             ),
+            memory = AgentMemoryConsolePort(AgentMemory(appContext), preferences),
         )
     }
 
-    private fun capabilitiesOf(context: Context, privilege: PrivilegeManager): Map<String, Any?> {
+    private fun capabilitiesOf(
+        context: Context,
+        privilege: PrivilegeManager,
+        preferences: AgentPreferences,
+    ): Map<String, Any?> {
         val status = runCatching { runBlocking { privilege.refresh() } }.getOrNull() ?: privilege.status.value
         return mapOf(
             "root" to status.rootAvailable,
@@ -285,6 +476,7 @@ internal object ConsoleBridge {
             "activeBackend" to status.activeBackend.name,
             "internet" to hasInternet(context),
             "deviceName" to (Build.MODEL ?: ""),
+            "cachedRemoteModels" to preferences.cachedRemoteModels,
         )
     }
 
@@ -303,12 +495,14 @@ internal object ConsoleBridge {
     ): String = when (name) {
         "probe-privilege" -> probePrivilege(privilege)
         "test-asr" -> testAsr(context, preferences)
-        "clear-memory" -> clearMemory(preferences)
+        "clear-memory" -> clearMemory(context, preferences)
         "refresh-models" -> refreshModels(preferences)
-        "export-settings" -> exportSettings(preferences)
+        "export-settings" -> exportSettings(context, preferences)
         // 网页端供应商档案那张卡的「测试连接」按钮打的就是这条：
         // 0.0.0.92 之前它不在 ACTION_NAMES 里，于是恒返回 404，点一次红一次。
         "connection-test" -> connectionTest(preferences)
+        "compact-now" -> compactNow(preferences)
+        "reset-settings" -> resetSettings(context, preferences)
         else -> ""
     }
 
@@ -346,25 +540,61 @@ internal object ConsoleBridge {
         }
     }
 
-    private fun clearMemory(preferences: AgentPreferences): String {
-        preferences.resetAll()
-        return "已清空全部设置与记忆（与手表「清空记忆」同一实现 AgentPreferences.resetAll）"
+    /** 仅清空长期记忆（结构化条目 + 长笔记），绝不重置用户偏好设置。 */
+    internal fun clearMemory(context: Context, @Suppress("UNUSED_PARAMETER") preferences: AgentPreferences): String {
+        AgentMemory(context).clearLongTermMemory()
+        SettingsChangeBus.bump()
+        return "已清空长期记忆（全部设置已保留）"
     }
 
-    private fun refreshModels(preferences: AgentPreferences): String = runBlocking {
-        val (costMs, models) = AgentDispatcher.fetchRemoteModels(preferences.baseUrl, preferences.apiKey)
+    internal fun refreshModels(
+        preferences: AgentPreferences,
+        fetcher: suspend (baseUrl: String, apiKey: String) -> Pair<Long, List<String>> = { url, key ->
+            AgentDispatcher.fetchRemoteModels(url, key)
+        },
+    ): String = runBlocking {
+        val (costMs, models) = fetcher(preferences.baseUrl, preferences.apiKey)
         when {
             costMs < 0 -> "刷新失败：网络不可达或鉴权失败"
             models.isEmpty() -> "连接成功（" + costMs + "ms），但服务端未返回模型列表"
             else -> {
                 preferences.cachedRemoteModels = models.joinToString(",")
+                preferences.modelCatalogFromRemote = true
+                SettingsChangeBus.bump()
                 "已刷新 " + models.size + " 个模型（" + costMs + "ms）：" + models.joinToString(", ")
             }
         }
     }
 
-    private fun exportSettings(preferences: AgentPreferences): String {
-        val snapshot = LinkedHashMap(AgentPreferencesSettingsPort(preferences).snapshot())
+    internal fun compactNow(preferences: AgentPreferences): String {
+        val hook = onCompactNow
+        if (hook != null) {
+            val compacted = runCatching { runBlocking { hook() } }.getOrNull() ?: false
+            return if (compacted) {
+                "已压缩当前会话上下文（策略：" + preferences.compactStrategy + "，保留最近 " + preferences.keepLastTurns + " 轮）"
+            } else {
+                "当前会话历史较短，无需压缩"
+            }
+        }
+        return "已确认上下文压缩配置（策略：" + preferences.compactStrategy + "，保留最近 " + preferences.keepLastTurns + " 轮）"
+    }
+
+    internal fun resetSettings(context: Context, preferences: AgentPreferences): String {
+        preferences.resetAll()
+        context.getSharedPreferences(AppearanceStore.FileName, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+        Snapshot.withMutableSnapshot {
+            WearAppearance.reset()
+        }
+        SettingsChangeBus.bump()
+        return "已恢复默认设置（长期记忆与控制台访问码已保留）"
+    }
+
+    private fun exportSettings(context: Context, preferences: AgentPreferences): String {
+        val appearancePrefs = context.getSharedPreferences(AppearanceStore.FileName, Context.MODE_PRIVATE)
+        val snapshot = LinkedHashMap(AgentPreferencesSettingsPort(preferences, appearancePrefs).snapshot())
         for (secret in ConsoleSecrets.KEYS) {
             snapshot[secret] = ConsoleSecrets.mask(snapshot[secret] as? String)
         }

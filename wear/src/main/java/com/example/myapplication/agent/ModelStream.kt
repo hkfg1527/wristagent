@@ -24,6 +24,16 @@ sealed class StreamDelta {
         val argumentsDelta: String
     ) : StreamDelta()
 
+    /** Token usage reported by the provider. */
+    data class Usage(
+        val promptTokens: Int,
+        val completionTokens: Int,
+        val totalTokens: Int
+    ) : StreamDelta()
+
+    /** Stream completion stop/finish reason. */
+    data class Finish(val reason: String) : StreamDelta()
+
     /** 供应商的结束标记（data: [DONE]）。 */
     object Done : StreamDelta()
 }
@@ -83,6 +93,14 @@ class StreamAccumulator {
     /** 已累积的正文文本。 */
     val content: String get() = contentBuilder.toString()
 
+    /** Latest token usage reported during the stream. */
+    var usage: StreamDelta.Usage? = null
+        private set
+
+    /** Latest finish/stop reason reported during the stream. */
+    var finishReason: String? = null
+        private set
+
     /** 应用一批事件（不做 JSON 解析，便于单测）。 */
     fun applyAll(deltas: List<StreamDelta>) {
         deltas.forEach { delta ->
@@ -95,6 +113,8 @@ class StreamAccumulator {
                     part.name.append(delta.nameDelta)
                     part.arguments.append(delta.argumentsDelta)
                 }
+                is StreamDelta.Usage -> usage = delta
+                is StreamDelta.Finish -> finishReason = delta.reason
                 StreamDelta.Done -> Unit
             }
         }
@@ -126,6 +146,8 @@ class StreamAccumulator {
         reasoningBuilder.setLength(0)
         contentBuilder.setLength(0)
         toolCallParts.clear()
+        usage = null
+        finishReason = null
     }
 
     private class ToolCallPart {
@@ -229,25 +251,134 @@ object ModelStreamParser {
 
     /** 一行 SSE -> 事件：注释、心跳、非 data 行与坏 JSON 一律返回空列表。 */
     fun parseLine(rawLine: String): List<StreamDelta> {
-        val line = rawLine.trim()
-        if (line.isEmpty() || line.startsWith(":")) return emptyList()
-        if (!line.startsWith(DATA_PREFIX)) return emptyList()
-        val payload = line.removePrefix(DATA_PREFIX).trim()
-        if (payload.isEmpty()) return emptyList()
+        val payload = extractDataPayload(rawLine) ?: return emptyList()
         if (payload == DONE_MARKER) return listOf(StreamDelta.Done)
         val chunk = try {
             JSONObject(payload)
         } catch (_: Exception) {
             return emptyList()
         }
-        val choice = chunk.optJSONArray("choices")?.optJSONObject(0) ?: return emptyList()
-        // 流式走 delta，非流式回放走 message：两份字段同名，共用同一套分流规则
-        val body = choice.optJSONObject("delta") ?: choice.optJSONObject("message") ?: return emptyList()
-        return StreamEventMapper.eventsOf(fieldsOf(body))
+        val eventType = piece(chunk, "type")
+        if (eventType in ANTHROPIC_EVENT_TYPES) {
+            return parseAnthropicChunk(chunk, eventType)
+        }
+        val out = mutableListOf<StreamDelta>()
+        val choice = chunk.optJSONArray("choices")?.optJSONObject(0)
+        if (choice != null) {
+            // 流式走 delta，非流式回放走 message：两份字段同名，共用同一套分流规则
+            val body = choice.optJSONObject("delta") ?: choice.optJSONObject("message")
+            if (body != null) {
+                out.addAll(StreamEventMapper.eventsOf(fieldsOf(body)))
+            }
+            val finishReason = piece(choice, "finish_reason")
+            if (finishReason.isNotEmpty()) {
+                out.add(StreamDelta.Finish(finishReason))
+            }
+        }
+        chunk.optJSONObject("usage")?.let { usageObj ->
+            parseUsage(usageObj)?.let { out.add(it) }
+        }
+        return out
     }
 
     /** 非流式响应里的 message 对象 -> 事件。 */
     fun messageEvents(message: JSONObject): List<StreamDelta> = StreamEventMapper.eventsOf(fieldsOf(message))
+
+    /**
+     * Parses a single Anthropic Messages SSE `data:` line.
+     */
+    fun parseAnthropicLine(rawLine: String): List<StreamDelta> {
+        val payload = extractDataPayload(rawLine) ?: return emptyList()
+        if (payload == DONE_MARKER) return listOf(StreamDelta.Done)
+        val chunk = try {
+            JSONObject(payload)
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        val eventType = piece(chunk, "type")
+        return parseAnthropicChunk(chunk, eventType)
+    }
+
+    private fun extractDataPayload(rawLine: String): String? {
+        val line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith(":")) return null
+        if (!line.startsWith(DATA_PREFIX)) return null
+        val payload = line.removePrefix(DATA_PREFIX).trim()
+        return payload.ifEmpty { null }
+    }
+
+    private fun parseAnthropicChunk(chunk: JSONObject, eventType: String): List<StreamDelta> {
+        val out = mutableListOf<StreamDelta>()
+        when (eventType) {
+            "content_block_start" -> {
+                val block = chunk.optJSONObject("content_block")
+                if (block != null && piece(block, "type") == "tool_use") {
+                    val idx = chunk.optInt("index", 0)
+                    val id = piece(block, "id").ifEmpty { null }
+                    val name = piece(block, "name")
+                    if (id != null || name.isNotEmpty()) {
+                        out.add(StreamDelta.ToolCall(idx, id, name, ""))
+                    }
+                }
+            }
+            "content_block_delta" -> {
+                val delta = chunk.optJSONObject("delta") ?: return emptyList()
+                val idx = chunk.optInt("index", 0)
+                when (piece(delta, "type")) {
+                    "thinking_delta" -> {
+                        val thinking = piece(delta, "thinking")
+                        if (thinking.isNotEmpty()) out.add(StreamDelta.Reasoning(thinking))
+                    }
+                    "text_delta" -> {
+                        val text = piece(delta, "text")
+                        if (text.isNotEmpty()) out.add(StreamDelta.Content(text))
+                    }
+                    "input_json_delta" -> {
+                        val partial = piece(delta, "partial_json")
+                        if (partial.isNotEmpty()) out.add(StreamDelta.ToolCall(idx, null, "", partial))
+                    }
+                }
+            }
+            "message_start" -> {
+                val usageObj = chunk.optJSONObject("message")?.optJSONObject("usage")
+                if (usageObj != null) {
+                    parseUsage(usageObj)?.let { out.add(it) }
+                }
+            }
+            "message_delta" -> {
+                val stopReason = chunk.optJSONObject("delta")?.let { piece(it, "stop_reason") }.orEmpty()
+                if (stopReason.isNotEmpty()) out.add(StreamDelta.Finish(stopReason))
+                chunk.optJSONObject("usage")?.let { usageObj ->
+                    parseUsage(usageObj)?.let { out.add(it) }
+                }
+            }
+            "message_stop" -> out.add(StreamDelta.Done)
+        }
+        return out
+    }
+
+    private fun parseUsage(usageObj: JSONObject): StreamDelta.Usage? {
+        val hasPrompt = usageObj.has("prompt_tokens") || usageObj.has("input_tokens")
+        val hasCompletion = usageObj.has("completion_tokens") || usageObj.has("output_tokens")
+        val hasTotal = usageObj.has("total_tokens")
+        if (!hasPrompt && !hasCompletion && !hasTotal) return null
+        val prompt = if (usageObj.has("prompt_tokens")) {
+            usageObj.optInt("prompt_tokens", 0)
+        } else {
+            usageObj.optInt("input_tokens", 0)
+        }
+        val completion = if (usageObj.has("completion_tokens")) {
+            usageObj.optInt("completion_tokens", 0)
+        } else {
+            usageObj.optInt("output_tokens", 0)
+        }
+        val total = if (usageObj.has("total_tokens")) {
+            usageObj.optInt("total_tokens", prompt + completion)
+        } else {
+            prompt + completion
+        }
+        return StreamDelta.Usage(prompt, completion, total)
+    }
 
     private fun fieldsOf(source: JSONObject): DeltaFields = DeltaFields(
         reasoningContent = piece(source, "reasoning_content").ifEmpty { null },
@@ -281,4 +412,99 @@ object ModelStreamParser {
 
     private const val DATA_PREFIX = "data:"
     private const val DONE_MARKER = "[DONE]"
+    private val ANTHROPIC_EVENT_TYPES = setOf(
+        "message_start",
+        "content_block_start",
+        "content_block_delta",
+        "content_block_stop",
+        "message_delta",
+        "message_stop"
+    )
+}
+
+/**
+ * Stateful splitter extracting inline `<think>...</think>` reasoning spans from streamed content chunks.
+ */
+class ThinkTagExtractor {
+    private var inThink = false
+    private val buffer = StringBuilder()
+
+    fun feed(chunk: String): List<StreamDelta> {
+        if (chunk.isEmpty()) return emptyList()
+        buffer.append(chunk)
+        val out = mutableListOf<StreamDelta>()
+        while (buffer.isNotEmpty()) {
+            val tag = if (inThink) CLOSE_TAG else OPEN_TAG
+            val tagIndex = buffer.indexOf(tag)
+            if (tagIndex >= 0) {
+                emitSpan(buffer.substring(0, tagIndex), out)
+                buffer.delete(0, tagIndex + tag.length)
+                inThink = !inThink
+            } else {
+                val keepLen = trailingPrefixLength(buffer, tag)
+                val emitEnd = buffer.length - keepLen
+                if (emitEnd > 0) {
+                    emitSpan(buffer.substring(0, emitEnd), out)
+                    buffer.delete(0, emitEnd)
+                }
+                break
+            }
+        }
+        return out
+    }
+
+    fun flush(): List<StreamDelta> {
+        if (buffer.isEmpty()) return emptyList()
+        val out = mutableListOf<StreamDelta>()
+        emitSpan(buffer.toString(), out)
+        buffer.setLength(0)
+        return out
+    }
+
+    private fun emitSpan(text: String, out: MutableList<StreamDelta>) {
+        if (text.isEmpty()) return
+        out.add(if (inThink) StreamDelta.Reasoning(text) else StreamDelta.Content(text))
+    }
+
+    private fun trailingPrefixLength(buf: CharSequence, tag: String): Int {
+        val maxCheck = minOf(buf.length, tag.length - 1)
+        for (len in maxCheck downTo 1) {
+            var match = true
+            val start = buf.length - len
+            for (i in 0 until len) {
+                if (buf[start + i] != tag[i]) {
+                    match = false
+                    break
+                }
+            }
+            if (match) return len
+        }
+        return 0
+    }
+
+    private companion object {
+        const val OPEN_TAG = "<think>"
+        const val CLOSE_TAG = "</think>"
+    }
+}
+
+/**
+ * Retry backoff calculation honoring `Retry-After` headers and bounded exponential backoff.
+ */
+object RetryBackoffPolicy {
+    private const val BASE_DELAY_MS = 1_000L
+    private const val MAX_DELAY_MS = 30_000L
+    private const val MAX_EXPONENT = 10
+
+    fun isRetryableStatus(statusCode: Int): Boolean =
+        statusCode == 429 || statusCode == 503 || statusCode == 502 || statusCode == 504
+
+    fun delayMs(attempt: Int, retryAfterHeader: String? = null): Long {
+        val headerSeconds = retryAfterHeader?.trim()?.toLongOrNull()
+        if (headerSeconds != null && headerSeconds >= 0L) {
+            return (headerSeconds * 1_000L).coerceIn(BASE_DELAY_MS, MAX_DELAY_MS)
+        }
+        val clampedAttempt = attempt.coerceIn(0, MAX_EXPONENT)
+        return (BASE_DELAY_MS shl clampedAttempt).coerceAtMost(MAX_DELAY_MS)
+    }
 }

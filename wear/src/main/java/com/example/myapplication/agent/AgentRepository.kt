@@ -41,6 +41,9 @@ interface AgentGateway {
     /** 当前引擎上下文快照（持久化到会话记录时使用）。 */
     fun snapshotHistory(): List<ChatMessage>
 
+    /** 手动触发一次上下文压缩（供右翼快捷菜单调用）。 */
+    suspend fun compactNow(): Boolean = false
+
     /** 偏好写入的唯一入口：lambda 直接在真实 AgentPreferences 上生效。 */
     fun updatePreferences(update: (AgentPreferences) -> Unit)
 
@@ -110,6 +113,8 @@ class AgentRepository(
     override fun loadSession(history: List<ChatMessage>) = dispatcher.loadConversationHistory(history)
 
     override fun snapshotHistory(): List<ChatMessage> = dispatcher.getConversationHistory()
+
+    override suspend fun compactNow(): Boolean = dispatcher.compactNow()
 
     override fun updatePreferences(update: (AgentPreferences) -> Unit) = update(preferences)
 

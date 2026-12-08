@@ -41,6 +41,8 @@ data class ToolCall(
         }
     }
 
+    fun parseArgsMap(): Map<String, Any?> = jsonObjectToMap(parseArgs())
+
     fun toJson(): JSONObject {
         val obj = JSONObject()
         obj.put("id", id)
@@ -51,6 +53,15 @@ data class ToolCall(
         obj.put("function", fnObj)
         return obj
     }
+
+    fun toMap(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "type" to "function",
+        "function" to mapOf(
+            "name" to name,
+            "arguments" to arguments
+        )
+    )
 
     companion object {
         fun fromJson(json: JSONObject): ToolCall {
@@ -81,6 +92,15 @@ data class ToolDefinition(
         root.put("function", fn)
         return root
     }
+
+    fun toOpenAiMap(): Map<String, Any?> = mapOf(
+        "type" to "function",
+        "function" to mapOf(
+            "name" to name,
+            "description" to description,
+            "parameters" to jsonObjectToMap(parametersSchema)
+        )
+    )
 }
 
 /**
@@ -102,7 +122,12 @@ data class ChatMessage(
     val toolCalls: List<ToolCall>? = null,
     val toolCallId: String? = null,
     val name: String? = null,
-    val imageDataUrls: List<String> = emptyList()
+    val imageDataUrls: List<String> = emptyList(),
+    val reasoningContent: String? = null,
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val finishReason: String? = null,
+    val imageCount: Int = imageDataUrls.size
 ) {
     fun withoutImages(): ChatMessage =
         if (imageDataUrls.isEmpty()) this else copy(imageDataUrls = emptyList())
@@ -117,7 +142,9 @@ data class ChatMessage(
         } else {
             this
         }
-    fun toJson(): JSONObject {
+    fun toJson(): JSONObject = toJson("auto")
+
+    fun toJson(imageDetail: String): JSONObject {
         val obj = JSONObject()
         obj.put("role", role)
         if (role == AgentRole.USER && imageDataUrls.isNotEmpty()) {
@@ -128,15 +155,22 @@ data class ChatMessage(
                     put("text", content)
                 })
             }
+            val normalizedDetail = ImageAttachmentProcessor.imageDetailValue(imageDetail)
             imageDataUrls.forEach { url ->
                 parts.put(JSONObject().apply {
                     put("type", "image_url")
-                    put("image_url", JSONObject().apply { put("url", url) })
+                    put("image_url", JSONObject().apply {
+                        put("url", url)
+                        put("detail", normalizedDetail)
+                    })
                 })
             }
             obj.put("content", parts)
         } else if (content != null) {
             obj.put("content", content)
+        }
+        if (role == AgentRole.ASSISTANT && !reasoningContent.isNullOrBlank()) {
+            obj.put("reasoning_content", reasoningContent)
         }
         if (!toolCalls.isNullOrEmpty()) {
             val arr = JSONArray()
@@ -147,6 +181,66 @@ data class ChatMessage(
         if (name != null) obj.put("name", name)
         return obj
     }
+
+    fun toOpenAiMap(imageDetail: String = "auto"): Map<String, Any?> {
+        val map = linkedMapOf<String, Any?>("role" to role)
+        if (role == AgentRole.USER && imageDataUrls.isNotEmpty()) {
+            val parts = mutableListOf<Map<String, Any?>>()
+            if (!content.isNullOrBlank()) {
+                parts += mapOf("type" to "text", "text" to content)
+            }
+            val normalizedDetail = ImageAttachmentProcessor.imageDetailValue(imageDetail)
+            imageDataUrls.forEach { url ->
+                parts += mapOf(
+                    "type" to "image_url",
+                    "image_url" to mapOf(
+                        "url" to url,
+                        "detail" to normalizedDetail
+                    )
+                )
+            }
+            map["content"] = parts
+        } else if (content != null) {
+            map["content"] = content
+        }
+        if (role == AgentRole.ASSISTANT && !reasoningContent.isNullOrBlank()) {
+            map["reasoning_content"] = reasoningContent
+        }
+        if (!toolCalls.isNullOrEmpty()) {
+            map["tool_calls"] = toolCalls.map { it.toMap() }
+        }
+        if (toolCallId != null) map["tool_call_id"] = toolCallId
+        if (name != null) map["name"] = name
+        return map
+    }
+}
+
+internal fun jsonObjectToMap(obj: JSONObject): Map<String, Any?> {
+    val keys = obj.keys() ?: return emptyMap()
+    val out = linkedMapOf<String, Any?>()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        out[key] = when (val value = obj.opt(key)) {
+            is JSONObject -> jsonObjectToMap(value)
+            is JSONArray -> jsonArrayToList(value)
+            JSONObject.NULL -> null
+            else -> value
+        }
+    }
+    return out
+}
+
+internal fun jsonArrayToList(arr: JSONArray): List<Any?> {
+    val out = ArrayList<Any?>(arr.length())
+    for (i in 0 until arr.length()) {
+        out += when (val value = arr.opt(i)) {
+            is JSONObject -> jsonObjectToMap(value)
+            is JSONArray -> jsonArrayToList(value)
+            JSONObject.NULL -> null
+            else -> value
+        }
+    }
+    return out
 }
 
 /**

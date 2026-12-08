@@ -1,11 +1,15 @@
 package com.example.myapplication.agent.remote
 
+import com.example.myapplication.agent.AgentLoopPolicy
 import com.example.myapplication.agent.AgentPreferences
+import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.agent.ReplyStyle
 import com.example.myapplication.appearance.SettingsStyle
 import com.example.myapplication.agent.SandboxLevel
 import com.example.myapplication.agent.ToolApprovalPolicy
+import com.example.myapplication.agent.TtsQueueMode
 import com.example.myapplication.agent.contract.SecurityMode
+import com.example.myapplication.presentation.ui.settings.HapticAmplitude
 import com.example.myapplication.voice.AsrProviderId
 
 /** settings 字段的值类型，决定写入口的类型校验分支。 */
@@ -151,6 +155,46 @@ object ConsoleFields {
         ),
         ConsoleField("historyCompressThreshold", ConsoleFieldType.FLOAT, min = 0.3, max = 0.95),
         ConsoleField("hasCompletedOnboarding", ConsoleFieldType.BOOLEAN, readOnly = true),
+        ConsoleField(
+            "samplingTopP",
+            ConsoleFieldType.FLOAT,
+            min = 0.05,
+            max = 1.0,
+        ),
+        ConsoleField("reasoningEffort", ConsoleFieldType.ENUM, allowed = ReasoningEffort.values().map { it.name }),
+        ConsoleField("showThoughtChain", ConsoleFieldType.BOOLEAN),
+        ConsoleField(
+            "idleSpinStopAfter",
+            ConsoleFieldType.INT,
+            min = AgentLoopPolicy.MIN_IDLE_SPIN_STOP.toDouble(),
+            max = AgentLoopPolicy.MAX_IDLE_SPIN_STOP.toDouble(),
+        ),
+        ConsoleField("ttsSpeechRate", ConsoleFieldType.FLOAT, min = 0.5, max = 2.0),
+        ConsoleField("ttsVolume", ConsoleFieldType.FLOAT, min = 0.0, max = 1.0),
+        ConsoleField("ttsQueueMode", ConsoleFieldType.ENUM, allowed = TtsQueueMode.values().map { it.name }),
+        ConsoleField("rotaryGain", ConsoleFieldType.FLOAT, min = 0.5, max = 3.0),
+        ConsoleField("hapticAmplitude", ConsoleFieldType.ENUM, allowed = HapticAmplitude.values().map { it.name }),
+        ConsoleField("fontScale", ConsoleFieldType.FLOAT, min = 0.85, max = 1.45),
+        ConsoleField(
+            "accentPreset",
+            ConsoleFieldType.ENUM,
+            allowed = listOf("MONET", "CYAN", "MINT", "VIOLET", "ROSE", "AMBER"),
+        ),
+        ConsoleField("modelConfigsJson", ConsoleFieldType.STRING),
+        ConsoleField("contextWindowTokens", ConsoleFieldType.INT, min = 4096.0, max = 2000000.0),
+        ConsoleField("keepLastTurns", ConsoleFieldType.INT, min = 1.0, max = 50.0),
+        ConsoleField("compactStrategy", ConsoleFieldType.ENUM, allowed = listOf("summary", "trim")),
+        ConsoleField("summaryModel", ConsoleFieldType.STRING),
+        ConsoleField("maxAgentSteps", ConsoleFieldType.INT, min = 1.0, max = 100.0),
+        ConsoleField("toolRulesJson", ConsoleFieldType.STRING),
+        ConsoleField("mcpHeadersJson", ConsoleFieldType.STRING),
+        ConsoleField("mcpDisabledToolsJson", ConsoleFieldType.STRING),
+        ConsoleField("promptPresetsJson", ConsoleFieldType.STRING),
+        ConsoleField("activePromptPresetId", ConsoleFieldType.STRING),
+        ConsoleField("subagentMaxDepth", ConsoleFieldType.INT, min = 0.0, max = 1.0),
+        ConsoleField("subagentIdleSpinLimit", ConsoleFieldType.INT, min = 2.0, max = 8.0),
+        ConsoleField("imageDetail", ConsoleFieldType.ENUM, allowed = listOf("auto", "low", "high")),
+        ConsoleField("parallelToolCalls", ConsoleFieldType.BOOLEAN),
     )
 
     private val byKey: Map<String, ConsoleField> = ALL.associateBy { it.key }
@@ -166,7 +210,10 @@ object ConsoleFields {
     fun coerce(field: ConsoleField, raw: Any?): ConsoleValue = when (field.type) {
         ConsoleFieldType.STRING -> when {
             raw is String -> ConsoleValue.Valid(raw)
-            field.structured && raw is List<*> && raw.all { it is Map<*, *> } -> ConsoleValue.Valid(raw)
+            field.key == "providerProfiles" && raw is List<*> ->
+                if (raw.all { it is Map<*, *> }) ConsoleValue.Valid(raw) else ConsoleValue.BadType
+            field.structured && (raw is Map<*, *> || raw is List<*>) ->
+                ConsoleValue.Valid(ConsoleJson.write(raw))
             else -> ConsoleValue.BadType
         }
 

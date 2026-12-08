@@ -84,3 +84,25 @@ class IdleSpinDetector(
         repeats = 0
     }
 }
+
+/** 单次任务总步数预算判定：继续或硬熔断。 */
+enum class StepBudgetDecision { CONTINUE, HALT }
+
+/**
+ * 循环步数硬熔断闸门：达到或超过 [maxSteps] 时强制收口。
+ */
+object StepBudgetGate {
+    const val DEFAULT_MAX_STEPS = 24
+    const val MIN_MAX_STEPS = 1
+    const val MAX_MAX_STEPS = 100
+
+    fun clampMaxSteps(raw: Int): Int = raw.coerceIn(MIN_MAX_STEPS, MAX_MAX_STEPS)
+
+    fun check(stepCount: Int, maxSteps: Int = DEFAULT_MAX_STEPS): StepBudgetDecision {
+        val limit = clampMaxSteps(maxSteps)
+        return if (stepCount >= limit) StepBudgetDecision.HALT else StepBudgetDecision.CONTINUE
+    }
+
+    fun haltMessage(stepCount: Int, maxSteps: Int): String =
+        "已达到最大步数限制 ($stepCount/${clampMaxSteps(maxSteps)})"
+}

@@ -129,10 +129,11 @@ class ConsoleServer(
         var bodyBytes = 0
         var tooLarge = false
 
+        val maxBodyBytes = maxBodyBytesFor(uri)
         val declared = headers["content-length"]?.trim()?.toLongOrNull() ?: -1L
         val chunked = headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
         val hasBody = method == "POST" || method == "PUT" || method == "PATCH"
-        if (declared > ConsoleApi.MAX_BODY_BYTES) {
+        if (declared > maxBodyBytes) {
             tooLarge = true
         } else if (hasBody && (chunked || declared < 0)) {
             // 没有 Content-Length（或用了 chunked）：NanoHTTPD 会先把整段 body 物化成字符串再交给我们，
@@ -159,7 +160,7 @@ class ConsoleServer(
             val raw = files["postData"]
             if (raw != null) {
                 val bytes = raw.toByteArray(StandardCharsets.UTF_8)
-                if (bytes.size > ConsoleApi.MAX_BODY_BYTES) {
+                if (bytes.size > maxBodyBytes) {
                     tooLarge = true
                 } else {
                     bodyBytes = bytes.size
@@ -302,6 +303,16 @@ class ConsoleServer(
 
         /** 排队上界：32 个在跑 + 64 个排队，再多也只能证明有人在刷，不该进内存。 */
         const val QUEUE_CAPACITY = 64
+
+        /** 对 /api/chat/draft-image 放开至 2MB，其它路由保持 64KB 闸门。 */
+        internal fun maxBodyBytesFor(path: String): Int {
+            val normalized = path.trim().substringBefore('?').trimEnd('/').ifEmpty { "/" }
+            return if (normalized == "/api/chat/draft-image") {
+                ConsoleApi.MAX_DRAFT_IMAGE_BODY_BYTES
+            } else {
+                ConsoleApi.MAX_BODY_BYTES
+            }
+        }
 
         @Volatile
         private var singleton: ConsoleServer? = null

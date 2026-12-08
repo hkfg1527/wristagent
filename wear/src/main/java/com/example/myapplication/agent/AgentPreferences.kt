@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.example.myapplication.agent.mcp.McpClient
 import com.example.myapplication.agent.net.DiagnosticTimeouts
 import com.example.myapplication.agent.remote.ConsoleAuthThrottle
+import com.example.myapplication.agent.remote.ConsoleJson
 import com.example.myapplication.agent.net.NetworkDiagnostics
 import com.example.myapplication.presentation.ui.StreamingThrottle
 import com.example.myapplication.presentation.ui.settings.HapticAmplitude
@@ -602,6 +603,81 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
         get() = prefs.getBoolean(KEY_COMPACT_MODE, DEFAULT_COMPACT_MODE)
         set(value) = prefs.edit().putBoolean(KEY_COMPACT_MODE, value).apply()
 
+    // ===================== 专家 / 高级配置项 =====================
+
+    var modelConfigsJson: String
+        get() = prefs.getString(KEY_MODEL_CONFIGS_JSON, DEFAULT_MODEL_CONFIGS_JSON) ?: DEFAULT_MODEL_CONFIGS_JSON
+        set(value) = prefs.edit().putString(KEY_MODEL_CONFIGS_JSON, value).apply()
+
+    var contextWindowTokens: Int
+        get() = prefs.getInt(KEY_CONTEXT_WINDOW_TOKENS, DEFAULT_CONTEXT_WINDOW_TOKENS).coerceAtLeast(1024)
+        set(value) = prefs.edit().putInt(KEY_CONTEXT_WINDOW_TOKENS, value.coerceAtLeast(1024)).apply()
+
+    var keepLastTurns: Int
+        get() = prefs.getInt(KEY_KEEP_LAST_TURNS, DEFAULT_KEEP_LAST_TURNS).coerceIn(1, MAX_CONTEXT_TURNS)
+        set(value) = prefs.edit().putInt(KEY_KEEP_LAST_TURNS, value.coerceIn(1, MAX_CONTEXT_TURNS)).apply()
+
+    var compactStrategy: String
+        get() = prefs.getString(KEY_COMPACT_STRATEGY, DEFAULT_COMPACT_STRATEGY) ?: DEFAULT_COMPACT_STRATEGY
+        set(value) = prefs.edit().putString(KEY_COMPACT_STRATEGY, value).apply()
+
+    var summaryModel: String
+        get() = prefs.getString(KEY_SUMMARY_MODEL, DEFAULT_SUMMARY_MODEL) ?: DEFAULT_SUMMARY_MODEL
+        set(value) = prefs.edit().putString(KEY_SUMMARY_MODEL, value).apply()
+
+    var maxAgentSteps: Int
+        get() = prefs.getInt(KEY_MAX_AGENT_STEPS, DEFAULT_MAX_AGENT_STEPS)
+            .coerceIn(StepBudgetGate.MIN_MAX_STEPS, StepBudgetGate.MAX_MAX_STEPS)
+        set(value) = prefs.edit()
+            .putInt(KEY_MAX_AGENT_STEPS, value.coerceIn(StepBudgetGate.MIN_MAX_STEPS, StepBudgetGate.MAX_MAX_STEPS))
+            .apply()
+
+    var toolRulesJson: String
+        get() = prefs.getString(KEY_TOOL_RULES_JSON, DEFAULT_TOOL_RULES_JSON) ?: DEFAULT_TOOL_RULES_JSON
+        set(value) = prefs.edit().putString(KEY_TOOL_RULES_JSON, value).apply()
+
+    var mcpHeadersJson: String
+        get() = prefs.getString(KEY_MCP_HEADERS_JSON, DEFAULT_MCP_HEADERS_JSON) ?: DEFAULT_MCP_HEADERS_JSON
+        set(value) = prefs.edit().putString(KEY_MCP_HEADERS_JSON, value).apply()
+
+    var mcpDisabledToolsJson: String
+        get() = prefs.getString(KEY_MCP_DISABLED_TOOLS_JSON, DEFAULT_MCP_DISABLED_TOOLS_JSON) ?: DEFAULT_MCP_DISABLED_TOOLS_JSON
+        set(value) = prefs.edit().putString(KEY_MCP_DISABLED_TOOLS_JSON, value).apply()
+
+    var promptPresetsJson: String
+        get() = prefs.getString(KEY_PROMPT_PRESETS_JSON, DEFAULT_PROMPT_PRESETS_JSON) ?: DEFAULT_PROMPT_PRESETS_JSON
+        set(value) = prefs.edit().putString(KEY_PROMPT_PRESETS_JSON, value).apply()
+
+    var activePromptPresetId: String
+        get() = prefs.getString(KEY_ACTIVE_PROMPT_PRESET_ID, DEFAULT_ACTIVE_PROMPT_PRESET_ID) ?: DEFAULT_ACTIVE_PROMPT_PRESET_ID
+        set(value) = prefs.edit().putString(KEY_ACTIVE_PROMPT_PRESET_ID, value).apply()
+
+    var baiduAsrApiKey: String
+        get() = prefs.getString(KEY_BAIDU_ASR_API_KEY, DEFAULT_BAIDU_ASR_API_KEY) ?: DEFAULT_BAIDU_ASR_API_KEY
+        set(value) = prefs.edit().putString(KEY_BAIDU_ASR_API_KEY, value).apply()
+
+    var baiduAsrSecretKey: String
+        get() = prefs.getString(KEY_BAIDU_ASR_SECRET_KEY, DEFAULT_BAIDU_ASR_SECRET_KEY) ?: DEFAULT_BAIDU_ASR_SECRET_KEY
+        set(value) = prefs.edit().putString(KEY_BAIDU_ASR_SECRET_KEY, value).apply()
+
+    var subagentIdleSpinLimit: Int
+        get() = prefs.getInt(KEY_SUBAGENT_IDLE_SPIN_LIMIT, DEFAULT_SUBAGENT_IDLE_SPIN_LIMIT)
+            .coerceIn(AgentLoopPolicy.MIN_IDLE_SPIN_STOP, AgentLoopPolicy.MAX_IDLE_SPIN_STOP)
+        set(value) = prefs.edit()
+            .putInt(
+                KEY_SUBAGENT_IDLE_SPIN_LIMIT,
+                value.coerceIn(AgentLoopPolicy.MIN_IDLE_SPIN_STOP, AgentLoopPolicy.MAX_IDLE_SPIN_STOP)
+            )
+            .apply()
+
+    var imageDetail: String
+        get() = prefs.getString(KEY_IMAGE_DETAIL, DEFAULT_IMAGE_DETAIL) ?: DEFAULT_IMAGE_DETAIL
+        set(value) = prefs.edit().putString(KEY_IMAGE_DETAIL, value).apply()
+
+    var parallelToolCalls: Boolean
+        get() = prefs.getBoolean(KEY_PARALLEL_TOOL_CALLS, DEFAULT_PARALLEL_TOOL_CALLS)
+        set(value) = prefs.edit().putBoolean(KEY_PARALLEL_TOOL_CALLS, value).apply()
+
     /** 多供应商 Profile 账本；纯逻辑在 [ProviderProfileBook]，这里只负责整块读写。 */
     fun providerProfiles(): ProviderProfileBook =
         ProviderProfileCodec.decode(prefs.getString(KEY_PROVIDER_PROFILES, null))
@@ -830,6 +906,40 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
 
         const val DEFAULT_ANIMATIONS_ENABLED = true
         const val DEFAULT_SUB_AGENT_ENABLED = false
+
+        const val KEY_MODEL_CONFIGS_JSON = "modelConfigsJson"
+        const val KEY_CONTEXT_WINDOW_TOKENS = "contextWindowTokens"
+        const val KEY_KEEP_LAST_TURNS = "keepLastTurns"
+        const val KEY_COMPACT_STRATEGY = "compactStrategy"
+        const val KEY_SUMMARY_MODEL = "summaryModel"
+        const val KEY_MAX_AGENT_STEPS = "maxAgentSteps"
+        const val KEY_TOOL_RULES_JSON = "toolRulesJson"
+        const val KEY_MCP_HEADERS_JSON = "mcpHeadersJson"
+        const val KEY_MCP_DISABLED_TOOLS_JSON = "mcpDisabledToolsJson"
+        const val KEY_PROMPT_PRESETS_JSON = "promptPresetsJson"
+        const val KEY_ACTIVE_PROMPT_PRESET_ID = "activePromptPresetId"
+        const val KEY_BAIDU_ASR_API_KEY = "baiduAsrApiKey"
+        const val KEY_BAIDU_ASR_SECRET_KEY = "baiduAsrSecretKey"
+        const val KEY_SUBAGENT_IDLE_SPIN_LIMIT = "subagentIdleSpinLimit"
+        const val KEY_IMAGE_DETAIL = "imageDetail"
+        const val KEY_PARALLEL_TOOL_CALLS = "parallelToolCalls"
+
+        const val DEFAULT_MODEL_CONFIGS_JSON = "{}"
+        const val DEFAULT_CONTEXT_WINDOW_TOKENS = 64000
+        const val DEFAULT_KEEP_LAST_TURNS = 6
+        const val DEFAULT_COMPACT_STRATEGY = "summary"
+        const val DEFAULT_SUMMARY_MODEL = ""
+        const val DEFAULT_MAX_AGENT_STEPS = 24
+        const val DEFAULT_TOOL_RULES_JSON = "{}"
+        const val DEFAULT_MCP_HEADERS_JSON = "{}"
+        const val DEFAULT_MCP_DISABLED_TOOLS_JSON = "[]"
+        const val DEFAULT_PROMPT_PRESETS_JSON = "[]"
+        const val DEFAULT_ACTIVE_PROMPT_PRESET_ID = ""
+        const val DEFAULT_BAIDU_ASR_API_KEY = ""
+        const val DEFAULT_BAIDU_ASR_SECRET_KEY = ""
+        const val DEFAULT_SUBAGENT_IDLE_SPIN_LIMIT = 4
+        const val DEFAULT_IMAGE_DETAIL = "auto"
+        const val DEFAULT_PARALLEL_TOOL_CALLS = true
     }
 }
 
@@ -850,13 +960,22 @@ data class ProviderProfile(
     val name: String,
     val baseUrl: String,
     val apiKey: String,
-    val modelName: String
+    val modelName: String,
+    val apiProtocol: String = DEFAULT_API_PROTOCOL,
+    val apiKeys: List<String> = emptyList(),
+    val customHeadersJson: String = DEFAULT_CUSTOM_HEADERS_JSON,
+    val proxyUrl: String = ""
 ) {
     fun endpoint(): ProviderEndpoint = ProviderEndpoint(
         baseUrl = baseUrl,
         apiKey = apiKey,
         modelName = modelName
     )
+
+    companion object {
+        const val DEFAULT_API_PROTOCOL = "openai_chat"
+        const val DEFAULT_CUSTOM_HEADERS_JSON = "{}"
+    }
 }
 
 /**
@@ -936,21 +1055,56 @@ object ProviderProfileCodec {
     private const val FieldSeparator = '\u001F'
 
     fun encode(book: ProviderProfileBook): String {
-        val body = book.profiles.joinToString(RecordSeparator.toString()) { profile ->
-            listOf(
-                profile.id,
-                profile.name,
-                profile.baseUrl,
-                profile.apiKey,
-                profile.modelName
-            ).joinToString(FieldSeparator.toString()) { escape(it) }
-        }
-        return listOf(VersionTag, book.activeProfileId.orEmpty(), body)
-            .joinToString(RecordSeparator.toString())
+        val payload = mapOf(
+            "version" to 2,
+            "activeProfileId" to book.activeProfileId,
+            "profiles" to book.profiles.map { profile ->
+                mapOf(
+                    "id" to profile.id,
+                    "name" to profile.name,
+                    "baseUrl" to profile.baseUrl,
+                    "apiKey" to profile.apiKey,
+                    "modelName" to profile.modelName,
+                    "apiProtocol" to profile.apiProtocol,
+                    "apiKeys" to profile.apiKeys,
+                    "customHeadersJson" to profile.customHeadersJson,
+                    "proxyUrl" to profile.proxyUrl
+                )
+            }
+        )
+        return ConsoleJson.write(payload)
     }
 
     fun decode(raw: String?): ProviderProfileBook {
         if (raw.isNullOrEmpty()) return ProviderProfileBook()
+        if (raw.trimStart().startsWith("{")) {
+            val root = ConsoleJson.parseObject(raw) ?: return ProviderProfileBook()
+            val rawProfiles = root["profiles"] as? List<*> ?: return ProviderProfileBook()
+            val profiles = rawProfiles.mapNotNull { item ->
+                val map = item as? Map<*, *> ?: return@mapNotNull null
+                val id = (map["id"] as? String).orEmpty()
+                if (id.isEmpty()) return@mapNotNull null
+                val apiKeys = (map["apiKeys"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+                ProviderProfile(
+                    id = id,
+                    name = (map["name"] as? String).orEmpty(),
+                    baseUrl = (map["baseUrl"] as? String).orEmpty(),
+                    apiKey = (map["apiKey"] as? String).orEmpty(),
+                    modelName = (map["modelName"] as? String).orEmpty(),
+                    apiProtocol = (map["apiProtocol"] as? String)?.ifBlank { ProviderProfile.DEFAULT_API_PROTOCOL }
+                        ?: ProviderProfile.DEFAULT_API_PROTOCOL,
+                    apiKeys = apiKeys,
+                    customHeadersJson = (map["customHeadersJson"] as? String)?.ifBlank { ProviderProfile.DEFAULT_CUSTOM_HEADERS_JSON }
+                        ?: ProviderProfile.DEFAULT_CUSTOM_HEADERS_JSON,
+                    proxyUrl = (map["proxyUrl"] as? String).orEmpty()
+                )
+            }
+            val active = (root["activeProfileId"] as? String)?.ifEmpty { null }
+            return ProviderProfileBook(
+                profiles = profiles,
+                activeProfileId = active?.takeIf { id -> profiles.any { it.id == id } }
+            )
+        }
         val parts = raw.split(RecordSeparator, limit = 3)
         if (parts.size < 3 || parts[0] != VersionTag) return ProviderProfileBook()
         val active = parts[1].ifEmpty { null }
@@ -972,19 +1126,6 @@ object ProviderProfileCodec {
             profiles = profiles,
             activeProfileId = active?.takeIf { id -> profiles.any { it.id == id } }
         )
-    }
-
-    private fun escape(value: String): String {
-        val out = StringBuilder(value.length)
-        for (ch in value) {
-            when (ch) {
-                '~' -> out.append("~~")
-                FieldSeparator -> out.append("~f")
-                RecordSeparator -> out.append("~r")
-                else -> out.append(ch)
-            }
-        }
-        return out.toString()
     }
 
     private fun unescape(value: String): String {

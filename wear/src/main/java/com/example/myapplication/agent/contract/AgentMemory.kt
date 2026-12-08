@@ -2,6 +2,8 @@ package com.example.myapplication.agent.contract
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.myapplication.agent.remote.ConsoleJson
+import java.util.UUID
 
 /**
  * 长记忆条目的规则（纯 Kotlin，零 Android / 零 org.json 依赖）。
@@ -69,6 +71,15 @@ object MemoryFactBook {
     private fun key(text: String): String = normalize(text).lowercase().filter { it.isLetterOrDigit() }
 }
 
+/** 结构化长期记忆条目：保留内部换行与稳定 id，供列表/编辑/删除使用。 */
+data class MemoryEntry(
+    val id: String,
+    val content: String,
+    val index: Int = 0,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = createdAt
+)
+
 /**
  * 手表专属长记忆持久化仓储 (即使多轮上下文被滚动修剪截断，此记忆槽永远锁死在 System 最顶层)
  */
@@ -77,6 +88,7 @@ class AgentMemory(context: Context) {
 
     companion object {
         private const val KEY_LONG_TERM_NOTES = "long_term_notes"
+        private const val KEY_MEMORY_ENTRIES = "memory_entries_json"
         private const val KEY_SHORTCUT_INTENTS = "shortcut_intents"
     }
 
@@ -92,6 +104,108 @@ class AgentMemory(context: Context) {
 
     /** 条目视图：条数统计与写入方读的是同一条解析规则（[MemoryFactBook.facts]）。 */
     fun facts(): List<String> = MemoryFactBook.facts(longTermNotes)
+
+    fun listEntries(): List<MemoryEntry> {
+        val raw = prefs.getString(KEY_MEMORY_ENTRIES, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        val root = ConsoleJson.parseObject(raw) ?: return emptyList()
+        val items = root["entries"] as? List<*> ?: return emptyList()
+        val entries = ArrayList<MemoryEntry>(items.size)
+        for (item in items) {
+            val map = item as? Map<*, *> ?: continue
+            val id = (map["id"] as? String)?.trim().orEmpty()
+            val content = (map["content"] as? String).orEmpty()
+            if (id.isEmpty() || content.isBlank()) continue
+            val createdAt = (map["createdAt"] as? Number)?.toLong() ?: 0L
+            val updatedAt = (map["updatedAt"] as? Number)?.toLong() ?: createdAt
+            entries.add(
+                MemoryEntry(
+                    id = id,
+                    content = content,
+                    index = entries.size,
+                    createdAt = createdAt,
+                    updatedAt = updatedAt
+                )
+            )
+        }
+        return entries
+    }
+
+    fun addEntry(
+        rawText: String,
+        maxFacts: Int = 50,
+        maxLength: Int = MemoryFactBook.MAX_FACT_LENGTH
+    ): MemoryEntry? {
+        val content = rawText.trim()
+        val effectiveMaxLength = maxLength.coerceIn(MemoryFactBook.MIN_FACT_LENGTH, MemoryFactBook.MAX_FACT_LENGTH_LIMIT)
+        if (content.isEmpty() || content.length > effectiveMaxLength) return null
+        val current = listEntries()
+        if (current.size >= maxFacts) return null
+        if (current.any { it.content == content }) return null
+
+        val now = System.currentTimeMillis()
+        val created = MemoryEntry(
+            id = UUID.randomUUID().toString().replace("-", "").take(12),
+            content = content,
+            index = current.size,
+            createdAt = now,
+            updatedAt = now
+        )
+        saveEntries(current + created)
+        return created
+    }
+
+    fun updateEntry(id: String, newText: String): Boolean {
+        val targetId = id.trim()
+        val content = newText.trim()
+        if (targetId.isEmpty() || content.isEmpty()) return false
+        val current = listEntries()
+        val idx = current.indexOfFirst { it.id == targetId }
+        if (idx < 0) return false
+        val now = System.currentTimeMillis()
+        val next = current.mapIndexed { i, entry ->
+            if (i == idx) entry.copy(content = content, updatedAt = now) else entry
+        }
+        saveEntries(next)
+        return true
+    }
+
+    fun deleteEntry(id: String): Boolean {
+        val targetId = id.trim()
+        if (targetId.isEmpty()) return false
+        val current = listEntries()
+        val remaining = current.filterNot { it.id == targetId }
+        if (remaining.size == current.size) return false
+        val reindexed = remaining.mapIndexed { idx, entry -> entry.copy(index = idx) }
+        saveEntries(reindexed)
+        return true
+    }
+
+    fun clearLongTermMemory() {
+        prefs.edit()
+            .remove(KEY_MEMORY_ENTRIES)
+            .remove(KEY_LONG_TERM_NOTES)
+            .apply()
+    }
+
+    private fun saveEntries(entries: List<MemoryEntry>) {
+        if (entries.isEmpty()) {
+            prefs.edit().remove(KEY_MEMORY_ENTRIES).apply()
+            return
+        }
+        val payload = mapOf(
+            "version" to 1,
+            "entries" to entries.map { entry ->
+                mapOf(
+                    "id" to entry.id,
+                    "content" to entry.content,
+                    "createdAt" to entry.createdAt,
+                    "updatedAt" to entry.updatedAt
+                )
+            }
+        )
+        prefs.edit().putString(KEY_MEMORY_ENTRIES, ConsoleJson.write(payload)).apply()
+    }
 
     /**
      * 长期记忆的唯一写入方：归一化 → 去重 → 上限 → 落盘。
@@ -115,8 +229,13 @@ class AgentMemory(context: Context) {
         sb.append("【宿主平台与长记忆核心约束】\n")
         sb.append("- 宿主设备: Android Wear OS 智能手表 (480x480 纯圆表盘)，屏幕极小且功耗高度敏感。\n")
         sb.append("- 输出长度预算 (Length Budget): 单次回复正文必须精炼在高信息密度的 150~250 字以内，杜绝客套寒暄，分点最多 3 点。\n")
-        if (longTermNotes.isNotBlank()) {
-            sb.append("- 持久用户偏好 (长记忆): ").append(longTermNotes).append("\n")
+        val structuredEntries = listEntries().map { it.content }
+        val combinedNotes = buildList {
+            if (longTermNotes.isNotBlank()) add(longTermNotes)
+            addAll(structuredEntries)
+        }
+        if (combinedNotes.isNotEmpty()) {
+            sb.append("- 持久用户偏好 (长记忆): ").append(combinedNotes.joinToString("\n")).append("\n")
         }
         sb.append("- 手表常驻快捷能力: ").append(shortcutIntents).append("\n")
         return sb.toString()

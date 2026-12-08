@@ -66,6 +66,11 @@ class SubAgentRunner(
     /** 子代理最大层数，来自设置项 subagent_max_depth。 */
     private val subagentMaxDepth: Int = SubAgentPolicy.MAX_DEPTH
 ) {
+    internal val effectiveMaxDepth: Int
+        get() = clampMaxDepth(subagentMaxDepth)
+
+    internal val effectiveIdleSpinLimit: Int
+        get() = clampIdleSpinLimit(idleSpinStopAfter)
     suspend fun run(
         parentDepth: Int,
         systemPrompt: String,
@@ -229,7 +234,7 @@ class SubAgentRunner(
             if (spin == IdleSpinDecision.STOP) {
                 return errorReport(
                     type = SubAgentReport.ERROR_IDLE_SPIN,
-                    message = "子代理连续 " + idleSpinStopAfter + " 次重复同一份调用，已收口",
+                    message = "子代理连续 " + effectiveIdleSpinLimit + " 次重复同一份调用，已收口",
                     executed = executed,
                     startedAt = startedAt
                 )
@@ -296,5 +301,14 @@ class SubAgentRunner(
     companion object {
         /** 单个子代理的整体时限：超时返回结构化错误，不把调用方吊死。 */
         const val DEFAULT_TIMEOUT_MS = 120_000L
+
+        const val MIN_DEPTH = 0
+        const val MAX_DEPTH_LIMIT = 3
+        const val MIN_IDLE_SPIN_LIMIT = AgentLoopPolicy.MIN_IDLE_SPIN_STOP
+        const val MAX_IDLE_SPIN_LIMIT = AgentLoopPolicy.MAX_IDLE_SPIN_STOP
+
+        fun clampMaxDepth(raw: Int): Int = raw.coerceIn(MIN_DEPTH, MAX_DEPTH_LIMIT)
+
+        fun clampIdleSpinLimit(raw: Int): Int = raw.coerceIn(MIN_IDLE_SPIN_LIMIT, MAX_IDLE_SPIN_LIMIT)
     }
 }

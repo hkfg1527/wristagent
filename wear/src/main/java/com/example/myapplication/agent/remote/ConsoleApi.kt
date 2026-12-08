@@ -1,5 +1,6 @@
 package com.example.myapplication.agent.remote
 
+import com.example.myapplication.agent.contract.MemoryEntry
 import java.nio.charset.StandardCharsets
 
 /** 与传输层解耦的请求模型：NanoHTTPD 的 session 只在这里被翻译一次。 */
@@ -39,6 +40,14 @@ class ConsoleResponse(
     }
 }
 
+/** 长期记忆 CRUD 端口：纯接口，避免控制台 API 直接依赖 Android Context。 */
+interface ConsoleMemoryPort {
+    fun list(): List<MemoryEntry>
+    fun add(content: String): MemoryEntry?
+    fun update(id: String, content: String): Boolean
+    fun delete(id: String): Boolean
+}
+
 /**
  * 控制台接口的全部纯逻辑：路由匹配、token 校验、settings 读写与校验、action 分发、静态资源。
  * 不引用任何 Android 或传输层类型，因此可以完整地在 JVM 单测里驱动。
@@ -53,6 +62,7 @@ class ConsoleApi(
     private val uptime: () -> Long,
     private val throttle: ConsoleAuthThrottle = ConsoleAuthThrottle(),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val memory: ConsoleMemoryPort? = null,
 ) {
 
     fun handle(request: ConsoleRequest): ConsoleResponse = try {
@@ -91,6 +101,16 @@ class ConsoleApi(
                 path.startsWith("/api/action/") ->
                     if (method == "POST") runAction(path.removePrefix("/api/action/"), request)
                     else errorJson(405, "method_not_allowed")
+
+                path == "/api/memory" || path.startsWith("/api/memory/") -> when (method) {
+                    "GET" -> listMemory()
+                    "POST" -> upsertMemory(request)
+                    "DELETE" -> deleteMemory(path, request)
+                    else -> errorJson(405, "method_not_allowed")
+                }
+
+                path == "/api/chat/draft-image" ->
+                    if (method == "POST") submitDraftImage(request) else errorJson(405, "method_not_allowed")
 
                 else -> errorJson(404, "not_found")
             }
@@ -179,6 +199,7 @@ class ConsoleApi(
             "activeBackend" to backend,
             "internet" to (live["internet"] as? Boolean ?: false),
             "deviceName" to ((live["deviceName"] as? String)?.trim().orEmpty()),
+            "cachedRemoteModels" to (live["cachedRemoteModels"] as? String).orEmpty(),
             "tokenMasked" to ConsoleToken.redacted(token()),
         )
     }
@@ -259,6 +280,95 @@ class ConsoleApi(
         return jsonResponse(200, linkedMapOf<String, Any?>("ok" to true, "result" to result))
     }
 
+    private fun listMemory(): ConsoleResponse {
+        val port = memory ?: return errorJson(503, "memory_unavailable")
+        val entries = port.list().map { it.toJsonMap() }
+        return jsonResponse(200, linkedMapOf<String, Any?>("ok" to true, "entries" to entries))
+    }
+
+    private fun upsertMemory(request: ConsoleRequest): ConsoleResponse {
+        if (request.bodyTooLarge || request.bodyBytes > MAX_BODY_BYTES) return errorJson(413, "body_too_large")
+        val body = request.body
+        if (body.isNullOrBlank()) return errorJson(400, "bad_json")
+        val parsed = ConsoleJson.parseObject(body) ?: return errorJson(400, "bad_json")
+        val port = memory ?: return errorJson(503, "memory_unavailable")
+
+        val id = (parsed["id"] as? String)?.trim().orEmpty()
+        val content = (parsed["content"] as? String)?.trim().orEmpty()
+        if (content.isEmpty()) return errorJson(400, "bad_request", "content")
+
+        if (id.isNotEmpty()) {
+            if (!port.update(id, content)) return errorJson(404, "not_found")
+            val updated = port.list().firstOrNull { it.id == id } ?: MemoryEntry(id = id, content = content)
+            return jsonResponse(200, linkedMapOf<String, Any?>("ok" to true, "entry" to updated.toJsonMap()))
+        }
+
+        val created = port.add(content) ?: return errorJson(400, "memory_rejected", "content")
+        return jsonResponse(200, linkedMapOf<String, Any?>("ok" to true, "entry" to created.toJsonMap()))
+    }
+
+    private fun deleteMemory(path: String, request: ConsoleRequest): ConsoleResponse {
+        if (request.bodyTooLarge || request.bodyBytes > MAX_BODY_BYTES) return errorJson(413, "body_too_large")
+        val port = memory ?: return errorJson(503, "memory_unavailable")
+        val fromPath = if (path.startsWith("/api/memory/")) path.removePrefix("/api/memory/").trim() else ""
+        val fromQuery = request.queryParam("id")?.trim().orEmpty()
+        val fromBody = request.body
+            ?.takeIf { it.isNotBlank() }
+            ?.let { ConsoleJson.parseObject(it)?.get("id") as? String }
+            ?.trim()
+            .orEmpty()
+        val id = fromPath.ifEmpty { fromQuery.ifEmpty { fromBody } }
+        if (id.isEmpty()) return errorJson(400, "bad_request", "id")
+        if (!port.delete(id)) return errorJson(404, "not_found")
+        return jsonResponse(200, linkedMapOf<String, Any?>("ok" to true, "deleted" to true, "id" to id))
+    }
+
+    private fun submitDraftImage(request: ConsoleRequest): ConsoleResponse {
+        if (request.bodyTooLarge || request.bodyBytes > MAX_DRAFT_IMAGE_BODY_BYTES) {
+            return errorJson(413, "body_too_large")
+        }
+        val body = request.body
+        if (body.isNullOrBlank()) return errorJson(400, "bad_json")
+        val parsed = ConsoleJson.parseObject(body) ?: return errorJson(400, "bad_json")
+
+        val rawImages = (parsed["images"] as? List<*>) ?: (parsed["imageDataUrls"] as? List<*>)
+            ?: return errorJson(400, "bad_type", "images")
+        if (rawImages.isEmpty()) return errorJson(400, "bad_value", "images")
+        if (rawImages.size > MAX_DRAFT_IMAGES) return errorJson(400, "too_many_images", "images")
+
+        val images = ArrayList<String>(rawImages.size)
+        for (item in rawImages) {
+            val url = (item as? String)?.trim().orEmpty()
+            if (!isValidImageDataUrl(url)) return errorJson(400, "bad_value", "images")
+            images += url
+        }
+        val prompt = (parsed["prompt"] as? String)?.trim().orEmpty()
+        val packet = ConsoleChatInbox.submit(PhoneDraftPacket(imageDataUrls = images, prompt = prompt))
+        return jsonResponse(
+            200,
+            linkedMapOf<String, Any?>(
+                "ok" to true,
+                "id" to packet.id,
+                "count" to packet.imageDataUrls.size,
+            ),
+        )
+    }
+
+    private fun isValidImageDataUrl(url: String): Boolean {
+        if (!url.startsWith("data:image/", ignoreCase = true)) return false
+        val markerIdx = url.indexOf(";base64,", ignoreCase = true)
+        if (markerIdx <= "data:image/".length) return false
+        return url.substring(markerIdx + ";base64,".length).isNotBlank()
+    }
+
+    private fun MemoryEntry.toJsonMap(): Map<String, Any?> = linkedMapOf(
+        "id" to id,
+        "content" to content,
+        "index" to index,
+        "createdAt" to createdAt,
+        "updatedAt" to updatedAt,
+    )
+
     private fun serveStatic(path: String): ConsoleResponse {
         val name = when (path) {
             "/", "/index.html" -> "index.html"
@@ -284,11 +394,21 @@ class ConsoleApi(
         const val API_VERSION = 1
         const val HEALTHZ_PATH = "/healthz"
         const val MAX_BODY_BYTES = 64 * 1024
+        const val MAX_DRAFT_IMAGE_BODY_BYTES = 2 * 1024 * 1024
+        private const val MAX_DRAFT_IMAGES = 4
 
         private val BACKENDS = setOf("ROOT", "SHIZUKU", "DIRECT")
 
-        val ACTION_NAMES: List<String> =
-            listOf("probe-privilege", "test-asr", "clear-memory", "refresh-models", "export-settings", "connection-test")
+        val ACTION_NAMES: List<String> = listOf(
+            "probe-privilege",
+            "test-asr",
+            "clear-memory",
+            "refresh-models",
+            "export-settings",
+            "connection-test",
+            "compact-now",
+            "reset-settings",
+        )
 
         val STATIC_RESOURCES: Map<String, String> = linkedMapOf(
             "index.html" to "text/html; charset=utf-8",

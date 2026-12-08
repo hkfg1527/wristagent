@@ -124,6 +124,173 @@ object ContextCompactor {
         }
         return head + kept
     }
+
+    const val SUMMARY_PREFIX = "[历史对话摘要]"
+
+    private const val CHARS_PER_ASCII_TOKEN = 4
+    private const val IMAGE_TOKEN_ESTIMATE = 256
+    private const val MESSAGE_OVERHEAD_TOKENS = 4
+
+    fun estimateMessageTokens(message: ChatMessage): Int {
+        var tokens = MESSAGE_OVERHEAD_TOKENS
+        val text = message.content.orEmpty()
+        if (text.isNotEmpty()) {
+            var asciiChars = 0
+            var nonAsciiChars = 0
+            for (ch in text) {
+                if (ch.code < 128) asciiChars++ else nonAsciiChars++
+            }
+            tokens += (asciiChars + CHARS_PER_ASCII_TOKEN - 1) / CHARS_PER_ASCII_TOKEN
+            tokens += (nonAsciiChars * 3 + 1) / 2
+        }
+        message.toolCalls?.forEach { call ->
+            tokens += (call.name.length + call.arguments.length + CHARS_PER_ASCII_TOKEN - 1) / CHARS_PER_ASCII_TOKEN + 4
+        }
+        tokens += message.imageDataUrls.size * IMAGE_TOKEN_ESTIMATE
+        return tokens
+    }
+
+    fun estimateTokens(history: List<ChatMessage>): Int =
+        history.sumOf { estimateMessageTokens(it) }
+
+    fun shouldCompact(
+        history: List<ChatMessage>,
+        maxTurns: Int,
+        threshold: Float,
+        lastPromptTokens: Int = 0,
+        contextWindowTokens: Int = AgentPreferences.DEFAULT_CONTEXT_WINDOW_TOKENS,
+        manual: Boolean = false
+    ): Boolean {
+        val hasDialog = history.any { it.role != AgentRole.SYSTEM }
+        if (!hasDialog) return false
+        if (manual) return true
+
+        val clampedThreshold = CompressPolicy.clampThreshold(threshold)
+        val tokenBudget = kotlin.math.round(contextWindowTokens.coerceAtLeast(1) * clampedThreshold.toDouble())
+            .toInt()
+            .coerceAtLeast(1)
+        if (lastPromptTokens > 0 && lastPromptTokens >= tokenBudget) return true
+        if (estimateTokens(history) >= tokenBudget) return true
+
+        return CompressPolicy.shouldCompress(history.size, maxTurns, threshold)
+    }
+
+    /**
+     * 按最近 [keepLastTurns] 轮保留对话尾部，并保证不拆散任何 `ASSISTANT(toolCalls)` 与其 `TOOL` 回执对。
+     */
+    fun selectTailPreservingToolPairs(
+        dialog: List<ChatMessage>,
+        keepLastTurns: Int
+    ): List<ChatMessage> {
+        val nonSystem = dialog.filter { it.role != AgentRole.SYSTEM }
+        if (nonSystem.isEmpty()) return emptyList()
+
+        val turnsToKeep = keepLastTurns.coerceAtLeast(1)
+        var userTurnsSeen = 0
+        var cutIndex = 0
+        for (i in nonSystem.indices.reversed()) {
+            if (nonSystem[i].role == AgentRole.USER) {
+                userTurnsSeen++
+                if (userTurnsSeen == turnsToKeep) {
+                    cutIndex = i
+                    break
+                }
+            }
+        }
+
+        // 若切口本身落在 TOOL 消息上，向前退到对应发起方 ASSISTANT(toolCalls)（或其前面的 USER）
+        while (cutIndex > 0 && nonSystem[cutIndex].role == AgentRole.TOOL) {
+            cutIndex--
+        }
+
+        // 若保留窗口里包含任何 TOOL 回执，确保其发起方 ASSISTANT(toolCalls) 也在窗口内；
+        // 若发起方在 cutIndex 之前，则将切口前移到发起方位置，完整保留工具调用对。
+        val initiatorIndexByCallId = HashMap<String, Int>()
+        nonSystem.forEachIndexed { idx, msg ->
+            if (msg.role == AgentRole.ASSISTANT) {
+                msg.toolCalls?.forEach { call ->
+                    initiatorIndexByCallId[call.id] = idx
+                }
+            }
+        }
+        var changed = true
+        while (changed && cutIndex > 0) {
+            changed = false
+            for (i in cutIndex until nonSystem.size) {
+                val msg = nonSystem[i]
+                if (msg.role == AgentRole.TOOL) {
+                    val initiatorIdx = msg.toolCallId?.let { initiatorIndexByCallId[it] }
+                    if (initiatorIdx != null && initiatorIdx < cutIndex) {
+                        cutIndex = initiatorIdx
+                        changed = true
+                        break
+                    }
+                }
+            }
+        }
+
+        // 兜底：若切口之后仍有无任何发起方的孤立 TOOL（原始输入本身残缺），剔除之
+        val keptInitiatorIds = nonSystem.subList(cutIndex, nonSystem.size)
+            .filter { it.role == AgentRole.ASSISTANT }
+            .flatMap { it.toolCalls.orEmpty().map { call -> call.id } }
+            .toSet()
+
+        return nonSystem.subList(cutIndex, nonSystem.size).filter { msg ->
+            msg.role != AgentRole.TOOL || (msg.toolCallId != null && msg.toolCallId in keptInitiatorIds)
+        }
+    }
+
+    fun buildSummaryPrompt(messagesToCompact: List<ChatMessage>): String {
+        val body = messagesToCompact
+            .filter { it.role != AgentRole.SYSTEM }
+            .joinToString("\n") { msg ->
+                val roleLabel = when (msg.role) {
+                    AgentRole.USER -> "用户"
+                    AgentRole.ASSISTANT -> "助手"
+                    AgentRole.TOOL -> "工具(${msg.name ?: "unknown"})"
+                    else -> msg.role
+                }
+                val content = msg.content?.trim().orEmpty().take(300)
+                val calls = msg.toolCalls?.joinToString(",") { it.name }.orEmpty()
+                if (calls.isNotEmpty()) {
+                    "$roleLabel: [调用工具: $calls] $content".trim()
+                } else {
+                    "$roleLabel: $content"
+                }
+            }
+        return "请将以下历史对话压缩为简洁的高信息密度摘要（保留关键事实、用户目标、约束和工具结论，不超过 200 字）：\n$body"
+    }
+
+    fun fallbackSummary(messagesToCompact: List<ChatMessage>): String {
+        val snippets = messagesToCompact
+            .filter { it.role == AgentRole.USER || it.role == AgentRole.ASSISTANT }
+            .mapNotNull { msg ->
+                val text = msg.content?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
+                if (text.isEmpty()) null else "${if (msg.role == AgentRole.USER) "问" else "答"}: ${text.take(80)}"
+            }
+        return if (snippets.isEmpty()) {
+            "已压缩早期上下文记录"
+        } else {
+            snippets.takeLast(6).joinToString("；")
+        }
+    }
+
+    fun applyCompactedSummary(
+        history: List<ChatMessage>,
+        summaryText: String,
+        keepLastTurns: Int
+    ): List<ChatMessage> {
+        val head = history.takeWhile { it.role == AgentRole.SYSTEM }
+        val dialog = history.drop(head.size).filter { it.role != AgentRole.SYSTEM }
+        val tail = selectTailPreservingToolPairs(dialog, keepLastTurns)
+        val trimmedSummary = summaryText.trim()
+        if (trimmedSummary.isEmpty()) return head + tail
+        val digest = ChatMessage(
+            role = AgentRole.ASSISTANT,
+            content = "$SUMMARY_PREFIX\n$trimmedSummary"
+        )
+        return head + digest + tail
+    }
 }
 
 /**

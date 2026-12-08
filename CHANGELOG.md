@@ -13,6 +13,12 @@
 
 ## [未发布]
 
+### R1-R2 后端模型能力/视觉闭环与手机 Material 3 控制台重构（0.0.0.312）
+- 模型配置与多协议后端：新增 `ModelConfig`、`ModelConfigBook`、`ModelCapabilityResolver`、`EffectiveModelSettings`、`ToolCallProtocolPolicy`（禁用工具调用时彻底剥离 `tools`/`tool_choice` 防止 HTTP 400）与 `ThinkingPayloadPolicy`，升级 `ProviderProfile` v2（多协议/多 Key/Headers/Proxy）、`ModelCatalogFetcher` `/v1/models` 规范化及 `ModelStream` Anthropic/OpenAI SSE 解析与 429 指数退避。
+- 多模态图像闭环与防污：修复 `AgentDispatcher` 失败图像留存 `conversationHistory` 导致后续文本轮次永久 400 级联错误；`SessionCodec` 升级 v2 无损持久化图片/思考链并带字节预算保护；`ImageAttachmentProcessor` 补全 EXIF 方向纠偏与透明图白底压缩。
+- 循环安全、摘要压缩与记忆 CRUD：接入 `StepBudgetGate`（`maxAgentSteps` 硬熔断）、`AgentToolRegistry` 单工具 `ALLOW/ASK/DENY` 规则、Token 感知 `ContextCompactor`（`SUMMARY` 摘要 + `keepLastTurns` + 工具配对边界保护 + `compactNow()`）以及 `AgentMemory` 结构化增删改查。
+- 手机端 Material 3 控制台与传图同步：`ConsoleFields` / `ConsoleBridge` / `ConsoleApi` 补齐 26 项新字段（含 `samplingTopP`/`fontScale`/`accentPreset` 双向同步），修复 `clear-memory` 误清偏好问题，新增 `/api/memory` CRUD 与 `/api/chat/draft-image`（`ConsoleChatInbox`），并全面重构 `assets/console/` 为 Material 3 网页控制台。
+
 ### M5 代码与文档债清扫 + 三端实机截图与真机视频审计收口（0.0.0.311）
 - 代码与文档收口：澄清 `WearAppearance.accent` 兼容注释，补全 `README.md` 功能与构建说明，并在 `docs/UI-EVIDENCE.md` 补录 `WingDialogCardMetrics` 官方 `PaddingDefaults`（5.2%/10%）量测、`0.0.0.309` 选图框、`0.0.0.310` 迎新首启视频及 `0.0.0.311` 三机对比证据。
 - 三端与视频全面审计：在 Pixel Watch 2（SDK37 / 384×384）、Wear OS XL Emulator SDK33（5554 / 480×480）及 SDK37（5556 / 480×480）安装 Release 包完成迎新、主界面空态/气泡、左翼识图框、右翼模型列表与设置一/二级菜单全页巡检与手表端到端录屏逐帧审计。

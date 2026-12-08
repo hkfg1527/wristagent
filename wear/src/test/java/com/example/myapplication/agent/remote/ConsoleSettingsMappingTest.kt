@@ -276,8 +276,8 @@ class ConsoleSettingsMappingTest {
     fun unregisteredKeyStillLandsInIgnored() {
         val store = freshStore()
         val preferences = AgentPreferences(store)
-        val before = preferences.reasoningEffort
-        val body = "{\"reasoningEffort\":\"high\"}"
+        val before = preferences.subagentReadTimeoutMs
+        val body = "{\"subagentReadTimeoutMs\":12345}"
         val response = webApi(settings(store)).handle(
             ConsoleRequest(
                 "POST",
@@ -288,8 +288,8 @@ class ConsoleSettingsMappingTest {
             )
         )
         assertEquals(200, response.status)
-        assertEquals(listOf("reasoningEffort"), ConsoleJson.parseObject(response.text())!!["ignored"])
-        assertEquals("未注册的键不得落库", before, preferences.reasoningEffort)
+        assertEquals(listOf("subagentReadTimeoutMs"), ConsoleJson.parseObject(response.text())!!["ignored"])
+        assertEquals("未注册的键不得落库", before, preferences.subagentReadTimeoutMs)
     }
 
     private fun webApi(port: ConsoleSettingsPort): ConsoleApi = ConsoleApi(

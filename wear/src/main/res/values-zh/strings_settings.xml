@@ -268,6 +268,7 @@
     <string name="settings_summary_system_prompt">追加在内置提示词之后，留空 = 不加</string>
 
     <!-- ===== 选项标签 ===== -->
+    <string name="settings_reasoning_off">关闭</string>
     <string name="settings_reasoning_low">低</string>
     <string name="settings_reasoning_medium">中</string>
     <string name="settings_reasoning_high">高</string>

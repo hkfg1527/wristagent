@@ -269,6 +269,7 @@
     <string name="settings_summary_system_prompt">Appended to the built-in prompt; empty means none</string>
 
     <!-- ===== 选项标签 ===== -->
+    <string name="settings_reasoning_off">Off</string>
     <string name="settings_reasoning_low">Low</string>
     <string name="settings_reasoning_medium">Medium</string>
     <string name="settings_reasoning_high">High</string>

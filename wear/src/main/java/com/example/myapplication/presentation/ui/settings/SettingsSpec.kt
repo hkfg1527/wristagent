@@ -688,6 +688,7 @@ fun List<SettingSection>.sectionOfKey(key: SettingsKey): SettingSection? =
 /** 推理努力档位的文案资源。枚举本体在 agent 包，不带资源（它属于请求体语义）。 */
 @StringRes
 private fun reasoningEffortLabel(effort: ReasoningEffort): Int = when (effort) {
+    ReasoningEffort.NONE -> R.string.settings_reasoning_off
     ReasoningEffort.LOW -> R.string.settings_reasoning_low
     ReasoningEffort.MEDIUM -> R.string.settings_reasoning_medium
     ReasoningEffort.HIGH -> R.string.settings_reasoning_high

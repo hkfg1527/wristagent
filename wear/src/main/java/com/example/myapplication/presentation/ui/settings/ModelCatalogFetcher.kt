@@ -114,13 +114,24 @@ internal class ModelCatalogFetcher(
         return ModelFetchOutcome.Failure(reason, statusCode, host, maxAttempts)
     }
 
-    private fun modelsUrl(baseUrl: String): String {
-        val clean = baseUrl.trim().trimEnd('/')
-        return if (clean.endsWith("/v1/models")) clean else "$clean/v1/models"
-    }
-
     companion object {
         const val FETCH_TIMEOUT_MS = 3000L
         const val FETCH_MAX_ATTEMPTS = 2
+
+        internal fun modelsUrl(baseUrl: String): String {
+            val trimmed = baseUrl.trim()
+            if (trimmed.isEmpty()) return ""
+            // Trailing '#' skips auto-appending '/v1' and resolves directly against the custom path
+            if (trimmed.endsWith("#")) {
+                val exactBase = trimmed.dropLast(1).trimEnd('/')
+                if (exactBase.isEmpty()) return ""
+                return if (exactBase.endsWith("/models", ignoreCase = true)) exactBase else "$exactBase/models"
+            }
+            val clean = trimmed.trimEnd('/')
+            if (clean.isEmpty()) return ""
+            if (clean.endsWith("/models", ignoreCase = true)) return clean
+            if (clean.endsWith("/v1", ignoreCase = true)) return "$clean/models"
+            return "$clean/v1/models"
+        }
     }
 }

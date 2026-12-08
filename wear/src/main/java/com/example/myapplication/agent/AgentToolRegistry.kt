@@ -13,11 +13,26 @@ import com.example.myapplication.agent.contract.AgentMemory
 import com.example.myapplication.agent.contract.MemoryFactBook
 import com.example.myapplication.agent.contract.SecurityMode
 import com.example.myapplication.agent.mcp.McpToolBinding
+import com.example.myapplication.agent.remote.ConsoleJson
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/**
+ * 单工具权限覆写规则：优先于全局 [ToolApprovalPolicy]。
+ */
+enum class ToolPermissionRule {
+    ALLOW,
+    ASK,
+    DENY;
+
+    companion object {
+        fun fromStorage(raw: String?): ToolPermissionRule? =
+            values().firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
 
 /**
  * 手表原生 Agent 工具注册表
@@ -241,7 +256,11 @@ class AgentToolRegistry(
         // 自写工具每次现读账本：define_tool 落盘后下一轮请求立刻出现在清单里
         selfDefinedTools().forEach { all.add(it.toToolDefinition()) }
         // MCP 远端工具：只读缓存，后台刷新；与内置工具重名的一律让位（前缀 mcp_ 兜住来源区分）
-        all.addAll(mcpTools.toolDefinitions(all.map { it.name }.toSet()))
+        val disabledMcp = parseDisabledMcpTools()
+        all.addAll(
+            mcpTools.toolDefinitions(all.map { it.name }.toSet())
+                .filterNot { it.name in disabledMcp }
+        )
 
         // 子代理：只有专家模式 + 开关打开才整条出现；其余模式下不是灰显，而是根本不在清单里
         all.addAll(
@@ -256,10 +275,74 @@ class AgentToolRegistry(
         return all
     }
 
+    fun parseToolRules(json: String? = preferences?.toolRulesJson): Map<String, ToolPermissionRule> {
+        if (json.isNullOrBlank()) return emptyMap()
+        val parsed = ConsoleJson.parseObject(json) ?: return emptyMap()
+        val out = LinkedHashMap<String, ToolPermissionRule>()
+        for ((key, value) in parsed) {
+            val name = key.trim()
+            if (name.isEmpty()) continue
+            val rule = ToolPermissionRule.fromStorage(value as? String) ?: continue
+            out[name] = rule
+        }
+        return out
+    }
+
+    fun parseDisabledMcpTools(json: String? = preferences?.mcpDisabledToolsJson): Set<String> {
+        val trimmed = json?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed == "[]") return emptySet()
+        val wrapped = ConsoleJson.parseObject("{\"items\":$trimmed}") ?: return emptySet()
+        val items = wrapped["items"] as? List<*> ?: return emptySet()
+        return items.mapNotNull { (it as? String)?.trim()?.takeIf { name -> name.isNotEmpty() } }.toSet()
+    }
+
+    fun resolveToolApproval(
+        toolName: String,
+        policy: ToolApprovalPolicy = preferences?.toolApprovalPolicy ?: AgentPreferences.DEFAULT_TOOL_APPROVAL_POLICY,
+        rules: Map<String, ToolPermissionRule> = parseToolRules()
+    ): ToolPermissionRule {
+        rules[toolName]?.let { return it }
+        return when (policy) {
+            ToolApprovalPolicy.ALWAYS -> ToolPermissionRule.ASK
+            ToolApprovalPolicy.NEVER -> ToolPermissionRule.ALLOW
+            ToolApprovalPolicy.RISKY -> {
+                val mode = preferences?.securityMode ?: SecurityMode.STANDARD
+                if (requiresApprovalAlways(toolName) ||
+                    mode == SecurityMode.NOVICE ||
+                    toolName in RISK_REQUIRING_BUILTIN_TOOLS
+                ) {
+                    ToolPermissionRule.ASK
+                } else {
+                    ToolPermissionRule.ALLOW
+                }
+            }
+        }
+    }
+
+    fun activeDefinitions(
+        supportsToolCall: Boolean = true,
+        disabledTools: Set<String> = parseDisabledMcpTools(),
+        baseDefinitions: List<ToolDefinition> = getToolDefinitions()
+    ): List<ToolDefinition> {
+        if (!supportsToolCall) return emptyList()
+        val rules = parseToolRules()
+        return baseDefinitions.filter { def ->
+            def.name !in disabledTools && rules[def.name] != ToolPermissionRule.DENY
+        }
+    }
+
     /**
      * 执行指定工具
      */
     suspend fun executeTool(call: ToolCall): ToolResult {
+        if (resolveToolApproval(call.name) == ToolPermissionRule.DENY) {
+            return ToolResult(
+                toolCallId = call.id,
+                toolName = call.name,
+                output = "{\"status\":\"rejected\",\"error_type\":\"tool_denied\",\"message\":\"工具 ${call.name} 已被权限规则禁用\"}",
+                isError = true
+            )
+        }
         // 调用账本：只记名字，不记参数；大卡片档的「已调用 / 已注册」圆环读它。
         preferences?.recordToolCall(call.name)
         // MCP 远端工具走独立分支：失败已经被翻译成结构化回执，不经过内置工具这条链路。
@@ -883,5 +966,11 @@ class AgentToolRegistry(
     private companion object {
         /** 回给模型的输出上限：手表上下文小，超长输出截断但保留退出码与错误。 */
         const val MaxOutputChars = 4000
+
+        val RISK_REQUIRING_BUILTIN_TOOLS = setOf(
+            "set_system_power_mode",
+            "adjust_matrix_density",
+            ShellPolicy.TOOL_REMOVE_TOOL
+        )
     }
 }
