@@ -7,10 +7,13 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * 绒球（融�?metaball）最简体积版的距离场与弹簧参数纯函数�? *
- * 设计冻结口径（见 `PROJECT-2026-12-06.md` §9 �?`SESSION-2026-12-07-303.md` §9.1）：
- * - 左右两翼同时展开时共 5 个距离场�? 主球 + 2 侧翼 + 2 断桥卫星珠），单 pass AGSL SDF 即可，成本可忽略�? * - 所有过冲只进入 shader 半径/位置参数，绝不碰布局 `scale`（守 `WearTokens.kt:104` 红线）；
- * - `animationsEnabled = false` 或两端完全落定静止时关闭 shader（零空闲开销）�? */
+ * 绒球（融球 metaball）最简体积版的距离场与弹簧参数纯函数。
+ *
+ * 设计冻结口径（见 `PROJECT-2026-12-06.md` §9 与 `SESSION-2026-12-07-303.md` §9.1）：
+ * - 左右两翼同时展开时共 5 个距离场（1 主球 + 2 侧翼 + 2 断桥卫星珠），单 pass AGSL SDF 即可，成本可忽略；
+ * - 所有过冲只进入 shader 半径/位置参数，绝不碰布局 `scale`（守 `WearTokens.kt:104` 红线）；
+ * - `animationsEnabled = false` 或两端完全落定静止时关闭 shader（零空闲开销）。
+ */
 data class MetaballCircle(
     val x: Float = 0f,
     val y: Float = 0f,
@@ -34,24 +37,30 @@ object MetaballFieldMath {
     const val SETTLED_EPSILON = 0.005f
     const val REVERSE_MERGE_ENTER_PROGRESS = 0.88f
     const val REVERSE_MERGE_EXIT_PROGRESS = 0.12f
-    /** 平滑系数比例：必�?>= 1.0×主球半径，真机上才有一整段可辨的液态桥（旧�?0.72 只有 1~2 帧）�?*/
+    /** 平滑系数比例：必须 >= 1.0×主球半径，真机上才有一整段可辨的液态桥（旧值 0.72 只有 1~2 帧）。 */
     private const val SMOOTH_K_RATIO = 1.34f
     private const val REVERSE_MERGE_SMOOTH_K_RATIO = 1.30f
     private const val MAX_STRETCH_SHRINK = 0.06f
     private const val MAX_IMPACT_SWELL = 0.07f
 
     /**
-     * 两翼起飞时的视觉尺度�?.86f -> 1.0f �?平移为主、轻微放�?�?     * 旧实现从 0.4f 极小点胀大，观感�?两个小球变大"而不�?液滴滑出主球"�?     */
+     * 两翼起飞时的视觉尺度：0.86f -> 1.0f，平移为主、轻微放大。
+     *
+     * 旧实现从 0.45 倍（配合 alpha）淡入，观感是"两个小球凭空变大"，而不是"液滴从主球滑出"。
+     */
     const val WING_SCALE_START = 0.86f
 
-    /** 翼进�?-> 视觉尺度，位移吃弹性、尺度只做轻微放大（单调、两端夹取）�?*/
+    /** 翼进度 -> 视觉尺度：位移吃弹性，尺度只做轻微放大（单调、两端夹取）。 */
     fun wingScaleOf(progress: Float): Float =
         WING_SCALE_START + (1f - WING_SCALE_START) * progress.coerceIn(0f, 1f)
 
     /**
-     * 两翼撞回主球时主球的受击微弹（M3E Expressive 回弹，阻�?�?0.62）：
-     * 输入�?0..1 的受击时间轴，输出是�?1.0f 为中心的缩放倍率 —�?先外扩、再轻压、最后收稳�?     *
-     * 阻尼正弦：e^(-4.2t)·sin(3πt)，第一拍峰�?�?+5.5%，随后的负半周轻�?�?-1.7%�?     * 终点回到 1.0。只�?GPU 图层缩放，不参与布局（翼与主球都没有需要重排的文字）�?     */
+     * 两翼撞回主球时主球的受击微弹（M3E Expressive 回弹，阻尼比 0.62）。
+     *
+     * 输入是 0..1 的受击时间轴，输出以 1.0f 为中心的缩放倍率 —— 先外扩、再轻压、最后收稳：
+     * 阻尼正弦 e^(-4.2t)·sin(3πt)，第一拍峰值约 +5.5%，随后的负半周轻压约 -1.7%，终点回到 1.0。
+     * 只作用于 GPU 图层缩放，不参与布局（翼与主球都没有需要重排的文字）。
+     */
     const val IMPACT_DAMPING_RATIO = 0.62f
 
     fun orbImpactScale(elapsedFraction: Float): Float {
@@ -62,23 +71,25 @@ object MetaballFieldMath {
         return (1f + 0.14f * decay * wave).coerceIn(0.90f, 1.10f)
     }
 
-    /** 多项�?smooth-min（Inigo Quilez 经典公式）：k<=0 时退化为普�?min�?*/
+    /** 多项式 smooth-min（Inigo Quilez 经典公式）：k<=0 时退化为普通 min。 */
     fun smoothMin(d1: Float, d2: Float, k: Float): Float {
         if (k <= 0f) return min(d1, d2)
         val h = max(k - abs(d1 - d2), 0f) / k
         return min(d1, d2) - h * h * k * 0.25f
     }
 
-    /** 侧翼进度跨越断桥阈值时，桥体拉断并在断点侧冒出卫星小珠�?*/
+    /** 侧翼进度跨越断桥阈值时，桥体拉断并在断点侧冒出卫星小珠。 */
     fun isBrokenOff(progress: Float): Boolean = progress >= BREAK_THRESHOLD
 
-    /** 反向合拢时是否正经过连接/拉丝重融区间�?*/
+    /** 反向合拢时是否正经过连接/拉丝重融区间。 */
     fun inReverseMergeZone(progress: Float): Boolean =
         progress in REVERSE_MERGE_EXIT_PROGRESS..REVERSE_MERGE_ENTER_PROGRESS
 
     /**
-     * 主球半径倍率�?     * - 未断桥前随拉伸进度略微内收（表面张力被拉走体积，最�?-6%）；
-     * - 断桥后卫星珠撞回主球末端�?.72..1.0）短暂外鼓（最�?+7%）再回正圆�?     */
+     * 主球半径倍率：
+     * - 未断桥前随拉伸进度略微内收（表面张力被拉走体积，最多 -6%）；
+     * - 断桥后卫星珠撞回主球末端（0.72..1.0）短暂外鼓（最多 +7%）再回正圆。
+     */
     fun orbRadiusMultiplier(
         wingStretchProgress: Float,
         beadImpactProgress: Float,
