@@ -1260,8 +1260,13 @@ class AgentDispatcher(
                     if (retriesLeft > 0) {
                         val attempt = preferences.requestRetries - retriesLeft
                         retriesLeft--
-                        val backoff = RetryBackoffPolicy.delayMs(attempt).takeIf { it > 0L }
-                            ?: preferences.retryBackoffMs.toLong()
+                        // 退避基数就是设置里的 retry_backoff_ms：旧写法在 `delayMs(...).takeIf { it > 0 }`
+                        // 后面挂了一层 preferences 兜底，而 delayMs 永远返回 ≥1s，那截分支是死代码、
+                        // 用户把退避调成 0 也没用。现在基数直接进策略。
+                        val backoff = RetryBackoffPolicy.delayMs(
+                            attempt = attempt,
+                            baseDelayMs = preferences.retryBackoffMs.toLong(),
+                        )
                         if (backoff > 0L) delay(backoff)
                         continue
                     }
@@ -1283,8 +1288,11 @@ class AgentDispatcher(
                     val attempt = preferences.requestRetries - retriesLeft
                     retriesLeft--
                     val retryAfter = activeConn.getHeaderField("Retry-After")
-                    val backoff = RetryBackoffPolicy.delayMs(attempt, retryAfter).takeIf { it > 0L }
-                        ?: preferences.retryBackoffMs.toLong()
+                    val backoff = RetryBackoffPolicy.delayMs(
+                        attempt = attempt,
+                        retryAfterHeader = retryAfter,
+                        baseDelayMs = preferences.retryBackoffMs.toLong(),
+                    )
                     if (backoff > 0L) delay(backoff)
                     continue
                 }
@@ -1688,8 +1696,10 @@ class AgentDispatcher(
                     if (retriesLeft > 0) {
                         val attempt = preferences.requestRetries - retriesLeft
                         retriesLeft--
-                        val backoff = RetryBackoffPolicy.delayMs(attempt).takeIf { it > 0L }
-                            ?: preferences.retryBackoffMs.toLong()
+                        val backoff = RetryBackoffPolicy.delayMs(
+                            attempt = attempt,
+                            baseDelayMs = preferences.retryBackoffMs.toLong(),
+                        )
                         if (backoff > 0L) delay(backoff)
                         continue
                     }
@@ -1701,8 +1711,11 @@ class AgentDispatcher(
                     val attempt = preferences.requestRetries - retriesLeft
                     retriesLeft--
                     val retryAfter = activeConn.getHeaderField("Retry-After")
-                    val backoff = RetryBackoffPolicy.delayMs(attempt, retryAfter).takeIf { it > 0L }
-                        ?: preferences.retryBackoffMs.toLong()
+                    val backoff = RetryBackoffPolicy.delayMs(
+                        attempt = attempt,
+                        retryAfterHeader = retryAfter,
+                        baseDelayMs = preferences.retryBackoffMs.toLong(),
+                    )
                     if (backoff > 0L) delay(backoff)
                     continue
                 }

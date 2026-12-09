@@ -18,6 +18,8 @@
 - **取消即时收尾**：`AgentDispatcher` 取消分支原来在收尾代码之前就 `return`，于是点了停止之后思考胶囊仍挂着「思考中 · Ns」继续走秒、正文仍带流式光标。现在取消与正常结束共用 `finalizeStreamingVisuals()`：胶囊翻成「思考完成 · Ns」、正文摘掉流式光标，已经上屏的半截内容保留（用户看见过的字不凭空消失），但不写入对话历史。
 - **工具结果截断不再切开代理对**：`ToolOutputPolicy.truncate` 按 UTF-16 code unit 取前 N 个字符，切点正落在 emoji 代理对中间时会留下孤立高位代理，序列化成 UTF-8 变 U+FFFD、模型侧看到乱码。现在整对丢弃，丢弃计数如实报告。
 - **会话落盘原子化**：`SessionStore.save` 原先是 `writeText` 直接截断目标文件，写到一半掉电就是半截 JSON、全部会话一次性蒸发。改为「写临时文件 → fsync → 上一份转 `.bak` → rename 换位」，`load` 在主快照损坏时回退到 `.bak`，任何时刻磁盘上都存在一份完整快照。
+- **采样参数夹取**：新增 `SamplingBounds`。网页控制台/供应商档案把 `temperature` 写成 `NaN` 时，`JSONObject.put` 直接抛 `Forbidden numeric value: NaN` —— 请求体都构造不出来。现在温度夹到 0..2、`top_p` 夹到 0..1、非有限值回落全局值，`max_tokens ≤ 0` 视为未设（省略而不是下发 0），上限封在 200000。
+- **退避不再忽略设置项**：`RetryBackoffPolicy.delayMs` 现在以 `retry_backoff_ms` 为指数曲线基数（设 0 就是立刻重试），并支持 `Retry-After` 的两种写法 —— 秒数与 HTTP-date。此前调用方写的 `delayMs(...).takeIf { it > 0 } ?: preferences.retryBackoffMs` 是死代码（`delayMs` 永远 ≥1s），用户调退避完全不生效。
 - **融球两翼去掉金光**：液态分离层删掉 `uAccentColor` 混合与主球脚下的金色径向光晕（`lerp(orbIdleColor, Wear.Accent)`），层次改由同色相亮度差 + 微弱白色高光承担；两翼改为同一条弹性规格同时起飞（删掉 40ms 左右错峰，那正是「两边弹出速度不一样」的观感来源），收拢时只在主球落点补一次受击外扩。
 
 ### UI 与 M3E 动效深度重构 + 全局动态莫奈与引导页点阵化

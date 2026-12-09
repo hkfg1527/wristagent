@@ -255,6 +255,42 @@ object ModelCapabilityResolver {
 /**
  * Merged runtime parameters for a single model invocation.
  */
+/**
+ * 采样参数合法区间。
+ *
+ * 网页控制台与供应商档案都能写这些覆盖值，而 `JSONObject.put("temperature", Double.NaN)`
+ * 会直接抛 `JSONException: Forbidden numeric value: NaN` —— 请求体都构造不出来。
+ * 凡是进请求体的数，必须先过这里。
+ */
+object SamplingBounds {
+    const val MinTemperature = 0.0
+    const val MaxTemperature = 2.0
+    const val MinTopP = 0.0
+    const val MaxTopP = 1.0
+
+    /** `max_tokens` 上限：够长回答用，又不至于被手滑写成 9_000_000 让网关直接拒。 */
+    const val MaxOutputTokens = 200_000
+
+    fun temperature(value: Double, fallback: Double): Double =
+        clampRange(value, fallback, MinTemperature, MaxTemperature)
+
+    fun topP(value: Double, fallback: Double): Double =
+        clampRange(value, fallback, MinTopP, MaxTopP)
+
+    /** `null` / `<= 0` 等于没设（省略字段），绝不下发 0。 */
+    fun maxOutputTokens(value: Int?): Int? {
+        val raw = value ?: return null
+        if (raw <= 0) return null
+        return raw.coerceAtMost(MaxOutputTokens)
+    }
+
+    private fun clampRange(value: Double, fallback: Double, min: Double, max: Double): Double {
+        val safeFallback = if (fallback.isFinite()) fallback.coerceIn(min, max) else min
+        if (!value.isFinite()) return safeFallback
+        return value.coerceIn(min, max)
+    }
+}
+
 data class EffectiveModelSettings(
     val modelId: String,
     val protocol: ApiProtocol,
@@ -277,9 +313,17 @@ data class EffectiveModelSettings(
             return EffectiveModelSettings(
                 modelId = modelId,
                 protocol = config?.protocol ?: ApiProtocol.OPENAI_CHAT,
-                temperature = config?.temperatureOverride ?: globalTemperature,
-                topP = config?.topPOverride ?: globalTopP,
-                maxOutputTokens = config?.maxOutputTokensOverride ?: globalMaxOutputTokens,
+                temperature = SamplingBounds.temperature(
+                    config?.temperatureOverride ?: globalTemperature,
+                    fallback = globalTemperature,
+                ),
+                topP = SamplingBounds.topP(
+                    config?.topPOverride ?: globalTopP,
+                    fallback = globalTopP,
+                ),
+                maxOutputTokens = SamplingBounds.maxOutputTokens(
+                    config?.maxOutputTokensOverride ?: globalMaxOutputTokens
+                ),
                 reasoningEffort = config?.reasoningEffortOverride ?: globalReasoningEffort,
                 capabilities = capabilities
             )

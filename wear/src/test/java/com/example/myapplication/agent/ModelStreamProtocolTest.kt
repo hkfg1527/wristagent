@@ -1,6 +1,8 @@
 package com.example.myapplication.agent
 
+import com.example.myapplication.readProjectFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,5 +110,80 @@ class ModelStreamProtocolTest {
 
         val maxAttempt = RetryBackoffPolicy.delayMs(attempt = 20, retryAfterHeader = null)
         assertTrue(maxAttempt in 1_000L..60_000L)
+    }
+
+    @Test
+    fun theDispatcherActuallyFeedsTheConfiguredBaseIntoThePolicy() {
+        // 回归护栏：策略层会夹参数没用，调用方必须真的把 retry_backoff_ms 传进来，
+        // 并且不许再出现 `?: preferences.retryBackoffMs` 这种永远取不到的死代码。
+        val dispatcher = readProjectFile("src/main/java/com/example/myapplication/agent/AgentDispatcher.kt")
+
+        val wired = Regex("baseDelayMs = preferences\\.retryBackoffMs\\.toLong\\(\\)")
+            .findAll(dispatcher).count()
+        assertTrue("四处重试点都必须把设置项喂给退避策略，实际 $wired 处", wired >= 4)
+        assertFalse(
+            "死代码写法又回来了：delayMs 永远 > 0，`?: retryBackoffMs` 分支不可能命中",
+            dispatcher.contains("?: preferences.retryBackoffMs"),
+        )
+    }
+
+    @Test
+    fun retryBackoffStartsFromTheConfiguredBaseInsteadOfIgnoringIt() {
+        // 缺陷：设置项 retry_backoff_ms 是死代码。delayMs 自己固定从 1000ms 起跳，
+        // 调用方写的 `delayMs(...).takeIf { it > 0 } ?: preferences.retryBackoffMs`
+        // 永远取到前半段，用户把退避调成 0 或 200ms 完全没有效果。
+        val base = 200L
+
+        val d0 = RetryBackoffPolicy.delayMs(attempt = 0, retryAfterHeader = null, baseDelayMs = base)
+        val d1 = RetryBackoffPolicy.delayMs(attempt = 1, retryAfterHeader = null, baseDelayMs = base)
+        val d2 = RetryBackoffPolicy.delayMs(attempt = 2, retryAfterHeader = null, baseDelayMs = base)
+
+        assertEquals("第一次重试必须就用用户设的基数", 200L, d0)
+        assertEquals(400L, d1)
+        assertEquals(800L, d2)
+    }
+
+    @Test
+    fun zeroBaseMeansNoBackoffAtAll() {
+        assertEquals(
+            "退避设成 0 就是「立刻重试」，不许被内部下限悄悄改成 1s",
+            0L,
+            RetryBackoffPolicy.delayMs(attempt = 3, retryAfterHeader = null, baseDelayMs = 0L),
+        )
+    }
+
+    @Test
+    fun retryAfterHttpDateIsParsedToo() {
+        // 规范允许 Retry-After 是 HTTP-date 而不是秒数；只认秒数会让"按日期退避"静默退化成指数退避
+        val now = 1_700_000_000_000L // 2023-11-14T22:13:20Z
+        val header = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+            .format(java.time.Instant.ofEpochMilli(now + 5_000L).atZone(java.time.ZoneOffset.UTC))
+
+        val delay = RetryBackoffPolicy.delayMs(
+            attempt = 0,
+            retryAfterHeader = header,
+            baseDelayMs = 1_000L,
+            nowMs = now,
+        )
+
+        assertEquals("HTTP-date 必须换算成剩余毫秒", 5_000L, delay)
+    }
+
+    @Test
+    fun pastHttpDateAndGarbageHeaderFallBackToTheCurve() {
+        val now = 1_700_000_000_000L
+        val past = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+            .format(java.time.Instant.ofEpochMilli(now - 5_000L).atZone(java.time.ZoneOffset.UTC))
+
+        assertEquals(
+            "过去的日期等于「现在就能重试」",
+            0L,
+            RetryBackoffPolicy.delayMs(attempt = 0, retryAfterHeader = past, baseDelayMs = 1_000L, nowMs = now),
+        )
+        assertEquals(
+            "看不懂的头必须回落到指数退避",
+            1_000L,
+            RetryBackoffPolicy.delayMs(attempt = 0, retryAfterHeader = "not-a-date", baseDelayMs = 1_000L, nowMs = now),
+        )
     }
 }

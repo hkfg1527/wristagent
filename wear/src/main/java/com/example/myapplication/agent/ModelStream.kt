@@ -499,12 +499,47 @@ object RetryBackoffPolicy {
     fun isRetryableStatus(statusCode: Int): Boolean =
         statusCode == 429 || statusCode == 503 || statusCode == 502 || statusCode == 504
 
-    fun delayMs(attempt: Int, retryAfterHeader: String? = null): Long {
-        val headerSeconds = retryAfterHeader?.trim()?.toLongOrNull()
-        if (headerSeconds != null && headerSeconds >= 0L) {
-            return (headerSeconds * 1_000L).coerceIn(BASE_DELAY_MS, MAX_DELAY_MS)
+    /**
+     * 退避时长。
+     *
+     * [baseDelayMs] 就是设置项 `retry_backoff_ms`：它是**指数曲线的第一档**，也是服务端没给
+     * `Retry-After` 时的唯一基数。设成 0 表示"立刻重试"，不许被内部下限偷偷抬回 1s。
+     *
+     * `Retry-After` 两种写法都支持：秒数（`120`）与 HTTP-date（`Wed, 21 Oct 2015 07:28:00 GMT`）。
+     * 只认秒数的话，"按日期退避"会静默退化成指数退避，用户看到的就是"明明说了别急却还在猛重试"。
+     */
+    fun delayMs(
+        attempt: Int,
+        retryAfterHeader: String? = null,
+        baseDelayMs: Long = BASE_DELAY_MS,
+        maxDelayMs: Long = MAX_DELAY_MS,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Long {
+        val cap = maxDelayMs.coerceAtLeast(0L)
+        val header = retryAfterHeader?.trim().orEmpty()
+        if (header.isNotEmpty()) {
+            val headerSeconds = header.toLongOrNull()
+            if (headerSeconds != null && headerSeconds >= 0L) {
+                return (headerSeconds * 1_000L).coerceIn(0L, cap)
+            }
+            val untilMs = httpDateDelayMs(header, nowMs)
+            if (untilMs != null) return untilMs.coerceIn(0L, cap)
         }
+        val base = baseDelayMs.coerceAtLeast(0L)
+        if (base == 0L) return 0L
         val clampedAttempt = attempt.coerceIn(0, MAX_EXPONENT)
-        return (BASE_DELAY_MS shl clampedAttempt).coerceAtMost(MAX_DELAY_MS)
+        val shifted = base shl clampedAttempt
+        // shl 在基数很大时会溢出成负数：溢出就按上限算，绝不退化成"没有退避"
+        if (shifted <= 0L) return cap
+        return shifted.coerceAtMost(cap)
     }
+
+    /** HTTP-date → 距 [nowMs] 的毫秒数；解析不了一律 null（交给指数退避）。 */
+    private fun httpDateDelayMs(header: String, nowMs: Long): Long? = runCatching {
+        val target = java.time.ZonedDateTime.parse(
+            header,
+            java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME,
+        ).toInstant().toEpochMilli()
+        (target - nowMs).coerceAtLeast(0L)
+    }.getOrNull()
 }
