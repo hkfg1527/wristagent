@@ -220,6 +220,7 @@ fun CircleFit(
     val cfg = LocalConfiguration.current
     val density = LocalDensity.current
     val screenH = with(density) { cfg.screenHeightDp.dp.toPx() }
+    val screenW = with(density) { cfg.screenWidthDp.dp.toPx() }
     val view = LocalView.current
     val modeState = remember(view) { ScrollInputModeRegistry.stateFor(view) }
     val mode = modeState.value
@@ -279,10 +280,20 @@ fun CircleFit(
                     1f
                 }
                 scaleY = scale
-                scaleX = CrownFlare.rowScaleX(
+                // 表冠横向微展先算出来，再交给圆屏安全区收边：
+                // 384px 圆屏上 345px 行未收时四角距圆心 180.3px，两端看着就是被表壳切平。
+                val flareScaleX = CrownFlare.rowScaleX(
                     baseScale = scale,
                     normDist = normDist,
                     crownWeight = weight,
+                )
+                scaleX = CircularSafeArea.clampScaleX(
+                    requestedScaleX = flareScaleX,
+                    rowWidthPx = size.width,
+                    rowHeightPx = size.height * scale,
+                    centerY = centerY,
+                    viewportWidthPx = screenW,
+                    viewportHeightPx = screenH,
                 )
             },
     ) {

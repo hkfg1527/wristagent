@@ -14,7 +14,7 @@ enum class M3eMotionRole {
     DimensionalScale
 }
 
-/** 两翼错峰的启动延迟（毫秒）：呼出左先右后，收回右先左后（对称撤退）。 */
+/** 两翼的启动延迟（毫秒）。当前恒为 0：左右同帧起跑。 */
 data class WingStaggerDelays(val leftStartMs: Long, val rightStartMs: Long)
 
 /**
@@ -32,15 +32,19 @@ object M3eMotionRouting {
     }
 
     /**
-     * 两翼错峰表：错峰量复用 [Wear.Motion.Stagger]（40ms）。
-     * 负值与 0 都归并为"两翼同帧"，不会把负延迟当成立即跳帧。
+     * 两翼启动延迟表。
+     *
+     * 曾经是"左先右后 40ms"的错峰表；真机观感是**两侧弹出速度不一致**（先动的那侧先到位，
+     * 另一侧还在飞），用户明确否掉。现在恒为同帧起跑：一次形变只有一个节拍，
+     * 形变的层次交给位移曲线本身，而不是靠左右时间差伪造。
+     *
+     * 保留这个纯函数是为了把"同帧"这条决策留在可单测的接缝上，
+     * 而不是散落在调用点的 `delay()` 里。
      */
     fun wingStaggerDelays(expanding: Boolean, staggerMs: Long = Wear.Motion.Stagger): WingStaggerDelays {
-        val stagger = staggerMs.coerceAtLeast(0L)
-        return if (expanding) {
-            WingStaggerDelays(leftStartMs = 0L, rightStartMs = stagger)
-        } else {
-            WingStaggerDelays(leftStartMs = stagger, rightStartMs = 0L)
-        }
+        // 参数保留签名兼容（调用方仍可传入），实现上不再区分方向与延迟量。
+        @Suppress("UNUSED_PARAMETER")
+        val ignoredStagger = staggerMs.coerceAtLeast(0L)
+        return WingStaggerDelays(leftStartMs = 0L, rightStartMs = 0L)
     }
 }

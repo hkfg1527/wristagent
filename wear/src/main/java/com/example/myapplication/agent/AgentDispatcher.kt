@@ -1515,33 +1515,39 @@ class AgentDispatcher(
                 }
             }
 
-            if (isCancelled) {
-                return@withContext Result.failure(CancellationException("cancelled"))
-            }
-
-            // 收尾：思考胶囊从"思考中"翻到"思考完成 · Ns"；正文块摘掉流式光标
-            run {
+            // 收尾：思考胶囊从"思考中"翻到"思考完成 · Ns"；正文块摘掉流式光标。
+            // 取消也必须走这条路 —— 之前取消分支在收尾之前就 return，用户点了停止，
+            // 胶囊还挂着"思考中 · Ns"继续走秒、正文还带流式光标，看起来就是"停不下来"。
+            // 已经上屏的半截内容保留（用户看见过的字不该凭空消失），只是脱离流式态。
+            fun finalizeStreamingVisuals() {
                 val finishedAtMs = System.currentTimeMillis()
-                if (!thoughtTimeline.finish(blocks, accumulator.reasoning, finishedAtMs)) return@run
-                Log.d(
-                    TAG,
-                    "思考收尾: 共 ${thoughtTimeline.incrementCount} 块增量, 耗时 " +
-                        "${thoughtTimeline.durationMs(finishedAtMs)}ms"
-                )
-                onStateUpdate(currentStateProvider().copy(conversationBlocks = blocks.toList()))
-            }
-
-            if (textBlockId != null) {
-                val idx = blocks.indexOfFirst { it.id == textBlockId }
-                if (idx != -1) {
-                    blocks[idx] = ConversationBlock.Text(
-                        id = textBlockId!!,
-                        content = accumulator.content,
-                        isStreaming = false
+                if (thoughtTimeline.finish(blocks, accumulator.reasoning, finishedAtMs)) {
+                    Log.d(
+                        TAG,
+                        "思考收尾: 共 ${thoughtTimeline.incrementCount} 块增量, 耗时 " +
+                            "${thoughtTimeline.durationMs(finishedAtMs)}ms"
                     )
                     onStateUpdate(currentStateProvider().copy(conversationBlocks = blocks.toList()))
                 }
+                if (textBlockId != null) {
+                    val idx = blocks.indexOfFirst { it.id == textBlockId }
+                    if (idx != -1) {
+                        blocks[idx] = ConversationBlock.Text(
+                            id = textBlockId!!,
+                            content = accumulator.content,
+                            isStreaming = false
+                        )
+                        onStateUpdate(currentStateProvider().copy(conversationBlocks = blocks.toList()))
+                    }
+                }
             }
+
+            if (isCancelled) {
+                finalizeStreamingVisuals()
+                return@withContext Result.failure(CancellationException("cancelled"))
+            }
+
+            finalizeStreamingVisuals()
 
             val finalToolCalls = accumulator.toolCalls()
 

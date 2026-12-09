@@ -54,6 +54,38 @@ class SessionStoreTest {
     }
 
     @Test
+    fun `写盘先落临时文件再原子替换，成功之后不留半成品`() {
+        // writeText 直接截断目标文件：写到一半被杀进程，主快照就是半截 JSON —— 全部会话消失。
+        // 正确顺序是"写临时文件 → fsync → rename 换位"，任何时刻磁盘上都有一份完整快照。
+        val target = File(temp.root, "sessions.txt")
+        val store = SessionStore(target)
+
+        assertTrue(store.save(sessions(), "s1").isSuccess)
+
+        val leftovers = temp.root.listFiles().orEmpty().filter { it.name.endsWith(".tmp") }
+        assertEquals("成功之后不得留下临时文件：$leftovers", emptyList<File>(), leftovers)
+        assertEquals("主快照必须是完整编码（不是半截）", "s1", store.load()?.activeSessionId)
+    }
+
+    @Test
+    fun `主快照损坏时回退到上一份备份而不是当成没有会话`() {
+        // 掉电/杀进程最坏的结果是主文件坏掉。此时如果 load 直接返回 null，
+        // 用户看到的是"空对话"——所有历史一次性蒸发，且没有任何提示。
+        val target = File(temp.root, "sessions.txt")
+        val store = SessionStore(target)
+        val first = sessions()
+        val second = first.map { it.copy(title = "第二次", history = emptyList()) }
+        assertTrue(store.save(first, "s1").isSuccess)
+        assertTrue(store.save(second, "s1").isSuccess)
+
+        target.writeText("{ 这不是合法快照")
+
+        val restored = store.load()
+        assertNotNull("主快照损坏时必须回退到上一份好快照", restored)
+        assertEquals("回退读到的应是上一份内容", "写盘契约", restored!!.sessions[0].title)
+    }
+
+    @Test
     fun `写失败时调用方能拿到失败及其原因而不是静默丢掉`() {
         // 把父路径先占成一个普通文件：mkdirs 与 writeText 必然失败。
         // 这条构造不依赖权限模型（既不靠 chmod 也不靠 root），在各平台都成立。

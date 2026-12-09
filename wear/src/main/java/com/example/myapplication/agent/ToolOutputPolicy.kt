@@ -22,7 +22,10 @@ object ToolOutputPolicy {
         if (role != AgentRole.TOOL) return content
         val clamped = clampMaxChars(limit)
         if (content.length <= clamped) return content
-        val dropped = content.length - clamped
-        return content.take(clamped) + "\n……[truncated " + dropped + " chars]"
+        // take() 按 UTF-16 code unit 切：切点正落在代理对中间时会留下孤立高位代理，
+        // 序列化成 UTF-8 变成 U+FFFD，模型看到的就是乱码。整对丢弃，宁可少留一个字。
+        val safeEnd = if (clamped > 0 && content[clamped - 1].isHighSurrogate()) clamped - 1 else clamped
+        val dropped = content.length - safeEnd
+        return content.take(safeEnd) + "\n……[truncated " + dropped + " chars]"
     }
 }

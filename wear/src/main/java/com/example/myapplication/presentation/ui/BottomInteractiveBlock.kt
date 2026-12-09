@@ -93,6 +93,7 @@ import com.example.myapplication.presentation.ui.chat.WingLiquidMotion
 import com.example.myapplication.presentation.ui.theme.Wear
 import com.example.myapplication.presentation.ui.theme.accentRailOf
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -217,8 +218,8 @@ fun BottomInteractiveBlock(
     // 展开状态必须 rememberSaveable：draft.isOpen 期间 ChatScreen 卸载本块（`if (!state.draft.isOpen)`），
     // 对话框关闭重挂载时由可保存状态还原"翼是否展开"—— 从翼打开键盘再关掉，翼必须还在原位。
     var isSplitExpanded by rememberSaveable { mutableStateOf(false) }
-    // 两翼各持一条进度（0..1，允许弹性过冲）：呼出左先右后错峰 40ms、收回右先左后对称撤退，
-    // 错峰表由 [M3eMotionRouting.wingStaggerDelays] 给出（纯函数已测）。位移吃 expressive 空间档
+    // 两翼各持一条进度（0..1，允许弹性过冲），左右**同规格同起跑**：一次形变只有一个节拍，
+    // 不再有"左先右后"的错峰（用户否掉了这种观感）。位移吃 expressive 空间档
     // （Wear.Motion.expressiveSpatial，M0 javap：0.75/350）—— 位移不是 scale，允许过冲；
     // scale/alpha 分量在绘制处被 clamp 回 0..1，过冲只留在位移上（分流规则，WearTokens.kt:104）。
     // 初始值跟着还原后的展开状态走：重挂载首帧翼就位，不播入场动画、不闪一帧空位。
@@ -301,27 +302,23 @@ fun BottomInteractiveBlock(
     }
 
     // 两翼动效的唯一驱动：弹簧规格由分流表 [M3eMotionRouting.springFor] 选出。
-    // 上一次动效未收尾就再次呼出/收回时先取消旧协程，避免错峰延迟里残留一个反向动画。
-
-    // 两翼撞回主球时的受击微弹时间轴（0..1 线性推进，曲线在 MetaballFieldMath.orbImpactScale）。
-    // 只驱动主球图层的 scale，不进布局：圆形键内没有需要重排的文字。
+    // 左右**同规格、同起跑**：旧实现给两侧排了错峰延迟（左先右后/右先左后），
+    // 观感上就是"两边弹出来的速度不一样"，用户明确否掉 —— 一次形变只允许一个节拍。
+    // 取消旧协程仍然必要：上一次没收尾就反转时，不能让上一轮的反向动画继续写进度。
     val orbImpact = remember { Animatable(0f) }
     val launchWingMotion: (Boolean) -> Unit = { expand ->
         wingsMotionJob?.cancel()
         wingsMotionJob = scope.launch {
-            val delays = M3eMotionRouting.wingStaggerDelays(expanding = expand)
+            val target = if (expand) 1f else 0f
             val elastic = motionSpec(
                 animationsEnabled,
                 M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
             )
-            if (expand) {
-                launch { wingLeftProgress.animateTo(1f, elastic) }
-                delay(delays.rightStartMs)
-                wingRightProgress.animateTo(1f, elastic)
-            } else {
-                launch { wingRightProgress.animateTo(0f, elastic) }
-                delay(delays.leftStartMs)
-                wingLeftProgress.animateTo(0f, elastic)
+            coroutineScope {
+                launch { wingLeftProgress.animateTo(target, elastic) }
+                launch { wingRightProgress.animateTo(target, elastic) }
+            }
+            if (!expand) {
                 // 两翼撞回主球：主球受击微弹（先外扩 5%，再轻压收稳）
                 if (animationsEnabled) {
                     orbImpact.snapTo(0f)
@@ -544,7 +541,6 @@ fun BottomInteractiveBlock(
                         accent = Wear.Accent,
                         surfaceAlt = Wear.Palette.SurfaceAlt,
                     ),
-                    accentColor = Wear.Accent,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(MetaballCanvasHeight),
@@ -649,7 +645,6 @@ fun BottomInteractiveBlock(
             val isRecordingMode = mode == BottomBlockMode.RECORDING
             val orbIdleColor = Wear.Palette.Orb
             val orbRecordingColor = Wear.Palette.TextPrimary
-            val orbGlowColor = lerp(orbIdleColor, Wear.Accent, 0.22f)
             val collapsedPillColor = androidx.wear.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
             val collapsedBorderColor = androidx.wear.compose.material3.MaterialTheme.colorScheme.primary
             Box(
@@ -770,17 +765,8 @@ fun BottomInteractiveBlock(
                                 color = blendedFill.copy(alpha = fillAlpha),
                                 cornerRadius = corner
                             )
-                            drawRoundRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        orbGlowColor.copy(alpha = 0.50f * collapseFraction * solid),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.34f, size.height * 0.28f),
-                                    radius = size.width * 0.95f
-                                ),
-                                cornerRadius = corner
-                            )
+                            // 旧的径向强调色（金）泛光已删：它在 OLED 上是一圈脏黄晕，
+                            // 且与液体层的白色镜面提亮互相打架。这里只保留纯色底 + 边框。
                             val borderAlpha = ((1f - collapseFraction) * 0.65f) * solid
                             if (borderAlpha > 0.01f) {
                                 drawRoundRect(

@@ -31,24 +31,30 @@ class M3eMotionRoutingTest {
         assertEquals("刚度取 expressive 效果档首档 500（M0 javap）", 500f, spec.stiffness, 0f)
     }
 
+    /**
+     * 形变只有一个节拍：呼出与收回都必须左右同帧。
+     *
+     * 上一版这里断言"左先右后 40ms"，真机上的实际观感就是两侧弹出速度不一致，
+     * 用户明确要求改掉，所以规格从"错峰"变成"同帧"——断言方向反过来，强度不变。
+     */
     @Test
-    fun expandStaggersLeftFirstThenRightByTheMotionStagger() {
+    fun expandStartsBothWingsOnTheSameFrame() {
         assertEquals(
-            WingStaggerDelays(leftStartMs = 0L, rightStartMs = 40L),
+            WingStaggerDelays(leftStartMs = 0L, rightStartMs = 0L),
             M3eMotionRouting.wingStaggerDelays(expanding = true)
         )
     }
 
     @Test
-    fun collapseStaggersRightFirstForASymmetricRetreat() {
+    fun collapseStartsBothWingsOnTheSameFrame() {
         assertEquals(
-            WingStaggerDelays(leftStartMs = 40L, rightStartMs = 0L),
+            WingStaggerDelays(leftStartMs = 0L, rightStartMs = 0L),
             M3eMotionRouting.wingStaggerDelays(expanding = false)
         )
     }
 
     @Test
-    fun zeroOrNegativeStaggerKeepsBothWingsInPhase() {
+    fun zeroOrNegativeOrExplicitStaggerStillKeepsBothWingsInPhase() {
         assertEquals(
             WingStaggerDelays(leftStartMs = 0L, rightStartMs = 0L),
             M3eMotionRouting.wingStaggerDelays(expanding = true, staggerMs = 0L)
@@ -56,6 +62,11 @@ class M3eMotionRoutingTest {
         assertEquals(
             WingStaggerDelays(leftStartMs = 0L, rightStartMs = 0L),
             M3eMotionRouting.wingStaggerDelays(expanding = false, staggerMs = -5L)
+        )
+        // 显式传入默认错峰量时也不得再拉开时间差
+        assertEquals(
+            WingStaggerDelays(leftStartMs = 0L, rightStartMs = 0L),
+            M3eMotionRouting.wingStaggerDelays(expanding = true, staggerMs = 40L)
         )
     }
 

@@ -30,6 +30,37 @@ class ToolOutputLimitTest {
     }
 
     @Test
+    fun truncationNeverSplitsASurrogatePair() {
+        // 缺陷：take(limit) 按 UTF-16 code unit 切，正好切在代理对中间时会留下孤立高位代理，
+        // 序列化成 UTF-8 就是 U+FFFD，模型侧看到乱码甚至整条请求被判非法 JSON。
+        val emoji = "\uD83D\uDE00" // 😀 = 高代理 + 低代理
+        val content = "a".repeat(499) + emoji + "b".repeat(600)
+        val limit = 500
+
+        val cut = ToolOutputPolicy.truncate(content, AgentRole.TOOL, limit)!!
+
+        val body = cut.substringBefore("\n……[truncated")
+        assertTrue("不得以孤立高位代理结尾", !body.last().isHighSurrogate())
+        assertTrue("保留部分必须仍是合法 UTF-16", body.toCharArray().let { chars ->
+            var i = 0
+            var ok = true
+            while (i < chars.size) {
+                val c = chars[i]
+                if (c.isHighSurrogate()) {
+                    if (i + 1 >= chars.size || !chars[i + 1].isLowSurrogate()) ok = false
+                    i += 2
+                } else {
+                    if (c.isLowSurrogate()) ok = false
+                    i += 1
+                }
+            }
+            ok
+        })
+        assertEquals("保留部分必须是 499 个 a（代理对被整对丢弃）", 499, body.length)
+        assertTrue("丢弃计数要如实反映实际丢掉的字符数", cut.contains("[truncated 602 chars]"))
+    }
+
+    @Test
     fun longToolOutputIsCutAndTheDropIsReported() {
         val long = "x".repeat(1200)
         val cut = ToolOutputPolicy.truncate(long, AgentRole.TOOL, 500)!!

@@ -93,6 +93,60 @@ class AgentDispatcherBugFixesTest {
     }
 
     @Test
+    fun cancelFinalizesStreamingVisualsInsteadOfLeavingThemTicking() = runBlocking {
+        // 缺陷：取消分支在收尾代码之前就 return 了，于是思考胶囊永远停在"思考中 · Ns"、
+        // 正文永远带着流式光标。用户看到的是"点了停止还在动"。
+        val server = ServerSocket(0)
+        val firstChunkSent = CountDownLatch(1)
+        val serverThread = thread {
+            server.use { srv ->
+                val sock = srv.accept()
+                sock.use { s ->
+                    val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                    while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                    val out = s.getOutputStream()
+                    val header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
+                    val sse = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"先想一想\"}}]}\n\n" +
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"半截回答\"}}]}\n\n"
+                    out.write((header + sse).toByteArray(Charsets.UTF_8))
+                    out.flush()
+                    firstChunkSent.countDown()
+                    Thread.sleep(4_000)
+                }
+            }
+        }
+        try {
+            val (dispatcher, _) = newDispatcher().also { (_, p) ->
+                p.baseUrl = "http://127.0.0.1:${server.localPort}/v1"
+                p.streamMode = true
+            }
+            var finalState: AgentExecutionState? = null
+            val job = async(Dispatchers.IO) {
+                dispatcher.executeUserPrompt("测试取消收尾") { finalState = it }
+            }
+            assertTrue("等首块 SSE 到达", firstChunkSent.await(3, TimeUnit.SECONDS))
+            delay(150)
+            dispatcher.cancelCurrentExecution()
+            job.await()
+
+            val blocks = finalState?.conversationBlocks.orEmpty()
+            assertTrue("已经上屏的半截正文不得被抹掉", blocks.any { it is ConversationBlock.Text && it.content.isNotEmpty() })
+            assertTrue("必须出现过思考胶囊（否则这条用例没测到东西）", blocks.any { it is ConversationBlock.Thought })
+            val stillStreaming = blocks.filter { block ->
+                when (block) {
+                    is ConversationBlock.Text -> block.isStreaming
+                    is ConversationBlock.Thought -> block.isStreaming
+                    is ConversationBlock.ToolCall -> false
+                }
+            }
+            assertEquals("取消后所有胶囊都必须脱离流式态：$stillStreaming", emptyList<ConversationBlock>(), stillStreaming)
+        } finally {
+            runCatching { server.close() }
+            serverThread.join(1_000)
+        }
+    }
+
+    @Test
     fun nonStreamingCancelDuringBodyReadDoesNotEmitFakeNetworkError() = runBlocking {
         val server = ServerSocket(0)
         val bodyStarted = CountDownLatch(1)

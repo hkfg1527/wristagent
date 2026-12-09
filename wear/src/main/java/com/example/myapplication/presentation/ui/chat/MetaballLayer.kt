@@ -30,7 +30,6 @@ uniform float uSmoothK;
 // IllegalArgumentException，被外层的 try/catch 静默吞掉 —— 液态层就永远画不出来（0.0.0.316 的真机症状）。
 layout(color) uniform half4 uOrbColor;
 layout(color) uniform half4 uWingColor;
-layout(color) uniform half4 uAccentColor;
 
 float sdCircle(float2 p, float3 c) {
     if (c.z <= 0.01) return 1e5;
@@ -60,17 +59,22 @@ half4 main(float2 fragCoord) {
     if (alpha <= 0.004) return half4(0.0);
 
     float wingWeight = smoothstep(-uSmoothK * 0.12, uSmoothK * 0.36, dOrb - dWings);
-    float4 activeWingTone = mix(uWingColor, uAccentColor, 0.24);
-    float4 baseRgb = mix(uOrbColor, activeWingTone, wingWeight);
+    // 翼面只沿本体色过渡：不再把强调色（金色）掺进液体里 —— 分离瞬间的整片金色高光
+    // 是上一版最刺眼的部分，用户要求去掉。层次改由「同色系明度」与白色镜面纤细提亮给出。
+    float4 baseRgb = mix(uOrbColor, uWingColor, wingWeight);
 
-    // 精悍纤细的液滴桥颈与轮廓微光，避免过宽光晕显得臃肿
+    // 纤细的桥颈与轮廓微光：只用白色提亮，不再有彩色泛光
     float bridgeHighlight = smoothstep(uSmoothK * 0.72, 0.0, abs(dOrb - dWings));
     float coreThread = smoothstep(4.2, 0.0, abs(dOrb - dWings));
     float beadHighlight = smoothstep(14.0, 0.0, dBeads);
-    float rimGlow = smoothstep(3.4, 0.0, abs(dField)) * 0.40;
-    float accentMix = clamp(bridgeHighlight * 0.62 + coreThread * 0.42 + beadHighlight * 0.90 + rimGlow, 0.0, 1.0);
-    float4 highlightTone = mix(uAccentColor, float4(1.0), 0.18 + 0.34 * coreThread);
-    float4 rgb = mix(baseRgb, highlightTone, accentMix);
+    float rimGlow = smoothstep(3.4, 0.0, abs(dField)) * 0.16;
+    float specularMix = clamp(
+        bridgeHighlight * 0.34 + coreThread * 0.24 + beadHighlight * 0.48 + rimGlow,
+        0.0,
+        1.0
+    );
+    float4 specularTone = mix(baseRgb, float4(1.0), 0.22 + 0.30 * coreThread);
+    float4 rgb = mix(baseRgb, specularTone, specularMix);
 
     return half4(rgb.rgb * alpha, rgb.a * alpha);
 }
@@ -89,7 +93,6 @@ internal fun MetaballLayer(
     animationsEnabled: Boolean,
     orbColor: Color,
     wingColor: Color,
-    accentColor: Color,
     modifier: Modifier = Modifier,
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
@@ -129,7 +132,6 @@ internal fun MetaballLayer(
             shaderState.setFloatUniform("uSmoothK", snapshot.smoothK)
             shaderState.setColorUniform("uOrbColor", orbColor.toArgb())
             shaderState.setColorUniform("uWingColor", wingColor.toArgb())
-            shaderState.setColorUniform("uAccentColor", accentColor.toArgb())
             drawRect(brush = ShaderBrush(shaderState), alpha = dissolve)
         }.onFailure { android.util.Log.w("Metaball", "shader draw failed", it) }
         if (drew.isFailure) return@Canvas
