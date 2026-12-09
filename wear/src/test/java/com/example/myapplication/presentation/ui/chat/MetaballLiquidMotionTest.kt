@@ -66,9 +66,10 @@ class MetaballLiquidMotionTest {
             rightBeadProgress = 0f,
             animationsEnabled = true,
         )
+        // 平滑系数收紧到 0.75~0.95× 主球半径：保持拉丝颈部连接且避免把主侧球糊成一团大球
         assertTrue(
-            "平滑系数必须 >= 主球半径，否则真机上只是一条 1~2 帧的发丝（当前=${midFlight.smoothK}）",
-            midFlight.smoothK >= orbRadiusPx * 1.0f
+            "平滑系数应在收紧后的合理熔融区间 [0.75, 0.95]×主球半径（当前=${midFlight.smoothK}）",
+            midFlight.smoothK in (orbRadiusPx * 0.75f)..(orbRadiusPx * 0.95f)
         )
         assertEquals(
             "平滑系数 = 主球半径 × 比例常数",
@@ -91,8 +92,8 @@ class MetaballLiquidMotionTest {
             collapsing = true,
         )
         assertTrue(
-            "收回路径的平滑系数同样 >= 主球半径（当前=${collapsing.smoothK}）",
-            collapsing.smoothK >= orbRadiusPx * 1.0f
+            "收回路径的平滑系数同样保持有效融合带宽 >= 0.75×主球半径（当前=${collapsing.smoothK}）",
+            collapsing.smoothK in (orbRadiusPx * 0.75f)..(orbRadiusPx * 0.95f)
         )
     }
 

@@ -4,10 +4,18 @@ import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.myapplication.agent.SettingsChangeBus
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.MotionScheme
@@ -267,11 +275,25 @@ private fun hsvToRgbColor(hue: Float, saturation: Float, value: Float): Color {
 @Composable
 fun WearMaterialTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val accent = resolveAccent()
-    val fontScale = resolveFontScale()
-    val dynamicScheme = remember(context) {
+    val configuration = LocalConfiguration.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val settingsRevision by SettingsChangeBus.revision.collectAsState()
+    val monetRevision = MonetAccent.revision
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                MonetAccent.refresh(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val dynamicScheme = remember(context, configuration, settingsRevision, monetRevision) {
         if (dynamicAccentAvailable(Build.VERSION.SDK_INT)) {
             try {
+                MonetAccent.refresh(context)
                 dynamicColorScheme(context)
             } catch (_: Throwable) {
                 null
@@ -280,13 +302,15 @@ fun WearMaterialTheme(content: @Composable () -> Unit) {
             null
         }
     }
+    val accent = resolveAccent()
+    val fontScale = resolveFontScale()
     CompositionLocalProvider(
         LocalAccentColor provides accent,
         LocalFontScale provides fontScale
     ) {
         // 纸感档已随旧设置页 UI 删除，这里不再按风格切色板：全局只有一套暗色 scheme。
         MaterialTheme(
-            colorScheme = remember(accent, dynamicScheme) {
+            colorScheme = remember(accent, dynamicScheme, settingsRevision, monetRevision) {
                 monetSchemeOf(WearMaterialColorScheme, accent, dynamicScheme)
             },
             typography = WearTypography,

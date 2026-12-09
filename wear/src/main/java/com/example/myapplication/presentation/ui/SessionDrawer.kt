@@ -1,14 +1,9 @@
 package com.example.myapplication.presentation.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +12,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,12 +36,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.myapplication.presentation.ui.chat.ModalPointerBlockerScrim
+import com.example.myapplication.presentation.ui.chat.WingContainerTransformMath
+import com.example.myapplication.presentation.ui.chat.WingDialogCardMetrics
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.ButtonDefaults
@@ -120,6 +124,8 @@ import kotlin.math.abs
  * 模型切换沿用官方 `FilledTonalButton` 触发器 + `animateItem` 飞出 + 官方 `RadioButton` 单选，
  * 选中态唯一来源是 [selectedChoiceIndex]；会话行保持 48dp 下限（R3 红线）。
  */
+private enum class DrawerMorphPhase { Hidden, Opening, Open, Closing }
+
 @Composable
 fun SessionDrawer(
     isOpen: Boolean,
@@ -141,104 +147,183 @@ fun SessionDrawer(
     val density = LocalDensity.current
     val animationsEnabled = LocalAnimationsEnabled.current
 
-    AnimatedVisibility(
-        visible = isOpen,
-        modifier = modifier.zIndex(40f),
-        enter = fadeIn(motionSpec(animationsEnabled, Wear.Motion.base())) +
-            slideInHorizontally(motionSpec(animationsEnabled, Wear.Motion.page())) { it },
-        exit = fadeOut(motionSpec(animationsEnabled, Wear.Motion.base())) +
-            slideOutHorizontally(motionSpec(animationsEnabled, Wear.Motion.page())) { it }
-    ) {
-        val listState = rememberTransformingLazyColumnState()
-        // 每次重新打开抽屉都回到根级：抽屉是"入口"，不该记住上次翻到哪一页
-        var menu by remember(isOpen) { mutableStateOf(WingMenuHierarchy.initial()) }
-        // 每次换层都把模型列表收回，避免"进了会话页却还挂着模型单选"的错位
-        var modelsExpanded by remember(isOpen, menu.page) { mutableStateOf(false) }
+    val positionProgress = remember { Animatable(0f) }
+    val sizeProgress = remember { Animatable(0f) }
+    var phase by remember { mutableStateOf(if (isOpen) DrawerMorphPhase.Open else DrawerMorphPhase.Hidden) }
+    val measuredEndRect = remember { mutableStateOf<Rect?>(null) }
 
-        // 容器变形进度：根级 0f、子页 1f。初值即当前层的目标值 —— 首次打开不会播一段
-        // 0→1 的假动画（"从已存在状态开始"的另一半意思）。
-        val morph = remember { Animatable(WingMenuTransformMath.progressTarget(menu.page)) }
-        var renderedPage by remember { mutableStateOf(menu.page) }
-        var outgoingPage by remember { mutableStateOf<WingMenuPage?>(null) }
+    LaunchedEffect(isOpen, animationsEnabled) {
+        if (isOpen) {
+            if (!animationsEnabled) {
+                positionProgress.snapTo(1f)
+                sizeProgress.snapTo(1f)
+                phase = DrawerMorphPhase.Open
+                return@LaunchedEffect
+            }
+            phase = DrawerMorphPhase.Opening
+            val posJob = launch {
+                positionProgress.animateTo(
+                    1f,
+                    M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement),
+                )
+            }
+            val sizeJob = launch {
+                sizeProgress.animateTo(
+                    1f,
+                    M3eMotionRouting.springFor(M3eMotionRole.DimensionalScale),
+                )
+            }
+            posJob.join()
+            sizeJob.join()
+            phase = DrawerMorphPhase.Open
+        } else if (phase != DrawerMorphPhase.Hidden) {
+            if (!animationsEnabled) {
+                positionProgress.snapTo(0f)
+                sizeProgress.snapTo(0f)
+                phase = DrawerMorphPhase.Hidden
+                return@LaunchedEffect
+            }
+            phase = DrawerMorphPhase.Closing
+            val posJob = launch {
+                positionProgress.animateTo(
+                    0f,
+                    M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement),
+                )
+            }
+            val sizeJob = launch {
+                sizeProgress.animateTo(
+                    0f,
+                    M3eMotionRouting.springFor(M3eMotionRole.DimensionalScale),
+                )
+            }
+            posJob.join()
+            sizeJob.join()
+            phase = DrawerMorphPhase.Hidden
+        }
+    }
 
-        // 横滑跟手退出 (左右两向对称，基于增量 delta 累加，杜绝局部坐标递归反向漂移闪烁)
-        val dragOffsetX = remember { Animatable(0f) }
-        var screenWidthPx by remember { mutableFloatStateOf(384f) }
-        // 标题字号按屏宽取档（192dp 真表比 240dp 模拟器少 48dp 可用宽度）
-        val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
-        val dismissThresholdPx = with(density) { 50.dp.toPx() }
+    if (phase == DrawerMorphPhase.Hidden) return
 
-        WearMaterialTheme {
-            val motionScheme = MaterialTheme.motionScheme
-            val itemFadeInSpec = remember(animationsEnabled, motionScheme) {
-                motionSpec(animationsEnabled, motionScheme.defaultEffectsSpec<Float>())
-            }
-            val itemPlacementSpec = remember(animationsEnabled, motionScheme) {
-                motionSpec(animationsEnabled, motionScheme.defaultSpatialSpec<IntOffset>())
-            }
-            val itemFadeOutSpec = remember(animationsEnabled, motionScheme) {
-                motionSpec(animationsEnabled, motionScheme.fastEffectsSpec<Float>())
-            }
-            val chevronRotation by animateFloatAsState(
-                targetValue = if (modelsExpanded) 180f else 0f,
-                animationSpec = motionSpec(animationsEnabled, motionScheme.fastSpatialSpec()),
-                label = "drawerModelChevron"
+    val listState = rememberTransformingLazyColumnState()
+    var menu by remember(isOpen) { mutableStateOf(WingMenuHierarchy.initial()) }
+    var modelsExpanded by remember(isOpen, menu.page) { mutableStateOf(false) }
+
+    val morph = remember { Animatable(WingMenuTransformMath.progressTarget(menu.page)) }
+    var renderedPage by remember { mutableStateOf(menu.page) }
+    var outgoingPage by remember { mutableStateOf<WingMenuPage?>(null) }
+
+    val dragOffsetX = remember { Animatable(0f) }
+    var cardWidthPx by remember { mutableFloatStateOf(384f) }
+    val layoutScreenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val dismissThresholdPx = with(density) { 46.dp.toPx() }
+
+    LaunchedEffect(isOpen) {
+        if (isOpen) dragOffsetX.snapTo(0f)
+    }
+
+    WearMaterialTheme {
+        val motionScheme = MaterialTheme.motionScheme
+        val itemFadeInSpec = remember(animationsEnabled, motionScheme) {
+            motionSpec(animationsEnabled, motionScheme.defaultEffectsSpec<Float>())
+        }
+        val itemPlacementSpec = remember(animationsEnabled, motionScheme) {
+            motionSpec(animationsEnabled, motionScheme.defaultSpatialSpec<IntOffset>())
+        }
+        val itemFadeOutSpec = remember(animationsEnabled, motionScheme) {
+            motionSpec(animationsEnabled, motionScheme.fastEffectsSpec<Float>())
+        }
+        val chevronRotation by animateFloatAsState(
+            targetValue = if (modelsExpanded) 180f else 0f,
+            animationSpec = motionSpec(animationsEnabled, motionScheme.fastSpatialSpec()),
+            label = "drawerModelChevron"
+        )
+        val hasModels = !ModelLabels.isEmpty(availableModels)
+        val activeModelLabel = remember(currentModelName, availableModels) {
+            DrawerModelMenuMath.activeModelDisplayLabel(currentModelName, availableModels)
+        }
+        val rowIndices = remember(availableModels.size, modelsExpanded, hasModels) {
+            DrawerModelMenuMath.drawerRowIndices(
+                modelCount = if (hasModels) availableModels.size else 0,
+                modelsExpanded = modelsExpanded && hasModels
             )
-            val hasModels = !ModelLabels.isEmpty(availableModels)
-            val activeModelLabel = remember(currentModelName, availableModels) {
-                DrawerModelMenuMath.activeModelDisplayLabel(currentModelName, availableModels)
-            }
-            val rowIndices = remember(availableModels.size, modelsExpanded, hasModels) {
-                DrawerModelMenuMath.drawerRowIndices(
-                    modelCount = if (hasModels) availableModels.size else 0,
-                    modelsExpanded = modelsExpanded && hasModels
-                )
-            }
-            val isRoot = WingMenuHierarchy.isRoot(menu)
-            // 192dp 真表（Pixel Watch 2）走紧凑档：hero 两行、根条目只留标题，
-            // 保证「标题 + hero + 主按钮」与两颗大条目都在一屏弧内（真机裁切实测）
-            val compactPage = WingMenuTransformMath.heroIsCompact(screenWidthDp)
+        }
+        val isRoot = WingMenuHierarchy.isRoot(menu)
+        val compactPage = WingMenuTransformMath.heroIsCompact(layoutScreenWidthDp)
+        val floatingCardBg = MaterialTheme.colorScheme.surfaceContainerLow
+        val floatingCardBorder = MaterialTheme.colorScheme.outlineVariant
+        val wingGlyphTint = MaterialTheme.colorScheme.primary
+        val wingContainerBg = MaterialTheme.colorScheme.primaryContainer
 
-            // 层级切换：记录退场层 → 用同一组弹簧把进度推到新目标 → 动画收尾再放掉退场层
-            LaunchedEffect(menu.page, animationsEnabled) {
-                val target = WingMenuTransformMath.progressTarget(menu.page)
-                if (!animationsEnabled) {
-                    outgoingPage = null
-                    renderedPage = menu.page
-                    morph.snapTo(target)
-                    return@LaunchedEffect
-                }
-                outgoingPage = renderedPage.takeIf { it != menu.page }
-                renderedPage = menu.page
-                morph.animateTo(
-                    targetValue = target,
-                    animationSpec = motionSpec(animationsEnabled, WingMenuTransformMath.morphSpring())
-                )
+        LaunchedEffect(menu.page, animationsEnabled) {
+            listState.scrollToItem(0)
+            val target = WingMenuTransformMath.progressTarget(menu.page)
+            if (!animationsEnabled) {
                 outgoingPage = null
+                renderedPage = menu.page
+                morph.snapTo(target)
+                return@LaunchedEffect
             }
+            outgoingPage = renderedPage.takeIf { it != menu.page }
+            renderedPage = menu.page
+            morph.animateTo(
+                targetValue = target,
+                animationSpec = motionSpec(animationsEnabled, WingMenuTransformMath.morphSpring())
+            )
+            outgoingPage = null
+        }
 
-            SessionDrawerModalHost(
-                visible = true,
+        SessionDrawerModalHost(
+            visible = true,
+            modifier = modifier
+        ) {
+            // 与左翼输入框同款的半透明深底遮罩 + 居中 Material You 悬浮卡片容器变形
+            BoxWithConstraints(
                 modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(Wear.Palette.Bg.copy(alpha = WingContainerTransformMath.ScrimAlphaFraction * positionProgress.value.coerceIn(0f, 1f)))
+                    },
+                contentAlignment = Alignment.Center
             ) {
+                val containerWidthDp = maxWidth
+                val containerHeightDp = maxHeight
+                val wingStartRect = remember(containerWidthDp, containerHeightDp) {
+                    WingContainerTransformMath.rightWingStartRectDp(containerWidthDp, containerHeightDp)
+                }
+                val fallbackEndRect = remember(containerWidthDp, containerHeightDp) {
+                    WingDialogCardMetrics.cardRectDp(containerWidthDp, containerHeightDp)
+                }
+                fun currentMorph() = WingContainerTransformMath.morphTransformOf(
+                    start = wingStartRect,
+                    end = measuredEndRect.value ?: fallbackEndRect,
+                    positionProgress = positionProgress.value,
+                    sizeProgress = sizeProgress.value,
+                )
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Wear.Palette.Bg)
+                        .size(
+                            WingDialogCardMetrics.cardWidthDp(containerWidthDp),
+                            WingDialogCardMetrics.cardHeightDp(containerHeightDp),
+                        )
                         .onGloballyPositioned { coords ->
-                            screenWidthPx = coords.size.width.toFloat()
+                            val bounds = coords.boundsInRoot()
+                            cardWidthPx = coords.size.width.toFloat().coerceAtLeast(180f)
+                            measuredEndRect.value = Rect(
+                                bounds.left / density.density,
+                                bounds.top / density.density,
+                                bounds.right / density.density,
+                                bounds.bottom / density.density,
+                            )
                         }
-                        // 手势节点不携带位移：位移放在内层，否则"局部坐标 + 自身平移"会互相放大
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures(
                                 onDragEnd = {
                                     val offset = dragOffsetX.value
                                     if (abs(offset) >= dismissThresholdPx) {
-                                        // 退场朝手指实际拖拽的方向滑出，而不是固定向右
                                         val direction = if (offset >= 0f) 1f else -1f
                                         scope.launch {
                                             dragOffsetX.animateTo(
-                                                direction * screenWidthPx,
+                                                direction * cardWidthPx,
                                                 motionSpec(animationsEnabled, Wear.Motion.quick())
                                             )
                                             onClose()
@@ -261,127 +346,139 @@ fun SessionDrawer(
                                     }
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
-                                    // 物理增量累加，手指停下时 dragAmount=0，位移保持不动，绝对无闪烁
                                     change.consume()
                                     val next = (dragOffsetX.value + dragAmount)
-                                        .coerceIn(-screenWidthPx, screenWidthPx)
+                                        .coerceIn(-cardWidthPx, cardWidthPx)
                                     scope.launch {
                                         dragOffsetX.snapTo(next)
                                     }
                                 }
                             )
-                        },
-                    contentAlignment = Alignment.Center
+                        }
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                translationX = dragOffsetX.value
-                                // 位移可正可负，衰减与判定一律按绝对值，左右两向关闭观感一致
-                                alpha = (1f - abs(dragOffsetX.value) / (screenWidthPx * 1.5f))
-                                    .coerceIn(0f, 1f)
+                                val m = currentMorph()
+                                val cornerRadius = WingContainerTransformMath.arcRadiusDp(sizeProgress.value)
+                                shape = RoundedCornerShape(cornerRadius)
+                                clip = true
+                                scaleX = m.scaleX
+                                scaleY = m.scaleY
+                                transformOrigin = TransformOrigin.Center
+                                translationX = m.translationX * density.density + dragOffsetX.value
+                                translationY = m.translationY * density.density
+                                alpha = (1f - abs(dragOffsetX.value) / (cardWidthPx * 1.4f)).coerceIn(0f, 1f)
+                            }
+                            .drawBehind {
+                                val surfaceAlpha = (sizeProgress.value / 0.18f).coerceIn(0f, 1f)
+                                drawRect(floatingCardBg.copy(alpha = surfaceAlpha))
+                                val cornerPx = WingContainerTransformMath.arcRadiusDp(sizeProgress.value).toPx()
+                                drawRoundRect(
+                                    color = floatingCardBorder.copy(alpha = currentMorph().borderAlpha * 0.72f),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                    style = Stroke(width = 1.dp.toPx()),
+                                )
                             }
                     ) {
-                        SettingsScreenScaffold(
-                            state = listState,
-                            // 子页的返回 = 退回根级；根级的返回 = 关抽屉（EdgeButton 与头部返回键同源）
-                            onBack = {
-                                if (isRoot) onClose() else menu = WingMenuHierarchy.back(menu)
-                            },
-                            rowSpacing = if (compactPage) 2.dp else SettingsLayout.RowSpacing,
-                        ) { motion ->
-                            item(key = "header_title") {
-                                SettingsRowFrame(index = 0, motion = motion) {
-                                    SessionDrawerHeaderRow(
-                                        title = when (menu.page) {
-                                            WingMenuPage.Root ->
-                                                stringResource(R.string.ui_drawer_title)
-
-                                            WingMenuPage.Model ->
-                                                stringResource(R.string.ui_drawer_section_models)
-
-                                            WingMenuPage.Session ->
-                                                stringResource(R.string.ui_drawer_section_sessions)
-                                        },
-                                        // 子页头部比根级多一颗 44dp 返回键：窄屏降到 12sp 并收内边距，
-                                        // 否则 192dp 真表上「会话管理」会被截成「会话…」
-                                        titleFontSizeSp = if (isRoot) {
-                                            SessionDrawerHeader.titleFontSizeSp(screenWidthDp)
-                                        } else {
-                                            SessionDrawerHeader.subPageTitleFontSizeSp(screenWidthDp)
-                                        },
-                                        horizontalPaddingDp =
-                                            SessionDrawerHeader.headerHorizontalPaddingDp(screenWidthDp),
-                                        itemSpacingDp =
-                                            SessionDrawerHeader.headerItemSpacingDp(screenWidthDp),
-                                        showBack = !isRoot,
-                                        onBack = { menu = WingMenuHierarchy.back(menu) },
-                                        onClose = onClose,
-                                    )
+                        // 右翼残影层：容器刚弹开瞬间保留右翼色调圆形与三横图标并反缩放归位
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer { alpha = currentMorph().wingGlyphAlpha }
+                                .clip(CircleShape)
+                                .background(wingContainerBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier.graphicsLayer {
+                                    val m = currentMorph()
+                                    scaleX = WingContainerTransformMath.iconCounterScale(m.scaleX)
+                                    scaleY = WingContainerTransformMath.iconCounterScale(m.scaleY)
                                 }
+                            ) {
+                                MinimalistLayersIcon(tint = wingGlyphTint)
                             }
+                        }
 
-                            // ============ 唯一一颗会变形的圆角容器 ============
-                            item(key = "wing_menu_panel") {
-                                Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                    WingMenuPanel(
-                                        progress = morph.value,
-                                        cornerRadiusDp = WingMenuTransformMath.cornerRadiusDp(morph.value),
-                                        horizontalInsetDp = WingMenuTransformMath.horizontalInsetDp(morph.value),
-                                        // 窄屏把顶部内缩让给内容：192dp 真表上 10dp 的呼吸感
-                                        // 正好把第二颗大条目挤出弧外（真机实测 198dp > 192dp）
-                                        topInsetDp = if (compactPage) {
-                                            0.dp
-                                        } else {
-                                            WingMenuTransformMath.topInsetDp(morph.value)
-                                        },
-                                        contentScale = WingMenuTransformMath.contentScale(morph.value),
-                                        animationsEnabled = animationsEnabled,
-                                    ) {
-                                        // 进场层：驱动容器高度
-                                        WingMenuLevel(
-                                            page = menu.page,
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = currentMorph().contentAlpha }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(2f)
+                                    .padding(top = 6.dp, start = 4.dp, end = 4.dp, bottom = 2.dp)
+                            ) {
+                                SessionDrawerHeaderRow(
+                                    title = when (menu.page) {
+                                        WingMenuPage.Root ->
+                                            stringResource(R.string.ui_drawer_title)
+
+                                        WingMenuPage.Model ->
+                                            stringResource(R.string.ui_drawer_section_models)
+
+                                        WingMenuPage.Session ->
+                                            stringResource(R.string.ui_drawer_section_sessions)
+                                    },
+                                    titleFontSizeSp = if (isRoot) {
+                                        SessionDrawerHeader.titleFontSizeSp(layoutScreenWidthDp)
+                                    } else {
+                                        SessionDrawerHeader.subPageTitleFontSizeSp(layoutScreenWidthDp)
+                                    },
+                                    horizontalPaddingDp =
+                                        SessionDrawerHeader.headerHorizontalPaddingDp(layoutScreenWidthDp),
+                                    itemSpacingDp =
+                                        SessionDrawerHeader.headerItemSpacingDp(layoutScreenWidthDp),
+                                    showBack = !isRoot,
+                                    onBack = {
+                                        context.vibrateTick()
+                                        menu = WingMenuHierarchy.back(menu)
+                                    },
+                                    onClose = onClose,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clipToBounds()
+                            ) {
+                                SettingsScreenScaffold(
+                                    state = listState,
+                                    onBack = {
+                                        if (isRoot) onClose() else menu = WingMenuHierarchy.back(menu)
+                                    },
+                                    showTimeText = false,
+                                    showEdgeButton = false,
+                                    tightCardPadding = true,
+                                    rowSpacing = if (compactPage) 2.dp else SettingsLayout.RowSpacing,
+                                ) { motion ->
+                                    // ============ 唯一一颗会变形的圆角容器 ============
+                                    item(key = "wing_menu_panel") {
+                                    Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                        WingMenuPanel(
                                             progress = morph.value,
-                                            gapDp = if (compactPage) 4.dp else Wear.Space.Sm,
-                                        ) { index, childModifier ->
-                                            WingPageChild(
-                                                page = menu.page,
-                                                index = index,
-                                                modifier = childModifier,
-                                                activeModelLabel = activeModelLabel,
-                                                modelCount = if (hasModels) availableModels.size else 0,
-                                                hasModels = hasModels,
-                                                modelsExpanded = modelsExpanded,
-                                                sessionCount = sessions.size,
-                                                chevronRotation = chevronRotation,
-                                                compactPage = compactPage,
-                                                onEnter = { target ->
-                                                    context.vibrateTick()
-                                                    menu = WingMenuHierarchy.enter(menu, target)
-                                                },
-                                                onToggleModels = {
-                                                    if (hasModels) {
-                                                        context.vibrateTick()
-                                                        modelsExpanded = !modelsExpanded
-                                                    }
-                                                },
-                                                onCompactNow = {
-                                                    context.vibrateTick()
-                                                    onCompactNow()
-                                                },
-                                            )
-                                        }
-                                        // 退场层：只覆盖绘制，matchParentSize 不参与容器测量 → 高度插值不跳
-                                        outgoingPage?.takeIf { it != menu.page }?.let { leaving ->
+                                            cornerRadiusDp = WingMenuTransformMath.cornerRadiusDp(morph.value),
+                                            horizontalInsetDp = WingMenuTransformMath.horizontalInsetDp(morph.value),
+                                            topInsetDp = if (compactPage) {
+                                                0.dp
+                                            } else {
+                                                WingMenuTransformMath.topInsetDp(morph.value)
+                                            },
+                                            contentScale = WingMenuTransformMath.contentScale(morph.value),
+                                            animationsEnabled = animationsEnabled,
+                                        ) {
                                             WingMenuLevel(
-                                                page = leaving,
+                                                page = menu.page,
                                                 progress = morph.value,
                                                 gapDp = if (compactPage) 4.dp else Wear.Space.Sm,
-                                                modifier = Modifier.matchParentSize(),
                                             ) { index, childModifier ->
                                                 WingPageChild(
-                                                    page = leaving,
+                                                    page = menu.page,
                                                     index = index,
                                                     modifier = childModifier,
                                                     activeModelLabel = activeModelLabel,
@@ -391,96 +488,127 @@ fun SessionDrawer(
                                                     sessionCount = sessions.size,
                                                     chevronRotation = chevronRotation,
                                                     compactPage = compactPage,
-                                                    onEnter = {},
-                                                    onToggleModels = {},
-                                                    onCompactNow = {},
+                                                    onEnter = { target ->
+                                                        context.vibrateTick()
+                                                        menu = WingMenuHierarchy.enter(menu, target)
+                                                    },
+                                                    onToggleModels = {
+                                                        if (hasModels) {
+                                                            context.vibrateTick()
+                                                            modelsExpanded = !modelsExpanded
+                                                        }
+                                                    },
+                                                    onCompactNow = {
+                                                        context.vibrateTick()
+                                                        onCompactNow()
+                                                    },
+                                                )
+                                            }
+                                            outgoingPage?.takeIf { it != menu.page }?.let { leaving ->
+                                                WingMenuLevel(
+                                                    page = leaving,
+                                                    progress = morph.value,
+                                                    gapDp = if (compactPage) 4.dp else Wear.Space.Sm,
+                                                    modifier = Modifier.matchParentSize(),
+                                                ) { index, childModifier ->
+                                                    WingPageChild(
+                                                        page = leaving,
+                                                        index = index,
+                                                        modifier = childModifier,
+                                                        activeModelLabel = activeModelLabel,
+                                                        modelCount = if (hasModels) availableModels.size else 0,
+                                                        hasModels = hasModels,
+                                                        modelsExpanded = modelsExpanded,
+                                                        sessionCount = sessions.size,
+                                                        chevronRotation = chevronRotation,
+                                                        compactPage = compactPage,
+                                                        onEnter = {},
+                                                        onToggleModels = {},
+                                                        onCompactNow = {},
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // ============ 模型子页：展开后的模型单选行 ============
+                                if (menu.page == WingMenuPage.Model) {
+                                    if (modelsExpanded && hasModels) {
+                                        choiceRows(
+                                            options = availableModels,
+                                            selectedIndex = selectedChoiceIndex(availableModels, currentModelName),
+                                            motion = motion,
+                                            firstFrameIndex = rowIndices.modelRowsStartIndex,
+                                            keyOf = { "model_$it" },
+                                            labelOf = { ModelLabels.label(it).ifBlank { it } },
+                                            useRadioButton = true,
+                                            itemModifier = {
+                                                Modifier.animateItem(
+                                                    fadeInSpec = itemFadeInSpec,
+                                                    placementSpec = itemPlacementSpec,
+                                                    fadeOutSpec = itemFadeOutSpec
+                                                )
+                                            },
+                                            rowWrapper = { index, content ->
+                                                FlyOutModelRow(
+                                                    index = index,
+                                                    animationsEnabled = animationsEnabled,
+                                                    content = content
+                                                )
+                                            },
+                                            onPick = { modelKey ->
+                                                context.vibrateTick()
+                                                onSelectModel?.invoke(modelKey)
+                                            },
+                                        )
+                                    }
+                                }
+
+                                // ============ 会话子页：新开 / 切换 / 删除 / 设置 ============
+                                if (menu.page == WingMenuPage.Session) {
+                                    item(key = "action_new_session") {
+                                        Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                            SettingsRowFrame(index = 2, motion = motion) {
+                                                SettingsOptionRow(
+                                                    text = stringResource(R.string.ui_drawer_new_chat),
+                                                    selected = false,
+                                                    onClick = onCreateSession,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    itemsIndexed(sessions, key = { _, session -> session.id }) { index, session ->
+                                        Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                            SettingsRowFrame(index = 3 + index, motion = motion) {
+                                                SessionRow(
+                                                    session = session,
+                                                    isSelected = session.id == activeSessionId,
+                                                    onClick = { onSelectSession(session.id) },
+                                                    onDelete = { onDeleteSession(session.id) }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    item(key = "action_settings") {
+                                        Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
+                                            SettingsRowFrame(index = 3 + sessions.size, motion = motion) {
+                                                SettingsOptionRow(
+                                                    text = stringResource(R.string.ui_drawer_settings),
+                                                    selected = false,
+                                                    onClick = onOpenSettings,
                                                 )
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            // ============ 模型子页：展开后的模型单选行 ============
-                            if (menu.page == WingMenuPage.Model) {
-                                if (modelsExpanded && hasModels) {
-                                    choiceRows(
-                                        options = availableModels,
-                                        // 选中态唯一来源：纯函数映射，不在这里字符串比对绘制
-                                        selectedIndex = selectedChoiceIndex(availableModels, currentModelName),
-                                        motion = motion,
-                                        firstFrameIndex = rowIndices.modelRowsStartIndex,
-                                        keyOf = { "model_$it" },
-                                        labelOf = { ModelLabels.label(it).ifBlank { it } },
-                                        useRadioButton = true,
-                                        itemModifier = {
-                                            Modifier.animateItem(
-                                                fadeInSpec = itemFadeInSpec,
-                                                placementSpec = itemPlacementSpec,
-                                                fadeOutSpec = itemFadeOutSpec
-                                            )
-                                        },
-                                        rowWrapper = { index, content ->
-                                            FlyOutModelRow(
-                                                index = index,
-                                                animationsEnabled = animationsEnabled,
-                                                content = content
-                                            )
-                                        },
-                                        onPick = { modelKey ->
-                                            context.vibrateTick()
-                                            onSelectModel?.invoke(modelKey)
-                                        },
-                                    )
-                                }
-                            }
-
-                            // ============ 会话子页：新开 / 切换 / 删除 / 设置 ============
-                            if (menu.page == WingMenuPage.Session) {
-                                item(key = "action_new_session") {
+                                item(key = "bottom_reserve") {
                                     Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                        SettingsRowFrame(index = 2, motion = motion) {
-                                            SettingsOptionRow(
-                                                text = stringResource(R.string.ui_drawer_new_chat),
-                                                selected = false,
-                                                onClick = onCreateSession,
-                                            )
-                                        }
+                                        Spacer(modifier = Modifier.height(Wear.Space.Lg))
                                     }
-                                }
-
-                                itemsIndexed(sessions, key = { _, session -> session.id }) { index, session ->
-                                    Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                        SettingsRowFrame(index = 3 + index, motion = motion) {
-                                            SessionRow(
-                                                session = session,
-                                                isSelected = session.id == activeSessionId,
-                                                onClick = { onSelectSession(session.id) },
-                                                onDelete = { onDeleteSession(session.id) }
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // 系统设置入口：会话页底部的稳定入口，不再依赖"主键上滑且必须够快"这一易被判成长按的手势
-                                item(key = "action_settings") {
-                                    Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                        SettingsRowFrame(index = 3 + sessions.size, motion = motion) {
-                                            SettingsOptionRow(
-                                                text = stringResource(R.string.ui_drawer_settings),
-                                                selected = false,
-                                                onClick = onOpenSettings,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 圆屏底部预留：脚手架 contentPadding 已给 EdgeButton 留位，
-                            // 这里只垫一小段让最后一行滚到底时完整可见。
-                            item(key = "bottom_reserve") {
-                                Box(modifier = Modifier.animateItem(placementSpec = itemPlacementSpec)) {
-                                    Spacer(modifier = Modifier.height(Wear.Space.Lg))
                                 }
                             }
                         }
@@ -489,6 +617,7 @@ fun SessionDrawer(
             }
         }
     }
+}
 }
 
 /** 每个层级的子项数量：根级两颗大条目，子页一条主信息 + 一颗主按钮。 */
@@ -531,8 +660,8 @@ private fun WingMenuPanel(
                 scaleY = contentScale
             }
             .clip(shape)
-            .background(Wear.Palette.SurfaceAlt)
-            .border(width = 1.dp, color = Wear.Palette.Border.copy(alpha = 0.75f), shape = shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(width = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f), shape = shape)
             // 竖向留白收一档（8dp）：192dp 真表上根页整体要压进一屏，横向仍是 12dp 呼吸感
             .padding(vertical = Wear.Space.Sm, horizontal = Wear.Space.Md),
         content = content,
@@ -733,18 +862,28 @@ private fun WingRootEntry(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(Wear.Radius.Group)
+    val itemBg = if (glyph == WingGlyphKind.Ring) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+    }
+    val itemTint = if (glyph == WingGlyphKind.Ring) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(shape)
             // 内层比容器暗一档：容器是"面"，条目是"面上的按钮"，不是同色一层
-            .background(Wear.Palette.Surface)
+            .background(itemBg)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = Wear.Space.Md, vertical = Wear.Space.Sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Wear.Space.Sm),
     ) {
-        WingGlyph(kind = glyph, tint = Wear.Palette.TextSecondary)
+        WingGlyph(kind = glyph, tint = itemTint)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -1017,12 +1156,12 @@ private fun SessionRow(
     }
 
     val containerColor = when {
-        confirmingDelete -> Wear.Palette.DangerSurface
-        isSelected -> Wear.Palette.SurfaceAlt
-        else -> Wear.Palette.Surface
+        confirmingDelete -> MaterialTheme.colorScheme.errorContainer
+        isSelected -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
     // 描边一律中性：强调色不是装饰线，卡片的边界只表达"这里是一张卡"
-    val strokeColor = if (confirmingDelete) Wear.Palette.Danger else Wear.Palette.Border
+    val strokeColor = if (confirmingDelete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
 
     Row(
         modifier = Modifier

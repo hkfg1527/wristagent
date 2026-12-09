@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -115,6 +116,10 @@ fun SettingsScreenScaffold(
      */
     rotaryTarget: Boolean = true,
     userScrollEnabled: Boolean = true,
+    /** 悬浮对话卡片（如 SessionDrawer）可关闭内嵌时钟并使用紧凑内边距，避免裁剪 240dp 子页内容。 */
+    showTimeText: Boolean = true,
+    showEdgeButton: Boolean = true,
+    tightCardPadding: Boolean = false,
     /** 行间距：列表页取默认 4dp；详情子页传 [SettingsLayout.DetailRowSpacing] 重排内容区（修复③）。 */
     rowSpacing: Dp = SettingsLayout.RowSpacing,
     content: TransformingLazyColumnScope.(SilkyMotion) -> Unit,
@@ -124,15 +129,17 @@ fun SettingsScreenScaffold(
     ScreenScaffold(
         scrollState = state,
         // 官方边键：贴圆下缘的月牙形按钮，列表能往上滚时自己出来
-        edgeButton = { SettingsEdgeBackButton(onBack) },
-        timeText = { TimeText() },
+        edgeButton = { if (showEdgeButton) SettingsEdgeBackButton(onBack) },
+        timeText = if (showTimeText) { { TimeText() } } else null,
         scrollIndicator = { ScrollIndicator(state) },
     ) { contentPadding ->
         val layoutDirection = LocalLayoutDirection.current
         // 首项居中垫高：TransformingLazyColumn 在顶部时会 pinToStart 到 contentPadding.top，
         // 事后用负偏移会被强行拉回；直接在进入时把首项前的顶部安全垫高给足，即可让第 1 张卡
         // 精确落在屏心且保持 canScrollBackward == false（下拉退出判定不受影响）。
-        val effectivePadding = if (centerFirstItem) {
+        val effectivePadding = if (tightCardPadding) {
+            PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+        } else if (centerFirstItem) {
             val centeredTopDp = SettingsFirstItemCenter.sectionsTopPaddingDp(
                 screenHeightDp = configuration.screenHeightDp.toFloat(),
                 firstSectionHeightDp = SettingsLayout.RowMinHeight.value,
@@ -172,9 +179,13 @@ fun SettingsScreenScaffold(
  */
 @Composable
 fun SettingsEdgeBackButton(onBack: () -> Unit) {
+    val context = LocalContext.current
     val label = stringResource(R.string.settings_detail_back)
     EdgeButton(
-        onClick = onBack,
+        onClick = {
+            context.vibrateTick()
+            onBack()
+        },
         buttonSize = EdgeButtonSize.Small,
         colors = ButtonDefaults.buttonColors(),
         modifier = Modifier.semantics { contentDescription = label },
@@ -203,11 +214,13 @@ fun SettingsRowFrame(
     index: Int,
     motion: SilkyMotion,
     fit: Boolean = true,
+    playEnter: Boolean = true,
+    onScaleSampled: ((scale: Float, normDist: Float) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxWidth().silkyRow(index, motion)) {
+    Box(modifier = Modifier.fillMaxWidth().silkyRow(index, motion, playEnter = playEnter)) {
         if (fit) {
-            CircleFit(minScale = motion.edgeScaleMin) { content() }
+            CircleFit(minScale = motion.edgeScaleMin, onScaleSampled = onScaleSampled) { content() }
         } else {
             content()
         }
@@ -353,12 +366,19 @@ fun SettingsToggleRow(
     modifier: Modifier = Modifier,
     edgeScaleMin: Float = SilkyMotions.M3e.edgeScaleMin,
 ) {
+    val context = LocalContext.current
     val type = rememberSettingsType()
     SplitSwitchButton(
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        onCheckedChange = { next ->
+            context.vibrateConfirm()
+            onCheckedChange(next)
+        },
         toggleContentDescription = null,
-        onContainerClick = { onCheckedChange(!checked) },
+        onContainerClick = {
+            context.vibrateConfirm()
+            onCheckedChange(!checked)
+        },
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
@@ -395,6 +415,7 @@ fun SettingsOptionRow(
     leading: (@Composable () -> Unit)? = null,
     badge: String? = null,
 ) {
+    val context = LocalContext.current
     val type = rememberSettingsType()
     val colors = CardDefaults.cardColors(
         containerColor = if (selected) {
@@ -404,7 +425,10 @@ fun SettingsOptionRow(
         },
     )
     Card(
-        onClick = onClick,
+        onClick = {
+            context.vibrateConfirm()
+            onClick()
+        },
         enabled = enabled,
         colors = colors,
         contentPadding = SettingsLayout.RowContentPadding,

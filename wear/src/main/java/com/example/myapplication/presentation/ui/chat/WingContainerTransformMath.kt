@@ -71,6 +71,19 @@ object WingContainerTransformMath {
         )
     }
 
+    /** 右翼的屏幕 rect（dp 系，左右翼对称镜像，供 SessionDrawer 悬浮 M3E 卡片容器变形起点使用）。 */
+    fun rightWingStartRectDp(w: Dp, h: Dp): Rect {
+        val centerX = w / 2f + WingCenterOffsetXDp
+        val centerY = h - BottomInsetDp - BarHeightDp / 2f
+        val half = WingSizeDp / 2f
+        return Rect(
+            (centerX - half).value,
+            (centerY - half).value,
+            (centerX + half).value,
+            (centerY + half).value
+        )
+    }
+
     /**
      * 容器圆角从翼圆 22dp 连续长到卡片 24dp（Wear.Radius.Card）。
      * 属尺寸通道：scaleSafe 必不过冲，但这里仍按 0..1 夹取保证纯函数自洽。

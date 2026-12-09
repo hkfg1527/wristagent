@@ -42,9 +42,13 @@ internal fun rebuildProviderBookFromWebRows(
         }
 
         val apiKeys = if (row.containsKey("apiKeys")) {
-            (row["apiKeys"] as? List<*>)
-                ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
-                ?: emptyList()
+            when (val rawKeys = row["apiKeys"]) {
+                is List<*> -> rawKeys.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+                is String -> rawKeys.split(',', '\n', ';')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                else -> emptyList()
+            }
         } else {
             previous?.apiKeys ?: emptyList()
         }

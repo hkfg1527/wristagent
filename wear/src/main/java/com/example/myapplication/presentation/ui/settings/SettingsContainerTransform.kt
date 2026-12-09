@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,7 +134,31 @@ internal class PillMorphOrigin(
      * 起点必须用可见矩形，否则圆屏边缘的行会"先跳一下"。
      */
     val visualScale: Float = 1f,
-)
+    /** 源卡片在点击瞬间的边缘透明度（由 silkyEdgeFade 计算），保证形变与列表归位无缝衔接零明暗跳变。 */
+    val startEdgeAlpha: Float = 1f,
+) {
+    fun copyBoundsAndMetrics(
+        boundsInRoot: Rect = this.boundsInRoot,
+        visualScale: Float = this.visualScale,
+        startEdgeAlpha: Float = this.startEdgeAlpha,
+    ): PillMorphOrigin = PillMorphOrigin(
+        sectionId = sectionId,
+        title = title,
+        boundsInRoot = boundsInRoot,
+        accentColor = accentColor,
+        containerColor = containerColor,
+        startStyle = startStyle,
+        icon = icon,
+        badgeBg = badgeBg,
+        badgeTint = badgeTint,
+        subtitle = subtitle,
+        countText = countText,
+        titleStartOffsetPx = titleStartOffsetPx,
+        cardCornerRadiusPx = cardCornerRadiusPx,
+        visualScale = visualScale,
+        startEdgeAlpha = startEdgeAlpha,
+    )
+}
 
 /**
  * 单胶囊变形运行时状态，供 [SettingsRouteHost]、[M3ESectionsPage]、[M3ESectionPage] 共享协调：
@@ -143,6 +168,8 @@ internal class PillMorphController {
     var activeSectionId by mutableStateOf<SettingsSectionId?>(null)
     var isMorphing by mutableStateOf(false)
     var targetPillCenter by mutableStateOf<Offset?>(null)
+    var targetPillSize by mutableStateOf<Size?>(null)
+    var liveOriginProvider: ((SettingsSectionId) -> PillMorphOrigin?)? = null
 }
 
 /**
@@ -163,6 +190,7 @@ internal fun <T> SettingsRouteHost(
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
     val topFallbackYPx = with(density) { 46.dp.toPx() }
 
     val progress = remember { Animatable(1f) }
@@ -177,8 +205,17 @@ internal fun <T> SettingsRouteHost(
         val fromSection = sectionIdOf(from)
         val enteringSection = isSectionsRoot(from) && toSection != null
         val returningSections = fromSection != null && isSectionsRoot(target)
-        val origin = pillOrigin?.takeIf {
-            (it.sectionId == toSection || it.sectionId == fromSection) && !it.boundsInRoot.isEmpty
+        val candidateOrigin = if (returningSections) {
+            pillController.liveOriginProvider?.invoke(fromSection) ?: pillOrigin
+        } else {
+            pillOrigin
+        }
+        val origin = candidateOrigin?.takeIf {
+            val activeId = toSection ?: fromSection
+            it.sectionId == activeId &&
+                !it.boundsInRoot.isEmpty &&
+                it.boundsInRoot.bottom > 0f &&
+                it.boundsInRoot.top < screenHeightPx
         }
 
         if (animated && origin != null && (enteringSection || returningSections)) {
@@ -208,6 +245,9 @@ internal fun <T> SettingsRouteHost(
             transitionSpec = {
                 when {
                     !animated -> EnterTransition.None togetherWith ExitTransition.None
+
+                    pillController.isMorphing ->
+                        fadeIn(tween(durationMillis = 80)) togetherWith fadeOut(tween(durationMillis = 80))
 
                     motionOf(initialState, targetState) == SettingsRouteMotion.Forward ->
                         (
@@ -267,10 +307,16 @@ internal fun <T> SettingsRouteHost(
 
         val activeOrigin = runningOrigin
         if (pillController.isMorphing && activeOrigin != null) {
+            val liveOrigin = if (!forwardMorph) {
+                pillController.liveOriginProvider?.invoke(activeOrigin.sectionId) ?: activeOrigin
+            } else {
+                activeOrigin
+            }
             SinglePillMorphOverlay(
-                origin = activeOrigin,
+                origin = liveOrigin,
                 progress = progress.value,
                 targetCenter = pillController.targetPillCenter ?: Offset(screenWidthPx / 2f, topFallbackYPx),
+                targetPillSize = pillController.targetPillSize,
             )
         }
     }
@@ -287,8 +333,10 @@ private fun SinglePillMorphOverlay(
     origin: PillMorphOrigin,
     progress: Float,
     targetCenter: Offset,
+    targetPillSize: Size?,
 ) {
     val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
     // 终点胶囊 = 文本宽 + 左右各 14dp 内边距（与 SettingsHeaderRow 的落定形态逐像素对齐）
     val horizontalPadPx = with(density) { 28.dp.toPx() }
     val strokePx = with(density) { 1.5.dp.toPx() }
@@ -318,46 +366,63 @@ private fun SinglePillMorphOverlay(
         with(density) { PillTakeoverGeometry.titleStartOffsetDp(14f, 34f, 10f).dp.toPx() }
     }) * visualScale
     val endStyle = MaterialTheme.typography.bodyMedium
+    // 用终点排版精确预测短标题胶囊目标宽度，消除“88dp 停顿后再突然贴合”
+    val measuredEndTitleWidthPx = remember(origin.title, endStyle) {
+        runCatching {
+            textMeasurer.measure(text = origin.title, style = endStyle, maxLines = 1).size.width.toFloat()
+        }.getOrDefault(0f)
+    }
     val style = SettingsMorphText.transitionTextStyle(origin.startStyle, endStyle, progress)
     val hasSecondary = origin.subtitle.isNotBlank() || origin.countText.isNotBlank()
 
-    var textWidthPx by remember(origin.title) { mutableFloatStateOf(0f) }
+    var textWidthPx by remember(origin.title) { mutableFloatStateOf(measuredEndTitleWidthPx) }
     var textHeightPx by remember(origin.title) { mutableFloatStateOf(with(density) { 20.dp.toPx() }) }
 
     val p = PillTakeoverTimeline.clampProgress(progress)
-    val minWrappedPx = with(density) { 88.dp.toPx() }
+    val minWrappedPx = with(density) { 42.dp.toPx() }
     val maxWrappedPx = start.width.coerceAtLeast(1f)
-    val wrappedWidthPx = if (textWidthPx > 0f) {
-        (textWidthPx + horizontalPadPx).coerceIn(minOf(minWrappedPx, maxWrappedPx), maxWrappedPx)
-    } else {
-        maxWrappedPx * 0.55f
-    }
-    val currentW = PillHeaderMorphMath.boxWidthPx(start.width, wrappedWidthPx, p)
+    val targetMeasuredW = targetPillSize?.width?.takeIf { it > 0f }
+    val wrappedWidthPx = targetMeasuredW?.coerceIn(minOf(minWrappedPx, maxWrappedPx), maxWrappedPx)
+        ?: if (measuredEndTitleWidthPx > 0f) {
+            (measuredEndTitleWidthPx + horizontalPadPx).coerceIn(minOf(minWrappedPx, maxWrappedPx), maxWrappedPx)
+        } else if (textWidthPx > 0f) {
+            (textWidthPx + horizontalPadPx).coerceIn(minOf(minWrappedPx, maxWrappedPx), maxWrappedPx)
+        } else {
+            maxWrappedPx * 0.55f
+        }
+    val endHeightDp = targetPillSize?.height?.takeIf { it > 0f }?.let { with(density) { it.toDp().value } } ?: 36f
+    // 保留 M3E 弹簧位置与宽度的轻回弹（α/圆角/文字淡出走 clamped p，位置与宽走 unclamped progress）
+    val currentW = PillHeaderMorphMath.expressiveWidthPx(start.width, wrappedWidthPx, progress)
     val currentH = with(density) {
-        PillHeaderMorphMath.boxHeightDp(p, startDp = startHeightDp, endDp = 36f).dp.toPx()
+        PillHeaderMorphMath.boxHeightDp(p, startDp = startHeightDp, endDp = endHeightDp).dp.toPx()
     }
-    val centerX = start.center.x + (targetCenter.x - start.center.x) * p
-    val centerY = start.center.y + (targetCenter.y - start.center.y) * p
+    val springPos = progress.coerceIn(-0.18f, 1.18f)
+    val posCenterX = start.center.x + (targetCenter.x - start.center.x) * springPos
+    val posCenterY = start.center.y + (targetCenter.y - start.center.y) * springPos
 
     // 圆角从卡片的 14dp 连续长到胶囊半高：模具与真卡同形，不是"一个光秃秃的椭圆"
     val cornerPx = PillTakeoverGeometry.cornerRadiusPx(p, startCornerPx, currentH / 2f)
-    val bgColor = origin.containerColor
-    // 起始帧必须完全等于原卡（无边框环），边框只在中后段浮现
+    // 起始与返回边缘亮度严格对齐 silkyEdgeFade，杜绝明暗跳变
+    val edgeAlphaBlend = origin.startEdgeAlpha.coerceIn(0.3f, 1f) + (1f - origin.startEdgeAlpha.coerceIn(0.3f, 1f)) * p
+    val containerAlpha = SettingsHeaderMorphMath.containerAlpha(p) * edgeAlphaBlend
+    val bgColor = origin.containerColor.copy(alpha = containerAlpha.coerceIn(0f, 1f))
+    // 边框顺滑交叉淡入淡出：p=0 完全融入原卡（0），中后段柔顺浮现至 target borderAlpha(1f)
+    val borderRamp = ((p - 0.12f) / 0.78f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
     val borderColor = origin.accentColor.copy(
-        alpha = SettingsHeaderMorphMath.borderAlpha(p) * (p * p).coerceIn(0f, 1f)
+        alpha = SettingsHeaderMorphMath.borderAlpha(p) * borderRamp
     )
 
     // 次要元素在前半程按序缩淡退场，而不是帧 0 凭空蒸发
-    val badgeAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.BadgeFadeEnd)
-    val subtitleAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.SubtitleFadeEnd)
-    val countAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.CountFadeEnd)
+    val badgeAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.BadgeFadeEnd) * edgeAlphaBlend
+    val subtitleAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.SubtitleFadeEnd) * edgeAlphaBlend
+    val countAlpha = PillTakeoverTimeline.elementFade(p, PillTakeoverTimeline.CountFadeEnd) * edgeAlphaBlend
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                val left = centerX - currentW / 2f
-                val top = centerY - currentH / 2f
+                val left = posCenterX - currentW / 2f
+                val top = posCenterY - currentH / 2f
                 val radius = CornerRadius(cornerPx, cornerPx)
                 drawRoundRect(
                     color = bgColor,
@@ -380,8 +445,8 @@ private fun SinglePillMorphOverlay(
         if (icon != null && badgeAlpha > 0.01f) {
             Box(
                 modifier = Modifier.graphicsLayer {
-                    translationX = start.left + badgeLeftPadPx * visualScale
-                    translationY = centerY - badgeRadiusPx * visualScale
+                    translationX = (posCenterX - currentW / 2f) + badgeLeftPadPx * visualScale
+                    translationY = posCenterY - badgeRadiusPx * visualScale
                     alpha = badgeAlpha
                     val badgeScale = (0.82f + 0.18f * badgeAlpha) * visualScale
                     scaleX = badgeScale
@@ -404,8 +469,8 @@ private fun SinglePillMorphOverlay(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.graphicsLayer {
-                    translationX = start.left + titleInsetPx
-                    translationY = centerY + with(density) { 2.dp.toPx() }
+                    translationX = (posCenterX - currentW / 2f) + titleInsetPx
+                    translationY = posCenterY + with(density) { 2.dp.toPx() }
                     alpha = subtitleAlpha
                 },
             )
@@ -418,8 +483,8 @@ private fun SinglePillMorphOverlay(
                 color = origin.badgeTint,
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer {
-                    translationX = start.right - with(density) { 26.dp.toPx() }
-                    translationY = centerY - with(density) { 8.dp.toPx() }
+                    translationX = (posCenterX + currentW / 2f) - with(density) { 26.dp.toPx() }
+                    translationY = posCenterY - with(density) { 8.dp.toPx() }
                     alpha = countAlpha
                 },
             )
@@ -428,7 +493,7 @@ private fun SinglePillMorphOverlay(
         Text(
             text = origin.title,
             style = style,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = edgeAlphaBlend),
             // 允许两行：窄屏长标题（记忆与提示词）宁可折行也不要省略号
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -437,16 +502,15 @@ private fun SinglePillMorphOverlay(
                 textHeightPx = result.size.height.toFloat()
             },
             modifier = Modifier.graphicsLayer {
-                val startY = centerY - textHeightPx / 2f - if (hasSecondary) {
+                val startY = posCenterY - textHeightPx / 2f - if (hasSecondary) {
                     with(density) { 9.dp.toPx() } * visualScale
                 } else {
                     0f
                 }
-                val endY = centerY - textHeightPx / 2f
-                // 从「卡片内衬链起点」滑到「整行水平居中」：几何与 [PillTakeoverGeometry] 同一份实现
+                val endY = posCenterY - textHeightPx / 2f
                 translationX = PillTakeoverGeometry.titleTranslationX(
-                    rowLeftPx = start.left,
-                    rowWidthPx = start.width,
+                    rowLeftPx = posCenterX - currentW / 2f,
+                    rowWidthPx = currentW,
                     textWidthPx = textWidthPx,
                     startInsetPx = titleInsetPx,
                     progress = p,
@@ -540,6 +604,18 @@ internal object PillHeaderMorphMath {
         }
         val p = progress.coerceIn(0f, 1f)
         return fullWidthPx + (wrapped - fullWidthPx) * p
+    }
+
+    /** 带 M3E 轻弹性过冲的宽带插值（位置/宽度共享同一条弹性时间轴，下界夹在 92% 目标宽内防止压裁文字）。 */
+    fun expressiveWidthPx(fullWidthPx: Float, wrappedTextWidthPx: Float, progress: Float): Float {
+        if (!fullWidthPx.isFinite() || fullWidthPx <= 0f) return 0f
+        val wrapped = if (!wrappedTextWidthPx.isFinite() || wrappedTextWidthPx <= 0f) {
+            fullWidthPx
+        } else {
+            wrappedTextWidthPx.coerceIn(0f, fullWidthPx)
+        }
+        val raw = fullWidthPx + (wrapped - fullWidthPx) * progress.coerceIn(-0.18f, 1.18f)
+        return raw.coerceIn(wrapped * 0.92f, fullWidthPx * 1.04f)
     }
 
     fun boxHeightDp(progress: Float, startDp: Float = 56f, endDp: Float = 36f): Float {
@@ -766,7 +842,7 @@ internal fun SettingsHeaderRow(
     pillBorderColor: Color? = null,
     pillContainerColor: Color? = null,
     alphaOverride: Float = 1f,
-    onPillPositioned: ((Offset) -> Unit)? = null,
+    onPillPositioned: ((center: Offset, size: Size) -> Unit)? = null,
 ) {
     if (pillWrapped) {
         val pillShape = RoundedCornerShape(percent = 50)
@@ -801,6 +877,10 @@ internal fun SettingsHeaderRow(
                                 Offset(
                                     pos.x + coords.size.width / 2f,
                                     pos.y + coords.size.height / 2f,
+                                ),
+                                Size(
+                                    coords.size.width.toFloat(),
+                                    coords.size.height.toFloat(),
                                 ),
                             )
                         }

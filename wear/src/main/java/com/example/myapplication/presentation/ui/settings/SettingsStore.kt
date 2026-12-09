@@ -354,6 +354,24 @@ class SettingsStore(context: Context) {
         return true
     }
 
+    /** 将当前生效的 Base URL / API Key / Model 保存为一条新的供应商档案并激活。 */
+    fun createProviderProfileFromCurrent(name: String): Boolean {
+        val before = prefs.providerProfiles().profiles.size
+        val next = prefs.createProviderProfileFromCurrent(name)
+        if (next.profiles.size <= before) return false
+        SettingsChangeBus.bump()
+        return true
+    }
+
+    /** 删除指定 id 的供应商档案。 */
+    fun deleteProviderProfile(profileId: String): Boolean {
+        val before = prefs.providerProfiles().profiles.size
+        val next = prefs.deleteProviderProfile(profileId)
+        if (next.profiles.size >= before) return false
+        SettingsChangeBus.bump()
+        return true
+    }
+
     /** 读取全部结构化长期记忆条目。 */
     fun listMemoryEntries(): List<MemoryEntry> = AgentMemory(appContext).listEntries()
 

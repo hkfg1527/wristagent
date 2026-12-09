@@ -1,6 +1,7 @@
 package com.example.myapplication.presentation.ui.settings
 
 import android.os.SystemClock
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -44,8 +47,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Slider
 import androidx.wear.compose.material3.Text
@@ -72,6 +77,7 @@ fun M3ENumberPage(
     onValueChange: (Float) -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val latest by rememberUpdatedState(control)
     val change by rememberUpdatedState(onValueChange)
 
@@ -98,6 +104,7 @@ fun M3ENumberPage(
             if (next != current.value) {
                 throttler.cancel()
                 dragValue = null
+                context.vibrateTick()
                 change(next)
             }
         }
@@ -115,6 +122,12 @@ fun M3ENumberPage(
     val state = rememberTransformingLazyColumnState()
     val summaryRes = item.summaryRes
     val summary = if (summaryRes != null) stringResource(summaryRes) else null
+    val displayed = dragValue ?: control.value
+    val fraction = if (control.max > control.min) {
+        ((displayed - control.min) / (control.max - control.min)).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
     SettingsScreenScaffold(
         state = state,
@@ -129,22 +142,54 @@ fun M3ENumberPage(
         }
         item(key = "value") {
             SettingsRowFrame(index = 1, motion = motion) {
-                Text(
-                    text = numberText(control, dragValue ?: control.value),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
+                val trackBg = MaterialTheme.colorScheme.surfaceContainerHigh
+                val trackAccent = MaterialTheme.colorScheme.primary
+                Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(modifier = Modifier.size(width = 132.dp, height = 56.dp)) {
+                        val strokeW = 4.dp.toPx()
+                        val pad = strokeW / 2f
+                        drawArc(
+                            color = trackBg,
+                            startAngle = 155f,
+                            sweepAngle = 230f,
+                            useCenter = false,
+                            topLeft = androidx.compose.ui.geometry.Offset(pad, pad),
+                            size = androidx.compose.ui.geometry.Size(size.width - strokeW, size.width - strokeW),
+                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                        )
+                        drawArc(
+                            color = trackAccent,
+                            startAngle = 155f,
+                            sweepAngle = 230f * fraction,
+                            useCenter = false,
+                            topLeft = androidx.compose.ui.geometry.Offset(pad, pad),
+                            size = androidx.compose.ui.geometry.Size(size.width - strokeW, size.width - strokeW),
+                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                        )
+                    }
+                    Text(
+                        text = numberText(control, displayed),
+                        style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
         }
         item(key = "slider") {
             SettingsRowFrame(index = 2, motion = motion) {
                 Slider(
-                    value = dragValue ?: control.value,
+                    value = displayed,
                     onValueChange = { next ->
-                        if (throttler.onValueChange(next)) dragValue = next
+                        if (throttler.onValueChange(next)) {
+                            context.vibrateTick()
+                            dragValue = next
+                        }
                     },
                     steps = sliderSteps(control),
                     valueRange = control.min..control.max,
@@ -181,6 +226,180 @@ fun M3ENumberPage(
                         maxLines = 2,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            }
+        }
+    }
+}
+
+/** 供应商档案列表页：切档 + 删除 + 在手表端直接基于当前接口/密钥新增供应商档案。 */
+@Composable
+internal fun M3EProviderProfilesPage(
+    item: SettingItem,
+    control: SettingControl.Choice,
+    onPick: (String) -> Unit,
+    onCreateProvider: (String) -> Boolean,
+    onDeleteProvider: (String) -> Boolean,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val state = rememberTransformingLazyColumnState()
+    val focusManager = LocalFocusManager.current
+    var draftName by remember(item.key) { mutableStateOf("") }
+    var feedback by remember(item.key) { mutableStateOf<String?>(null) }
+    val selectedIdx = selectedChoiceIndex(control.options, control.current) { option, current ->
+        option.value == current
+    }
+    val emptyErrorText = stringResource(R.string.settings_text_error_empty)
+    val limitText = stringResource(R.string.settings_provider_limit_reached)
+
+    SettingsScreenScaffold(state = state, onBack = onBack, rowSpacing = SettingsLayout.DetailRowSpacing) { motion ->
+        item(key = "header") {
+            SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
+        }
+        if (control.options.isEmpty()) {
+            item(key = "empty") {
+                SettingsRowFrame(index = 1, motion = motion) {
+                    Text(
+                        text = stringResource(R.string.settings_value_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    )
+                }
+            }
+        } else {
+            itemsIndexed(control.options, key = { _, opt -> opt.value }) { idx, option ->
+                val isSelected = idx == selectedIdx
+                SettingsRowFrame(index = idx + 1, motion = motion) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            SettingsOptionRow(
+                                text = optionLabel(option),
+                                selected = isSelected,
+                                enabled = item.enabled,
+                                onClick = {
+                                    context.vibrateConfirm()
+                                    onPick(option.value)
+                                },
+                            )
+                        }
+                        if (!isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.errorContainer)
+                                    .clickable(role = Role.Button) {
+                                        context.vibrateConfirm()
+                                        onDeleteProvider(option.value)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_provider_delete),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (control.options.size < 5) {
+            item(key = "add_provider_input") {
+                SettingsRowFrame(index = control.options.size + 1, motion = motion) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(percent = 50))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        BasicTextField(
+                            value = draftName,
+                            onValueChange = {
+                                draftName = it
+                                feedback = null
+                            },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                            ),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                            decorationBox = { inner ->
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    if (draftName.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.settings_provider_name_hint),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            item(key = "add_provider_btn") {
+                SettingsRowFrame(index = control.options.size + 2, motion = motion) {
+                    FilledTonalButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            val name = draftName.trim()
+                            if (name.isEmpty()) {
+                                feedback = emptyErrorText
+                            } else if (onCreateProvider(name)) {
+                                context.vibrateConfirm()
+                                draftName = ""
+                                feedback = null
+                            } else {
+                                feedback = limitText
+                            }
+                        },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+                        label = {
+                            Text(
+                                text = stringResource(R.string.settings_provider_add_from_current),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        },
+                    )
+                }
+            }
+            if (feedback != null) {
+                item(key = "provider_feedback") {
+                    SettingsRowFrame(index = control.options.size + 3, motion = motion) {
+                        Text(
+                            text = feedback.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -281,6 +500,7 @@ fun M3ETextPage(
     onSave: (String) -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val control = item.control as? SettingControl.Text
     val secret = control?.secret == true
     var draft by remember(item.key) {
@@ -295,6 +515,7 @@ fun M3ETextPage(
         val error = validateSettingText(item.key, draft)
         if (error != null) {
             if (error == EndpointProblem.CLEAR_CONFIRM && armed) {
+                context.vibrateConfirm()
                 onSave(draft)
                 return
             }
@@ -302,6 +523,7 @@ fun M3ETextPage(
             armed = error == EndpointProblem.CLEAR_CONFIRM
             return
         }
+        context.vibrateConfirm()
         onSave(draft)
     }
 
@@ -389,13 +611,25 @@ fun M3ETextPage(
         }
         item(key = "save") {
             SettingsRowFrame(index = 3, motion = motion) {
-                SettingsHeaderCard(
-                    title = stringResource(
-                        if (armed) R.string.settings_action_save_clear else R.string.settings_action_save,
-                    ),
+                FilledTonalButton(
                     onClick = {
                         focusManager.clearFocus()
                         submit()
+                    },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (armed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = if (armed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+                    label = {
+                        Text(
+                            text = stringResource(
+                                if (armed) R.string.settings_action_save_clear else R.string.settings_action_save,
+                            ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     },
                 )
             }
@@ -544,17 +778,325 @@ fun M3EInfoPage(
 }
 
 /**
+ * M3E 统一模型中心：把「切换模型 / 自定义模型 / 拉取远端模型 / 当前模型能力与采样参数」收敛为一页。
+ *
+ * 彻底移除在可滚列表内塞两个 +/- Slider 与表冠打架的旧实现，参数调节统一走独立无冲突的数值页。
+ */
+@Composable
+internal fun M3EModelHubPage(
+    item: SettingItem,
+    choiceControl: SettingControl.Choice,
+    tuningControl: SettingControl.ModelTuning,
+    fetchStatus: String,
+    onSelectModel: (String) -> Unit,
+    onAddCustomModel: (String) -> Boolean,
+    onFetchModels: suspend () -> ModelFetchOutcome,
+    onSaveTuning: (SettingControl.ModelTuning) -> Unit,
+    onOpenNumber: (SettingsKey) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val state = rememberTransformingLazyColumnState()
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    var runningFetch by remember(item.key) { mutableStateOf(false) }
+    var fetchOutcome by remember(item.key) { mutableStateOf<ModelFetchOutcome?>(null) }
+    var customDraft by remember(item.key) { mutableStateOf("") }
+    var tuning by remember(tuningControl.modelId, tuningControl) { mutableStateOf(tuningControl) }
+
+    fun updateTuning(next: SettingControl.ModelTuning) {
+        tuning = next
+        onSaveTuning(next)
+    }
+
+    SettingsScreenScaffold(state = state, onBack = onBack, rowSpacing = SettingsLayout.DetailRowSpacing) { motion ->
+        item(key = "header") {
+            SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
+        }
+        item(key = "active_pill") {
+            SettingsRowFrame(index = 1, motion = motion) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = tuning.modelId.ifBlank { stringResource(R.string.settings_value_empty) },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+        item(key = "fetch_models_btn") {
+            SettingsRowFrame(index = 2, motion = motion) {
+                FilledTonalButton(
+                    onClick = {
+                        if (!runningFetch) {
+                            context.vibrateConfirm()
+                            runningFetch = true
+                            scope.launch {
+                                fetchOutcome = onFetchModels()
+                                runningFetch = false
+                            }
+                        }
+                    },
+                    enabled = !runningFetch,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
+                    label = {
+                        Text(
+                            text = if (runningFetch) {
+                                stringResource(R.string.settings_model_fetching)
+                            } else {
+                                stringResource(R.string.settings_model_fetch_now)
+                            },
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    },
+                )
+            }
+        }
+        val hasFetchStatus = fetchOutcome != null || fetchStatus.isNotBlank()
+        if (hasFetchStatus) {
+            item(key = "fetch_status") {
+                val statusText = when (val res = fetchOutcome) {
+                    is ModelFetchOutcome.Success -> "${res.modelIds.size} models · ${res.latencyMs}ms"
+                    is ModelFetchOutcome.Failure -> if (res.reason == ModelFetchFailure.HTTP) {
+                        stringResource(ModelCatalog.errorTextRes(res.reason), res.statusCode?.toString() ?: "?")
+                    } else {
+                        stringResource(ModelCatalog.errorTextRes(res.reason))
+                    }
+                    null -> fetchStatus
+                }
+                SettingsRowFrame(index = 3, motion = motion) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (fetchOutcome is ModelFetchOutcome.Failure) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        item(key = "custom_model_input") {
+            SettingsRowFrame(index = 4, motion = motion) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        BasicTextField(
+                            value = customDraft,
+                            onValueChange = { customDraft = it },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                            ),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                            decorationBox = { inner ->
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    if (customDraft.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.settings_model_custom_add),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            if (customDraft.isNotBlank() && onAddCustomModel(customDraft)) {
+                                context.vibrateConfirm()
+                                customDraft = ""
+                            }
+                        },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier.heightIn(min = 40.dp),
+                        label = {
+                            Text(text = stringResource(R.string.settings_action_save), maxLines = 1)
+                        },
+                    )
+                }
+            }
+        }
+        item(key = "models_label") {
+            SettingsRowFrame(index = 5, motion = motion) {
+                SettingsGroupLabel(stringResource(R.string.settings_model_hub_picker))
+            }
+        }
+        val selectedModelIdx = selectedChoiceIndex(choiceControl.options, choiceControl.current) { opt, cur ->
+            opt.value == cur
+        }
+        itemsIndexed(choiceControl.options, key = { _, opt -> "hub_model_${opt.value}" }) { idx, option ->
+            SettingsRowFrame(index = 6 + idx, motion = motion) {
+                SettingsOptionRow(
+                    text = optionLabel(option),
+                    selected = idx == selectedModelIdx,
+                    onClick = {
+                        context.vibrateConfirm()
+                        onSelectModel(option.value)
+                    },
+                )
+            }
+        }
+        val tuningStart = 6 + choiceControl.options.size
+        item(key = "tuning_label") {
+            SettingsRowFrame(index = tuningStart, motion = motion) {
+                SettingsGroupLabel(stringResource(R.string.settings_model_hub_tuning))
+            }
+        }
+        item(key = "hub_tool_call") {
+            SettingsRowFrame(index = tuningStart + 1, motion = motion) {
+                SettingsToggleRow(
+                    title = stringResource(R.string.settings_model_cap_tools),
+                    checked = tuning.supportsToolCall,
+                    onCheckedChange = { updateTuning(tuning.copy(supportsToolCall = it)) },
+                )
+            }
+        }
+        item(key = "hub_vision") {
+            SettingsRowFrame(index = tuningStart + 2, motion = motion) {
+                SettingsToggleRow(
+                    title = stringResource(R.string.settings_row_vision_enabled),
+                    checked = tuning.supportsVision,
+                    onCheckedChange = { updateTuning(tuning.copy(supportsVision = it)) },
+                )
+            }
+        }
+        item(key = "hub_thinking") {
+            SettingsRowFrame(index = tuningStart + 3, motion = motion) {
+                SettingsToggleRow(
+                    title = stringResource(R.string.settings_row_default_thinking),
+                    checked = tuning.supportsThinking,
+                    onCheckedChange = { updateTuning(tuning.copy(supportsThinking = it)) },
+                )
+            }
+        }
+        item(key = "hub_effort_chips") {
+            SettingsRowFrame(index = tuningStart + 4, motion = motion) {
+                ReasoningEffortPillRow(
+                    selected = tuning.effort,
+                    onSelect = { effort -> updateTuning(tuning.copy(effort = effort)) },
+                )
+            }
+        }
+        item(key = "hub_temp_nav") {
+            SettingsRowFrame(index = tuningStart + 5, motion = motion) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_row_temperature),
+                    value = tuning.tempOverride?.let { formatNumber(it, 1) }
+                        ?: stringResource(R.string.settings_model_global_badge),
+                    onClick = { onOpenNumber(SettingsKey.TEMPERATURE) },
+                )
+            }
+        }
+        item(key = "hub_top_p_nav") {
+            SettingsRowFrame(index = tuningStart + 6, motion = motion) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_row_top_p),
+                    value = tuning.topPOverride?.let { formatNumber(it, 2) }
+                        ?: stringResource(R.string.settings_model_global_badge),
+                    onClick = { onOpenNumber(SettingsKey.TOP_P) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReasoningEffortPillRow(
+    selected: ReasoningEffort,
+    onSelect: (ReasoningEffort) -> Unit,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ReasoningEffort.entries.forEach { effort ->
+            val labelRes = when (effort) {
+                ReasoningEffort.NONE -> R.string.settings_reasoning_off
+                ReasoningEffort.LOW -> R.string.settings_reasoning_low
+                ReasoningEffort.MEDIUM -> R.string.settings_reasoning_medium
+                ReasoningEffort.HIGH -> R.string.settings_reasoning_high
+            }
+            val isSelected = selected == effort
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 38.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainer,
+                    )
+                    .clickable(role = Role.RadioButton) {
+                        context.vibrateConfirm()
+                        onSelect(effort)
+                    }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(labelRes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
  * 单模型能力与采样参数调校页（[SettingControl.ModelTuning]）：
  * - 模型标识莫奈标签；
  * - Tool Call / Vision / Thinking 能力开关；
- * - [ReasoningEffort] 四档推理深度；
- * - Temperature / Top-P 单模型覆盖开关与 Slider 调节。
+ * - [ReasoningEffort] M3E 横向胶囊切换；
+ * - 采样参数跳入无冲突数值页调节（移除列表内嵌 Slider +/- 与滚轮冲突）。
  */
 @Composable
 internal fun M3EModelTuningPage(
     item: SettingItem,
     control: SettingControl.ModelTuning,
     onSaveTuning: (SettingControl.ModelTuning) -> Unit,
+    onOpenNumber: (SettingsKey) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val state = rememberTransformingLazyColumnState()
@@ -596,7 +1138,7 @@ internal fun M3EModelTuningPage(
         item(key = "tool_call") {
             SettingsRowFrame(index = 2, motion = motion) {
                 SettingsToggleRow(
-                    title = "Tool call",
+                    title = stringResource(R.string.settings_model_cap_tools),
                     checked = tuning.supportsToolCall,
                     onCheckedChange = { update(tuning.copy(supportsToolCall = it)) },
                 )
@@ -625,87 +1167,32 @@ internal fun M3EModelTuningPage(
                 SettingsGroupLabel(stringResource(R.string.settings_row_reasoning_effort))
             }
         }
-        itemsIndexed(ReasoningEffort.entries, key = { _, e -> "effort_${e.name}" }) { idx, effort ->
-            val label = when (effort) {
-                ReasoningEffort.NONE -> stringResource(R.string.settings_reasoning_off)
-                ReasoningEffort.LOW -> stringResource(R.string.settings_reasoning_low)
-                ReasoningEffort.MEDIUM -> stringResource(R.string.settings_reasoning_medium)
-                ReasoningEffort.HIGH -> stringResource(R.string.settings_reasoning_high)
-            }
-            SettingsRowFrame(index = 6 + idx, motion = motion) {
-                SettingsOptionRow(
-                    text = label,
-                    selected = tuning.effort == effort,
-                    onClick = { update(tuning.copy(effort = effort)) },
+        item(key = "effort_pills") {
+            SettingsRowFrame(index = 6, motion = motion) {
+                ReasoningEffortPillRow(
+                    selected = tuning.effort,
+                    onSelect = { effort -> update(tuning.copy(effort = effort)) },
                 )
             }
         }
-        item(key = "temp_toggle") {
-            val activeTemp = tuning.tempOverride
-            SettingsRowFrame(index = 10, motion = motion) {
-                SettingsToggleRow(
-                    title = if (activeTemp != null) {
-                        "${stringResource(R.string.settings_row_temperature)}: ${formatNumber(activeTemp, 1)}"
-                    } else {
-                        "${stringResource(R.string.settings_row_temperature)} (Global)"
-                    },
-                    checked = activeTemp != null,
-                    onCheckedChange = { enabled ->
-                        update(tuning.copy(tempOverride = if (enabled) 0.7f else null))
-                    },
+        item(key = "temp_nav") {
+            SettingsRowFrame(index = 7, motion = motion) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_row_temperature),
+                    value = tuning.tempOverride?.let { formatNumber(it, 1) }
+                        ?: stringResource(R.string.settings_model_global_badge),
+                    onClick = { onOpenNumber(SettingsKey.TEMPERATURE) },
                 )
             }
         }
-        if (tuning.tempOverride != null) {
-            item(key = "temp_slider") {
-                val value = tuning.tempOverride ?: 0.7f
-                SettingsRowFrame(index = 11, motion = motion) {
-                    Slider(
-                        value = value.coerceIn(0f, 2f),
-                        onValueChange = { raw ->
-                            val snapped = stepNumber(raw, 0, 0f, 2f, 0.1f)
-                            update(tuning.copy(tempOverride = snapped))
-                        },
-                        steps = 19,
-                        valueRange = 0f..2f,
-                        segmented = false,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-        item(key = "top_p_toggle") {
-            val activeTopP = tuning.topPOverride
-            SettingsRowFrame(index = 12, motion = motion) {
-                SettingsToggleRow(
-                    title = if (activeTopP != null) {
-                        "${stringResource(R.string.settings_row_top_p)}: ${formatNumber(activeTopP, 2)}"
-                    } else {
-                        "${stringResource(R.string.settings_row_top_p)} (Global)"
-                    },
-                    checked = activeTopP != null,
-                    onCheckedChange = { enabled ->
-                        update(tuning.copy(topPOverride = if (enabled) 0.95f else null))
-                    },
+        item(key = "top_p_nav") {
+            SettingsRowFrame(index = 8, motion = motion) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_row_top_p),
+                    value = tuning.topPOverride?.let { formatNumber(it, 2) }
+                        ?: stringResource(R.string.settings_model_global_badge),
+                    onClick = { onOpenNumber(SettingsKey.TOP_P) },
                 )
-            }
-        }
-        if (tuning.topPOverride != null) {
-            item(key = "top_p_slider") {
-                val value = tuning.topPOverride ?: 0.95f
-                SettingsRowFrame(index = 13, motion = motion) {
-                    Slider(
-                        value = value.coerceIn(0.1f, 1.0f),
-                        onValueChange = { raw ->
-                            val snapped = stepNumber(raw, 0, 0.1f, 1.0f, 0.05f)
-                            update(tuning.copy(topPOverride = snapped))
-                        },
-                        steps = 17,
-                        valueRange = 0.1f..1.0f,
-                        segmented = false,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
             }
         }
     }
@@ -767,7 +1254,7 @@ internal fun M3EActionPage(
                 ) {
                     Text(
                         text = if (running) {
-                            "…"
+                            stringResource(R.string.settings_model_fetching)
                         } else {
                             stringResource(R.string.settings_action_run)
                         },
@@ -866,27 +1353,31 @@ internal fun M3EMemoryListPage(
     onClearOnlyMemory: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val state = rememberTransformingLazyColumnState()
     val focusManager = LocalFocusManager.current
     var entries by remember(item.key) { mutableStateOf(initialEntries) }
     var draft by remember(item.key) { mutableStateOf("") }
     var feedback by remember(item.key) { mutableStateOf<String?>(null) }
     var clearArmed by remember(item.key) { mutableStateOf(false) }
+    val emptyErrorText = stringResource(R.string.settings_text_error_empty)
+    val dupOrFullText = stringResource(R.string.settings_memory_duplicate_or_full)
 
     fun submitNew() {
         val text = draft.trim()
         if (text.isEmpty()) {
-            feedback = "Cannot be empty"
+            feedback = emptyErrorText
             return
         }
         val created = onAddEntry(text)
         if (created != null) {
+            context.vibrateConfirm()
             draft = ""
             feedback = null
             clearArmed = false
             entries = onLoadEntries()
         } else {
-            feedback = "Duplicate or full"
+            feedback = dupOrFullText
         }
     }
 
@@ -946,24 +1437,25 @@ internal fun M3EMemoryListPage(
         }
         item(key = "add_save") {
             SettingsRowFrame(index = 2, motion = motion) {
-                Card(
+                FilledTonalButton(
                     onClick = {
                         focusManager.clearFocus()
                         submitNew()
                     },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    contentPadding = SettingsLayout.RowContentPadding,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
                     modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_action_save),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                    label = {
+                        Text(
+                            text = stringResource(R.string.settings_memory_add),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    },
+                )
             }
         }
         if (feedback != null) {
@@ -1015,11 +1507,12 @@ internal fun M3EMemoryListPage(
                             )
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(34.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.errorContainer)
                                     .clickable(role = Role.Button) {
                                         if (onDeleteEntry(entry.id)) {
+                                            context.vibrateConfirm()
                                             entries = onLoadEntries()
                                             clearArmed = false
                                         }
@@ -1027,8 +1520,8 @@ internal fun M3EMemoryListPage(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "✕",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = stringResource(R.string.settings_memory_delete),
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                             }
@@ -1059,7 +1552,9 @@ internal fun M3EMemoryListPage(
                         modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
                     ) {
                         Text(
-                            text = if (clearArmed) "Confirm clear memory?" else "Clear memory",
+                            text = stringResource(
+                                if (clearArmed) R.string.settings_memory_clear_confirm else R.string.settings_memory_clear,
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (clearArmed) {
                                 MaterialTheme.colorScheme.onError

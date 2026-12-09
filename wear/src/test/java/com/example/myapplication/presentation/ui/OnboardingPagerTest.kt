@@ -130,7 +130,7 @@ class OnboardingPagerTest {
         assertEquals("轻触主键", OnboardingPager.Pages[1].title)
         assertEquals("单击恒为语音起录", OnboardingPager.Pages[1].description)
         assertEquals("上滑设置", OnboardingPager.Pages[2].title)
-        assertEquals("上滑越过 38dp 进设置", OnboardingPager.Pages[2].description)
+        assertEquals("上滑越过 28dp 进设置", OnboardingPager.Pages[2].description)
         assertEquals("横滑两翼", OnboardingPager.Pages[3].title)
         assertEquals("左翼打字，右翼开会话", OnboardingPager.Pages[3].description)
         assertEquals("滑动放行", OnboardingPager.Pages[4].title)
@@ -380,7 +380,7 @@ class OnboardingSourceGuardTest {
         val dots = TestSlices.slice(
             source,
             "private fun PageDots(",
-            "private fun GestureIllustration(",
+            "private fun ColorBlockCluster(",
             "dots"
         )
         assertTrue(
@@ -446,8 +446,8 @@ class OnboardingSourceGuardTest {
         val orb = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/BottomInteractiveBlock.kt")
         assertTrue(orb.contains("delay(340)"))
         assertTrue(orb.contains("onVoiceStopAndTrigger()"))
-        assertTrue(orb.contains("totalDeltaY < -38.dp.toPx()"))
-        assertTrue(orb.contains("abs(deltaX) > 22.dp.toPx()"))
+        assertTrue(orb.contains("totalDeltaY < -28.dp.toPx()"))
+        assertTrue(orb.contains("abs(deltaX) > 18.dp.toPx()"))
         assertTrue(orb.contains("onLeftKeyboardClick()"))
         assertTrue(orb.contains("onRightActionClick()"))
         assertTrue(orb.contains("ApprovalSliderLogic.isRejectTap"))

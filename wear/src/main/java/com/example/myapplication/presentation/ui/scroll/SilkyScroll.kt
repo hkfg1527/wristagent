@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,6 +114,32 @@ private object ScrollInputModeRegistry {
  * 表冠事件被 Activity 吞掉 —— 列表不动、光晕也永远停在 1.0。
  */
 @Composable
+fun Modifier.trackScrollInputMode(): Modifier {
+    val view = LocalView.current
+    val modeState = remember(view) { ScrollInputModeRegistry.stateFor(view) }
+    LaunchedEffect(modeState) {
+        RotaryBus.events.collect {
+            modeState.value = ScrollInputMode.CROWN
+        }
+    }
+    return this
+        .pointerInput(modeState) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.any { it.pressed }) {
+                        modeState.value = ScrollInputMode.TOUCH
+                    }
+                }
+            }
+        }
+        .onPreRotaryScrollEvent {
+            modeState.value = ScrollInputMode.CROWN
+            false
+        }
+}
+
+@Composable
 fun Modifier.silkyRotary(state: TransformingLazyColumnState): Modifier {
     val rotaryFocus = remember { FocusRequester() }
     val view = LocalView.current
@@ -188,6 +214,7 @@ fun circleFitScale(
 fun CircleFit(
     modifier: Modifier = Modifier,
     minScale: Float = 0.76f,
+    onScaleSampled: ((scale: Float, normDist: Float) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val cfg = LocalConfiguration.current
@@ -217,6 +244,21 @@ fun CircleFit(
                 if (coords.size.height > 0) {
                     top = pos.y
                     bottom = pos.y + coords.size.height
+                    val centerY = (top + bottom) / 2f
+                    val scale = listScaleForMode(
+                        centerY = centerY,
+                        viewportHeight = screenH,
+                        mode = modeState.value,
+                        crownWeight = crownWeight.value,
+                        touchMinEdgeScale = 0.84f,
+                        crownMinScale = minOf(0.74f, minScale),
+                    )
+                    val normDist = if (screenH > 0f) {
+                        (abs(centerY - screenH / 2f) / (screenH / 2f)).coerceIn(0f, 1f)
+                    } else {
+                        1f
+                    }
+                    onScaleSampled?.invoke(scale, normDist)
                 }
             }
             .graphicsLayer {
@@ -470,9 +512,9 @@ fun Modifier.silkyEdgeFade(distance: () -> Float, motion: SilkyMotion): Modifier
 
 /** 一行的完整装饰：上报边缘距离 → 边缘淡出 → 入场位移。 */
 @Composable
-fun Modifier.silkyRow(index: Int, motion: SilkyMotion): Modifier {
+fun Modifier.silkyRow(index: Int, motion: SilkyMotion, playEnter: Boolean = true): Modifier {
     val distance = remember { mutableFloatStateOf(0f) }
-    val progress = rememberEnterProgress(index, motion)
+    val progress = if (playEnter) rememberEnterProgress(index, motion) else 1f
     return this
         .reportEdgeDistance(distance)
         .silkyEdgeFade({ distance.floatValue }, motion)

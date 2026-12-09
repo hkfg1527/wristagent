@@ -37,18 +37,16 @@ object MetaballFieldMath {
     const val SETTLED_EPSILON = 0.005f
     const val REVERSE_MERGE_ENTER_PROGRESS = 0.88f
     const val REVERSE_MERGE_EXIT_PROGRESS = 0.12f
-    /** 平滑系数比例：必须 >= 1.0×主球半径，真机上才有一整段可辨的液态桥（旧值 0.72 只有 1~2 帧）。 */
-    private const val SMOOTH_K_RATIO = 1.34f
-    private const val REVERSE_MERGE_SMOOTH_K_RATIO = 1.30f
-    private const val MAX_STRETCH_SHRINK = 0.06f
-    private const val MAX_IMPACT_SWELL = 0.07f
+    /** 平滑系数比例：收紧至 0.82× 主球半径，拉丝颈部纤细利落且不断层，绝不糊成臃肿大球。 */
+    private const val SMOOTH_K_RATIO = 0.82f
+    private const val REVERSE_MERGE_SMOOTH_K_RATIO = 0.85f
+    private const val MAX_STRETCH_SHRINK = 0.05f
+    private const val MAX_IMPACT_SWELL = 0.06f
 
     /**
-     * 两翼起飞时的视觉尺度：0.86f -> 1.0f，平移为主、轻微放大。
-     *
-     * 旧实现从 0.45 倍（配合 alpha）淡入，观感是"两个小球凭空变大"，而不是"液滴从主球滑出"。
+     * 两翼起飞时的视觉尺度：0.88f -> 1.0f，以左右平移为主、轻微放大，展现丝滑滑出感。
      */
-    const val WING_SCALE_START = 0.86f
+    const val WING_SCALE_START = 0.88f
 
     /** 翼进度 -> 视觉尺度：位移吃弹性，尺度只做轻微放大（单调、两端夹取）。 */
     fun wingScaleOf(progress: Float): Float =

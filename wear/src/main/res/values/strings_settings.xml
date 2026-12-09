@@ -352,4 +352,14 @@
     <string name="settings_memory_clear">Clear memory</string>
     <string name="settings_memory_clear_confirm">Confirm clear?</string>
     <string name="settings_memory_delete">Del</string>
+    <string name="settings_provider_add_from_current">Save current as provider</string>
+    <string name="settings_provider_name_hint">Provider name</string>
+    <string name="settings_provider_delete">Delete</string>
+    <string name="settings_provider_limit_reached">Up to 5 profiles supported</string>
+    <string name="settings_memory_duplicate_or_full">Duplicate or full</string>
+    <string name="settings_model_hub_picker">Models</string>
+    <string name="settings_model_hub_tuning">Active model options</string>
+    <string name="settings_model_fetch_now">Refresh remote models</string>
+    <string name="settings_model_fetching">Fetching…</string>
+    <string name="settings_model_global_badge">Global</string>
 </resources>

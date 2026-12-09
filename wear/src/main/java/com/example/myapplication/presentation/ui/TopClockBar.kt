@@ -23,8 +23,8 @@ import java.util.Locale
 /** 弧心角度：0° 为 3 点钟方向、角度顺时针递增，270° 即屏幕正上方。 */
 private const val CLOCK_ANCHOR_DEGREES = 270f
 
-/** 时钟可用弧长上限：正上方 ±60°（合计 120°），保证文字绝不铺到圆屏两侧被裁。 */
-private const val CLOCK_MAX_SWEEP_DEGREES = 120f
+/** 时钟可用弧长上限：正上方 ±64°（合计 128°），留足顶部字形余量绝不被圆边裁切。 */
+private const val CLOCK_MAX_SWEEP_DEGREES = 128f
 
 /** 时钟走官方弧形字阶 arcMedium，不再对某个字号做乘法缩放。 */
 
@@ -68,16 +68,15 @@ fun TopClockBar(
         curvedText(
             text = timeText,
             modifier = CurvedModifier.padding(
-                outer = Wear.Space.Sm,
+                outer = Wear.Space.Xs,
                 inner = 0.dp,
                 before = 0.dp,
                 after = 0.dp
             ),
             maxSweepAngle = CLOCK_MAX_SWEEP_DEGREES,
             // 默认角向（Normal）即为贴合顶缘的 ∩ 弧：两端下垂、中间最高，且字形正立
-            // 时钟比行标题暗一档（黑底 9.79:1）：19.57:1 的纯白会和主键白形成两个焦点
+            // 时钟比行标题暗一档：高对比次色读得清且不过分压暗列表顶部
             color = Wear.Palette.TextSecondary,
-            // 字号/字重取自主题注入的官方弧形字阶（Typography.arcMedium），不再本地缩放
             fontSize = arcStyle.fontSize,
             fontWeight = arcStyle.fontWeight
         )

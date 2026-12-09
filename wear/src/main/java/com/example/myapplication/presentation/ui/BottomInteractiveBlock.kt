@@ -503,7 +503,7 @@ fun BottomInteractiveBlock(
                         // 旧写法是"只要 |dx| >= |dy| 就 consume"，于是真手指在副键上按一下、
                         // 带 2~4px 抖动也会被这里吃掉 → 副键的 clickable 被取消 → **点不开**
                         // （0.0.0.288 实测：合成完美点击 6/6 成功，带 4px 抖动 0/4 成功）。
-                        if (abs(deltaX) > 22.dp.toPx() && abs(deltaX) > abs(deltaY) * 1.4f) {
+                        if (abs(deltaX) > 18.dp.toPx() && abs(deltaX) > abs(deltaY) * 1.35f) {
                             isHorizontalDrag = true
                         }
                         if (isHorizontalDrag) change.consume()
@@ -650,6 +650,8 @@ fun BottomInteractiveBlock(
             val orbIdleColor = Wear.Palette.Orb
             val orbRecordingColor = Wear.Palette.TextPrimary
             val orbGlowColor = lerp(orbIdleColor, Wear.Accent, 0.22f)
+            val collapsedPillColor = androidx.wear.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
+            val collapsedBorderColor = androidx.wear.compose.material3.MaterialTheme.colorScheme.primary
             Box(
                 modifier = Modifier
                     .size(touchWidth, touchHeight)
@@ -687,7 +689,7 @@ fun BottomInteractiveBlock(
                                         onVoiceStopAndTrigger()
                                     } else if (isDraggingY) {
                                         val totalDeltaY = change.position.y - startY
-                                        if (totalDeltaY < -38.dp.toPx()) {
+                                        if (totalDeltaY < -28.dp.toPx()) {
                                             onSwipeUpSettings() // 触发跟手上滑进入设置
                                         }
                                     } else if (isDraggingX) {
@@ -728,10 +730,10 @@ fun BottomInteractiveBlock(
                                     longPressJob.cancel()
                                 }
                                 if (!isDraggingX && !isDraggingY && !isLongPressActive) {
-                                    if (abs(deltaX) > 22.dp.toPx() && abs(deltaX) > abs(deltaY) * 1.4f) {
+                                    if (abs(deltaX) > 18.dp.toPx() && abs(deltaX) > abs(deltaY) * 1.35f) {
                                         isDraggingX = true
                                         longPressJob.cancel()
-                                    } else if (deltaY < -32.dp.toPx() && abs(deltaY) > abs(deltaX) * 1.4f) {
+                                    } else if (deltaY < -28.dp.toPx() && abs(deltaY) > abs(deltaX) * 1.35f) {
                                         isDraggingY = true
                                         longPressJob.cancel()
                                     }
@@ -743,28 +745,29 @@ fun BottomInteractiveBlock(
             ) {
                 Box(
                     modifier = Modifier
-                        // scale 在绘制阶段读：orbScaleAnim 与受击微弹都不再触发组合重组
+                        // scale 在绘制阶段读：orbScaleAnim、受击微弹与底栏容器变形均零重组
                         .graphicsLayer {
                             val impact = MetaballFieldMath.orbImpactScale(orbImpact.value)
                             scaleX = orbScaleAnim.value * impact
                             scaleY = orbScaleAnim.value * impact
+                            // 收起态时平稳下沉对齐贴底导航槽
+                            translationY = (1f - collapseProgressRaw) * 10.dp.toPx()
                         }
                         .size(keyWidth, keyHeight)
-                        // 收起态（collapseFraction→0）由 ChatScreen 画贴底弧线，这里的实心块淡出，只保留热区
                         .shadow(elevation = 8.dp * collapseFraction, shape = RoundedCornerShape(keyCorner))
                         .clip(RoundedCornerShape(keyCorner))
-                        // 静息用 Orb（暗于正文），只有「此刻在录」才提亮到正文白：亮 = 现在可以动作。
-                        // 熔球过渡期实心面自动让位（WingLiquidMotion.solidAlpha），由 shader 全权渲染液态融合；
-                        // 珠面再加一层极轻的莫奈强调色高光，避免"死白贴片"。
+                        // 统一容器变形：52dp 球面 ↔ 贴底胶囊导航栏连续过渡（底色/描边/半径同一时间线插值）
                         .drawBehind {
                             val progress = max(wingLeftProgress.value, wingRightProgress.value)
                             val solid = WingLiquidMotion.solidAlpha(progress)
                             if (solid <= 0.01f) return@drawBehind
                             val cornerPx = keyCorner.toPx()
                             val corner = CornerRadius(cornerPx, cornerPx)
-                            val baseColor = if (isRecordingMode) orbRecordingColor else orbIdleColor
+                            val orbBaseColor = if (isRecordingMode) orbRecordingColor else orbIdleColor
+                            val blendedFill = lerp(collapsedPillColor, orbBaseColor, collapseFraction)
+                            val fillAlpha = (0.86f + 0.14f * collapseFraction) * solid
                             drawRoundRect(
-                                color = baseColor.copy(alpha = collapseFraction * solid),
+                                color = blendedFill.copy(alpha = fillAlpha),
                                 cornerRadius = corner
                             )
                             drawRoundRect(
@@ -778,6 +781,14 @@ fun BottomInteractiveBlock(
                                 ),
                                 cornerRadius = corner
                             )
+                            val borderAlpha = ((1f - collapseFraction) * 0.65f) * solid
+                            if (borderAlpha > 0.01f) {
+                                drawRoundRect(
+                                    color = collapsedBorderColor.copy(alpha = borderAlpha),
+                                    cornerRadius = corner,
+                                    style = Stroke(width = 1.2.dp.toPx())
+                                )
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {

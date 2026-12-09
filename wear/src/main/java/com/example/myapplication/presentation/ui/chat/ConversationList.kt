@@ -13,16 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.R
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
@@ -48,6 +46,11 @@ import com.example.myapplication.presentation.ui.chat.CapsuleExpansion
 import com.example.myapplication.presentation.ui.chat.CapsuleKeys
 import com.example.myapplication.presentation.ui.components.Tone
 import com.example.myapplication.presentation.ui.components.WearBanner
+import com.example.myapplication.presentation.ui.scroll.CircleFit
+import com.example.myapplication.presentation.ui.scroll.SilkyMotions
+import com.example.myapplication.presentation.ui.scroll.reportEdgeDistance
+import com.example.myapplication.presentation.ui.scroll.silkyEdgeFade
+import com.example.myapplication.presentation.ui.scroll.trackScrollInputMode
 import com.example.myapplication.presentation.ui.theme.Wear
 
 /** 连续列表：同说话者相邻两条的相接缝。
@@ -56,12 +59,6 @@ private val GroupSeamDp = 2.dp
 
 /** 跨组的常规间距（与原先的 Space.Sm 一致：2dp + 10dp = 12dp）。 */
 private val GroupGapDp = 10.dp
-
-/**
- * 顶部时钟带遮罩色：不是纯黑，留约 14% 透明让内容隐约透出（用户要求"别那么黑"）。
- * DstIn 混合下 alpha 决定"抹掉多少"，0.86 即保留 14%。
- */
-private val MatMaskColor = Wear.Palette.Bg.copy(alpha = 0.86f)
 
 /** 列表条目 key：用户气泡用 block id，助手回合用回合 key，保证滚动位置稳定。 */
 internal fun itemKeyOf(item: RenderableConversationItem): String = when (item) {
@@ -297,65 +294,29 @@ internal fun ConversationListScaffold(
         userScrollEnabled = userScrollEnabled,
         // 显式钉死连续衰减惯性，不吃库默认值（默认随时可能随版本改成吸附）
         flingBehavior = ScrollableDefaults.flingBehavior(),
-        // autoCentering = null：默认 AutoCenteringParams 会为 itemIndex 预留顶部空间，
-        // 本项目曾写死 itemIndex = 0，于是"第 0 项能滚到圆心"变成滚动锚点 —— 每轮新消息到达后
-        // 视图被拉回列表开头，新内容落在视口外。关掉后位置控制完全交给"最后一条居中"逻辑。
+        // 关闭库默认固定 EdgeScaling，交由每行 CircleFit + CrownFlare 执行触摸/表冠双模曲线与表冠微展
+        scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 1f, edgeAlpha = 1f),
+        // autoCentering = null：自由滚动位置由用户接管，不再强行锚回第 0 项
         autoCentering = null,
         // 关掉库内建的 rotary：表冠由下方 Modifier.rotaryScrollable 显式接管，焦点请求器留在调用方手里
         // （库内建那条走 requestFocusOnHierarchyActive，与"由调用方 requester 抢焦点"不能混用）；
         // 系统拉伸越界同样关掉，越界手感统一走 graphicsLayer。
         rotaryScrollableBehavior = null,
         overscrollEffect = null,
-        // top 必须让开顶部曲面时钟：14dp 时首条卡片会直接压到时钟上（真表 192dp 屏上尤其明显）；
-        // 取 TopContentInset(34dp) + Space.Md(12dp) = 46dp，既在时钟下方、又只让掉一点点高度。
-        // bottom 让最后一项能滚到圆屏中心（见 Wear.Size.ListCenterReach）
+        // top 给顶部曲面时钟留足清晰空间（TopContentInset + Space.Sm），不做黑色透明矩形硬切
         contentPadding = PaddingValues(
-            top = Wear.Size.TopContentInset + Wear.Space.Md,
+            top = Wear.Size.TopContentInset + Wear.Space.Sm,
             bottom = Wear.Size.ListCenterReach
         ),
         modifier = modifier
             .fillMaxSize()
-            // 审批沉浸：整列正文退到 35% 并轻度模糊（只糊列表图层，点阵画布保持清晰）；
-            // 图层被缓存，模糊只在列表内容真正变化时重算，不是每帧全屏后处理
+            // 审批沉浸：整列正文退到 35% 并轻度模糊（只糊列表图层，点阵画布保持清晰）
             .graphicsLayer {
                 alpha = listAlpha
                 renderEffect = if (isApprovalFocus) listBlurEffect else null
                 if (emptyStateLiftActive) translationY = -emptyStateLiftPx
             }
-            // 边缘淡出：DstIn 必须落在离屏图层里，否则会把下方已画的点阵一起抹掉。
-            // 顶部渐隐必须盖住整个曲面时钟带（TopContentInset=34dp），
-            // 否则长回复向上滚动时正文会从时钟底下穿出来、和 "22:57" 叠字（真表 192dp 屏上尤其明显）；
-            // 底部只需让开一点点，给底栏留白的边缘收口。
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            // drawWithCache 只在**尺寸变化**时重建渐变，滚动时直接复用同一个 Brush。
-            // 原来放在 drawWithContent 里，等于每次重绘都 new 一个 verticalGradient（滚动时每帧一次）。
-            .drawWithCache {
-                val clockBandPx = Wear.Size.TopContentInset.toPx()   // 34dp：曲面时钟占的高度
-                val rampPx = 8.dp.toPx()                              // 收口用得很短，避免"半透明半可见"
-                val bottomEdgePx = 14.dp.toPx()
-                val heightPx = size.height
-                val brush = if (heightPx > clockBandPx + bottomEdgePx) {
-                    // 不是从 0 线性拉到 34dp（那样这段里只是半透明、字仍可见），
-                    // 而是"先整段抹干净，最后 8dp 快速收口"，这样正文绝不会压在时钟上。
-                    val solidUntilPx = (clockBandPx - rampPx).coerceAtLeast(0f)
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        (solidUntilPx / heightPx).coerceIn(0f, 1f) to Color.Transparent,
-                        // 不再 100% 抹黑：留约 14% 透出，让时钟带里能隐约看到内容而不是一块死黑
-                        (clockBandPx / heightPx).coerceIn(0f, 1f) to MatMaskColor,
-                        ((heightPx - bottomEdgePx) / heightPx).coerceIn(0f, 1f) to MatMaskColor,
-                        1f to Color.Transparent
-                    )
-                } else {
-                    null
-                }
-                onDrawWithContent {
-                    drawContent()
-                    if (brush != null) {
-                        drawRect(brush = brush, blendMode = BlendMode.DstIn)
-                    }
-                }
-            }
+            .trackScrollInputMode()
             .padding(horizontal = horizontalPaddingDp)
             // 官方 M3E 表冠：刻度→位移、松手惯性(RotaryFlingHandler + RotaryVelocityTracker)、
             // 平台触感(RotaryHapticsType.ScrollTick)全部由 behavior 提供，不再自造增益与震动阈值。
@@ -390,12 +351,22 @@ internal fun ConversationListScaffold(
             // 组内相接 2dp；跨组补到常规 12dp。两条规则只在这里生效，别处不用知道分组细节。
             val continuesGroup = item is RenderableConversationItem.AssistantTurn &&
                 items.getOrNull(index + 1) is RenderableConversationItem.AssistantTurn
-            AnimatedMessageCard(
-                key = itemKey,
-                enterAnimated = itemKey in entrancePendingKeys,
-                modifier = Modifier.padding(bottom = if (continuesGroup) 0.dp else GroupGapDp)
+            val edgeDistance = remember { mutableFloatStateOf(0f) }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .reportEdgeDistance(edgeDistance)
+                    .silkyEdgeFade({ edgeDistance.floatValue }, SilkyMotions.M3e)
             ) {
-                renderItem(index, item, hasUserPrompt)
+                CircleFit(minScale = SilkyMotions.M3e.edgeScaleMin) {
+                    AnimatedMessageCard(
+                        key = itemKey,
+                        enterAnimated = itemKey in entrancePendingKeys,
+                        modifier = Modifier.padding(bottom = if (continuesGroup) 0.dp else GroupGapDp)
+                    ) {
+                        renderItem(index, item, hasUserPrompt)
+                    }
+                }
             }
         }
 

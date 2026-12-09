@@ -35,6 +35,7 @@ import com.example.myapplication.presentation.ui.settings.SettingsSectionId
 /** 页面切换的淡入淡出时长（与设置页原先的遮罩节奏一致）。 */
 import androidx.compose.runtime.CompositionLocalProvider
 import com.example.myapplication.presentation.ui.theme.Wear
+import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
 import com.example.myapplication.voice.AudioRecordWavCapture
 import com.example.myapplication.voice.VoiceAsrGateway
 import com.example.myapplication.voice.VoiceInputManager
@@ -108,6 +109,7 @@ fun WearAgentApp(
             preferences.animationsEnabled
         }
     ) {
+        WearMaterialTheme {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -193,6 +195,7 @@ fun WearAgentApp(
                     }
                 }
             }
+        }
         }
         }
     }

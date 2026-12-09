@@ -978,7 +978,11 @@
     paint();
 
     addBtn.addEventListener('click', function () {
-      work.push(listBlank(row));
+      var nextItem = listBlank(row);
+      if (row.id === 'providerProfiles' && nextItem && typeof nextItem === 'object' && !String(nextItem.name || '').trim()) {
+        nextItem.name = '供应商 ' + (work.length + 1);
+      }
+      work.push(nextItem);
       paint(work.length - 1);
       commit();
     });

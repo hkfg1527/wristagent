@@ -11,7 +11,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.example.myapplication.R
 import com.example.myapplication.agent.AgentPreferences
+import com.example.myapplication.agent.SettingsChangeBus
 import com.example.myapplication.appearance.SettingsStyle
+import com.example.myapplication.presentation.ui.theme.MonetAccent
 import com.example.myapplication.presentation.ui.theme.Wear
 import kotlin.math.abs
 
@@ -172,23 +174,28 @@ internal object AppearanceBootstrap {
 fun applyFontScaleTier(context: Context, tier: FontScaleTier) {
     WearAppearance.fontScale = tier.scale
     AppearanceStore.of(context).saveFontScale(tier.scale)
+    SettingsChangeBus.bump()
 }
 
 /** 强调色写入：同上。 */
 fun applyAccentPreset(context: Context, preset: AccentPreset) {
     WearAppearance.accentOverride = preset.color
     AppearanceStore.of(context).saveAccent(preset.color)
+    SettingsChangeBus.bump()
 }
 
 /** 清除显式强调色覆盖，回到默认动态取色（Monet）。 */
 fun clearAccentOverride(context: Context) {
     WearAppearance.accentOverride = null
     AppearanceStore.of(context).clearAccent()
+    MonetAccent.invalidate()
+    SettingsChangeBus.bump()
 }
 
-/** 切换到系统/表盘动态取色（Monet）：清除显式预设覆盖。 */
+/** 切换到系统/表盘动态取色（Monet）：清除显式预设覆盖并立即重取系统动态色。 */
 fun applyMonetAccent(context: Context) {
     clearAccentOverride(context)
+    MonetAccent.refresh(context)
 }
 
 /**

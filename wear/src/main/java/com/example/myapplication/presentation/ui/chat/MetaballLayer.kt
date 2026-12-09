@@ -59,21 +59,16 @@ half4 main(float2 fragCoord) {
     float alpha = smoothstep(1.0, -1.0, dField);
     if (alpha <= 0.004) return half4(0.0);
 
-    // 只有"已经离开主球的那一段"才吃翼色：dOrb - dWings 为正说明此处离翼更近。
-    // 之前用 -0.25..0.55 的宽窗口，翼还叠在球心时就把整颗球混成深色，OLED 上直接糊成黑团。
-    float wingWeight = smoothstep(-uSmoothK * 0.16, uSmoothK * 0.40, dOrb - dWings);
-    // uWingColor 已经是"亮液色"（Kotlin 侧 MetaballLiquidTone.wingTone 给出），这里只补一点强调色，
-    // 保证液面亮度始终压得住黑底，不会把主球拉暗。
-    float4 activeWingTone = mix(uWingColor, uAccentColor, 0.22);
+    float wingWeight = smoothstep(-uSmoothK * 0.12, uSmoothK * 0.36, dOrb - dWings);
+    float4 activeWingTone = mix(uWingColor, uAccentColor, 0.24);
     float4 baseRgb = mix(uOrbColor, activeWingTone, wingWeight);
 
-    // 颈部、卫星珠与边缘轮廓提亮液态光泽：OLED 小屏下要能一眼读出"液滴被扯细、断桥、回吸"
-    float bridgeHighlight = smoothstep(uSmoothK * 0.95, 0.0, abs(dOrb - dWings));
-    float coreThread = smoothstep(6.0, 0.0, abs(dOrb - dWings));
-    float beadHighlight = smoothstep(18.0, 0.0, dBeads);
-    float rimGlow = smoothstep(4.6, 0.0, abs(dField)) * 0.46;
-    // 颈线用"强调色 -> 近白"的核心高光：OLED 上必须一眼能看出液滴被扯细
-    float accentMix = clamp(bridgeHighlight * 0.70 + coreThread * 0.45 + beadHighlight * 0.95 + rimGlow, 0.0, 1.0);
+    // 精悍纤细的液滴桥颈与轮廓微光，避免过宽光晕显得臃肿
+    float bridgeHighlight = smoothstep(uSmoothK * 0.72, 0.0, abs(dOrb - dWings));
+    float coreThread = smoothstep(4.2, 0.0, abs(dOrb - dWings));
+    float beadHighlight = smoothstep(14.0, 0.0, dBeads);
+    float rimGlow = smoothstep(3.4, 0.0, abs(dField)) * 0.40;
+    float accentMix = clamp(bridgeHighlight * 0.62 + coreThread * 0.42 + beadHighlight * 0.90 + rimGlow, 0.0, 1.0);
     float4 highlightTone = mix(uAccentColor, float4(1.0), 0.18 + 0.34 * coreThread);
     float4 rgb = mix(baseRgb, highlightTone, accentMix);
 

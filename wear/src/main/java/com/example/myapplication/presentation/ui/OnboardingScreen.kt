@@ -3,6 +3,7 @@ package com.example.myapplication.presentation.ui
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,21 +39,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.wear.compose.material3.MaterialTheme
 import com.example.myapplication.agent.AgentPreferences
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
 import com.example.myapplication.presentation.ui.settings.motionSpec
@@ -97,7 +95,7 @@ internal object OnboardingPager {
         ),
         OnboardingPage(
             title = "上滑设置",
-            description = "上滑越过 38dp 进设置"
+            description = "上滑越过 28dp 进设置"
         ),
         OnboardingPage(
             title = "横滑两翼",
@@ -372,11 +370,12 @@ fun OnboardingScreen(
                 .fillMaxSize()
                 .background(Wear.Palette.Bg)
         ) {
-            UnifiedMatrixCanvas(
+            // 突出点阵的新手引导主角场：随页次产生波纹/气流/左右展开脉冲
+            OnboardingMatrixBackdrop(
+                activePage = if (phase == OnboardingPhase.TUTORIAL) page else -1,
+                gridSpacingDp = preferences.matrixSpacingDp,
+                animationsEnabled = animationsEnabled,
                 modifier = Modifier.fillMaxSize(),
-                thinkingIntensity = if (phase == OnboardingPhase.TUTORIAL) 0.15f else 0.45f,
-                isRecordingVoice = false,
-                gridSpacingDp = preferences.matrixSpacingDp
             )
 
             AnimatedContent(
@@ -467,7 +466,7 @@ fun OnboardingScreen(
     }
 }
 
-/** 开场三幕剧场：四点汇聚 -> 底座/表针/进度弧形变 -> 真实初始化进表。 */
+/** 开场三幕剧场：高亮点阵汇聚 → M3E 莫奈几何色块拼合 → 真实初始化进度。 */
 @Composable
 private fun IntroTheaterBody(
     phase: OnboardingPhase,
@@ -476,8 +475,11 @@ private fun IntroTheaterBody(
     statusLabel: String,
     layout: OnboardingLayoutSpec
 ) {
-    val accent = Wear.Accent
-    val accentSoft = Wear.AccentSurface
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+    val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -493,106 +495,80 @@ private fun IntroTheaterBody(
             fun px(value: Float): Float = value * unit
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val center = Offset(cx, cy)
             val ringRadius = layout.frameRadiusDp * unit
-            val dotRadius = px(3.2f)
-            val dotColors = listOf(
-                accent,
-                Wear.Palette.Orb,
-                accent.copy(alpha = 0.72f),
-                Wear.Palette.TextSecondary
-            )
 
             when (phase) {
                 OnboardingPhase.DOTS_CONVERGE -> {
                     val t = OnboardingTimeline.convergeFactor(introProgress)
-                    val startSpread = ringRadius * 1.1f
-                    val endSpread = ringRadius * 0.42f
-                    val currentSpread = startSpread + (endSpread - startSpread) * t
-                    val startAngles = listOf(-135f, -45f, 45f, 135f)
-                    val endAngles = listOf(-90f, 0f, 90f, 180f)
+                    val spread = ringRadius * (0.95f - 0.56f * t)
+                    val blockColors = listOf(primary, primaryContainer, secondaryContainer, tertiaryContainer)
+                    val blockCorners = px(6f + 8f * t)
+                    val blockSize = px(12f + 10f * t)
+                    val angles = listOf(-135f, -45f, 45f, 135f)
                     for (i in 0 until 4) {
-                        val aDeg = startAngles[i] + (endAngles[i] - startAngles[i]) * t
-                        val aRad = (aDeg * PI / 180.0).toFloat()
-                        drawCircle(
-                            color = dotColors[i],
-                            radius = dotRadius,
-                            center = Offset(cx + cos(aRad) * currentSpread, cy + sin(aRad) * currentSpread)
+                        val rad = ((angles[i] + 45f * t) * PI / 180.0).toFloat()
+                        val bx = cx + cos(rad) * spread
+                        val by = cy + sin(rad) * spread
+                        drawRoundRect(
+                            color = blockColors[i].copy(alpha = 0.45f + 0.55f * t),
+                            topLeft = Offset(bx - blockSize / 2f, by - blockSize / 2f),
+                            size = Size(blockSize, blockSize),
+                            cornerRadius = CornerRadius(blockCorners, blockCorners),
                         )
                     }
                 }
 
                 OnboardingPhase.DIAL_MORPH -> {
                     val state = OnboardingTimeline.dialMorphState(introProgress)
-                    val orbitRadius = ringRadius * (0.42f + 0.32f * state.handFraction)
-                    drawArc(
-                        color = Wear.Palette.Border.copy(alpha = state.arcAlpha),
-                        startAngle = 35f,
-                        sweepAngle = 110f,
-                        useCenter = false,
-                        topLeft = Offset(cx - ringRadius, cy - ringRadius),
-                        size = Size(ringRadius * 2f, ringRadius * 2f),
-                        style = Stroke(width = px(1.75f), cap = StrokeCap.Round)
+                    val p = state.handFraction
+                    val baseSize = px(58f + 10f * p)
+                    drawRoundRect(
+                        color = surfaceHigh.copy(alpha = 0.72f + 0.22f * state.arcAlpha),
+                        topLeft = Offset(cx - baseSize / 2f, cy - baseSize / 2f),
+                        size = Size(baseSize, baseSize),
+                        cornerRadius = CornerRadius(px(18f + 10f * p), px(18f + 10f * p)),
                     )
-                    drawArc(
-                        color = accent.copy(alpha = state.arcAlpha),
-                        startAngle = -90f,
-                        sweepAngle = state.arcSweepDeg,
-                        useCenter = false,
-                        topLeft = Offset(cx - ringRadius * 0.84f, cy - ringRadius * 0.84f),
-                        size = Size(ringRadius * 1.68f, ringRadius * 1.68f),
-                        style = Stroke(width = px(2.5f), cap = StrokeCap.Round)
+                    val tileW = px(30f)
+                    val tileH = px(20f)
+                    val slide = px(12f * (1f - p))
+                    drawRoundRect(
+                        color = primaryContainer.copy(alpha = 0.92f),
+                        topLeft = Offset(cx - tileW / 2f - slide, cy - tileH - px(2f)),
+                        size = Size(tileW, tileH),
+                        cornerRadius = CornerRadius(px(10f), px(10f)),
                     )
-                    if (state.handFraction < 0.75f) {
-                        val dotFade = 1f - (state.handFraction / 0.75f)
-                        for (i in 0 until 4) {
-                            val aRad = ((state.orbitAngleDeg + i * 90f - 90f) * PI / 180.0).toFloat()
-                            drawCircle(
-                                color = dotColors[i].copy(alpha = dotFade),
-                                radius = dotRadius * (1f - 0.35f * state.handFraction),
-                                center = Offset(cx + cos(aRad) * orbitRadius, cy + sin(aRad) * orbitRadius)
-                            )
-                        }
-                    }
-                    if (state.handFraction > 0f) {
-                        drawWatchHands(
-                            center = center,
-                            hourRad = (state.hourAngleDeg * PI / 180.0).toFloat(),
-                            minuteRad = (state.minuteAngleDeg * PI / 180.0).toFloat(),
-                            hourLen = ringRadius * 0.44f * state.handFraction,
-                            minuteLen = ringRadius * 0.64f * state.handFraction,
-                            accent = accent,
-                            unit = unit
-                        )
-                    }
+                    drawRoundRect(
+                        color = tertiaryContainer.copy(alpha = 0.92f),
+                        topLeft = Offset(cx - tileW / 2f + slide, cy + px(2f)),
+                        size = Size(tileW, tileH),
+                        cornerRadius = CornerRadius(px(10f), px(10f)),
+                    )
+                    drawCircle(color = primary, radius = px(7f * (0.4f + 0.6f * p)), center = Offset(cx, cy))
                 }
 
                 OnboardingPhase.REAL_INIT, OnboardingPhase.TUTORIAL -> {
                     val p = initProgress.coerceIn(0f, 1f)
-                    val innerRadius = ringRadius * 0.84f
+                    val outerW = px(72f)
+                    val outerH = px(44f)
+                    drawRoundRect(
+                        color = surfaceHigh,
+                        topLeft = Offset(cx - outerW / 2f, cy - outerH / 2f),
+                        size = Size(outerW, outerH),
+                        cornerRadius = CornerRadius(px(22f), px(22f)),
+                    )
+                    val fillW = (outerW - px(8f)) * p
+                    if (fillW > 0f) {
+                        drawRoundRect(
+                            color = primaryContainer,
+                            topLeft = Offset(cx - outerW / 2f + px(4f), cy - outerH / 2f + px(4f)),
+                            size = Size(fillW, outerH - px(8f)),
+                            cornerRadius = CornerRadius(px(18f), px(18f)),
+                        )
+                    }
                     drawCircle(
-                        color = accentSoft,
-                        radius = ringRadius,
-                        center = center,
-                        style = Stroke(width = px(1.5f))
-                    )
-                    drawArc(
-                        color = accent,
-                        startAngle = -90f,
-                        sweepAngle = 210f + 150f * p,
-                        useCenter = false,
-                        topLeft = Offset(cx - innerRadius, cy - innerRadius),
-                        size = Size(innerRadius * 2f, innerRadius * 2f),
-                        style = Stroke(width = px(2.75f), cap = StrokeCap.Round)
-                    )
-                    drawWatchHands(
-                        center = center,
-                        hourRad = (-48f * PI / 180.0).toFloat(),
-                        minuteRad = ((58f + 360f * p) * PI / 180.0).toFloat(),
-                        hourLen = ringRadius * 0.44f,
-                        minuteLen = ringRadius * 0.64f,
-                        accent = accent,
-                        unit = unit
+                        color = primary,
+                        radius = px(8f),
+                        center = Offset(cx - outerW / 2f + px(14f) + (outerW - px(28f)) * p, cy),
                     )
                 }
             }
@@ -625,30 +601,90 @@ private fun IntroTheaterBody(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWatchHands(
-    center: Offset,
-    hourRad: Float,
-    minuteRad: Float,
-    hourLen: Float,
-    minuteLen: Float,
-    accent: androidx.compose.ui.graphics.Color,
-    unit: Float
+@Composable
+private fun OnboardingMatrixBackdrop(
+    activePage: Int,
+    gridSpacingDp: Float,
+    animationsEnabled: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    drawLine(
-        color = Wear.Palette.Orb,
-        start = center,
-        end = Offset(center.x + cos(hourRad) * hourLen, center.y + sin(hourRad) * hourLen),
-        strokeWidth = 2.6f * unit,
-        cap = StrokeCap.Round
-    )
-    drawLine(
-        color = accent,
-        start = center,
-        end = Offset(center.x + cos(minuteRad) * minuteLen, center.y + sin(minuteRad) * minuteLen),
-        strokeWidth = 2.0f * unit,
-        cap = StrokeCap.Round
-    )
-    drawCircle(color = Wear.Palette.Orb, radius = 2.5f * unit, center = center)
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val waveAnim = remember(activePage) { Animatable(0f) }
+    LaunchedEffect(activePage, animationsEnabled) {
+        if (!animationsEnabled) {
+            waveAnim.snapTo(0.45f)
+        } else {
+            waveAnim.snapTo(0f)
+            waveAnim.animateTo(
+                targetValue = 0.55f,
+                animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+    val infinitePhase = waveAnim.value
+
+    Canvas(modifier = modifier) {
+        val spacing = gridSpacingDp.coerceIn(10f, 18f).dp.toPx()
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val maxR = size.minDimension / 2f - 4.dp.toPx()
+        val baseDotR = 1.6.dp.toPx()
+        val cols = (size.width / spacing).toInt() + 1
+        val rows = (size.height / spacing).toInt() + 1
+        val xStart = cx - (cols / 2) * spacing
+        val yStart = cy - (rows / 2) * spacing
+
+        for (row in 0..rows) {
+            val y = yStart + row * spacing
+            for (col in 0..cols) {
+                val x = xStart + col * spacing
+                val dx = x - cx
+                val dy = y - cy
+                val dist = sqrt(dx * dx + dy * dy)
+                if (dist > maxR) continue
+
+                val edgeFade = (1f - (dist / maxR) * 0.65f).coerceIn(0.15f, 1f)
+                val normX = dx / maxR
+                val normY = dy / maxR
+                val wave = when (activePage) {
+                    0, 1 -> {
+                        val ringDist = abs((dist / maxR) - infinitePhase)
+                        (1f - (ringDist / 0.26f)).coerceIn(0f, 1f)
+                    }
+                    2 -> {
+                        val focusY = 0.6f - infinitePhase * 1.3f
+                        val band = abs(normY - focusY)
+                        if (abs(normX) < 0.35f) (1f - band / 0.25f).coerceIn(0f, 1f) else 0f
+                    }
+                    3 -> {
+                        val lateralWave = abs(abs(normX) - infinitePhase * 0.85f)
+                        if (abs(normY - 0.15f) < 0.30f) (1f - lateralWave / 0.24f).coerceIn(0f, 1f) else 0f
+                    }
+                    4 -> {
+                        val sweepX = 0.7f - infinitePhase * 1.4f
+                        (1f - abs(normX - sweepX) / 0.25f).coerceIn(0f, 1f)
+                    }
+                    else -> {
+                        val pulse = 0.5f + 0.5f * sin((infinitePhase * 2f * PI + (row + col) * 0.4).toFloat())
+                        pulse * 0.65f
+                    }
+                }
+                val highlightTone = when {
+                    activePage == 2 || activePage == 3 -> lerp(primary, secondary, 0.35f)
+                    activePage == 4 -> tertiary
+                    else -> primary
+                }
+                val dotColor = lerp(Wear.Palette.TextMuted.copy(alpha = 0.42f), highlightTone, wave)
+                drawCircle(
+                    color = dotColor.copy(alpha = (0.28f + 0.68f * wave) * edgeFade),
+                    radius = baseDotR * (1f + 0.95f * wave),
+                    center = Offset(x, y),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -679,21 +715,24 @@ private fun IntroSkipFooter(layout: OnboardingLayoutSpec, onSkip: () -> Unit) {
     }
 }
 
-/** 单页正文：示意图形 + 标题 + 说明。 */
+/** 单页正文：几何色块拼接舞台 + 精简标题与说明。 */
 @Composable
 private fun PageBody(page: Int, layout: OnboardingLayoutSpec) {
     val copy = OnboardingPager.Pages[page]
     Column(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        GestureIllustration(page = page, layout = layout)
+        ColorBlockCluster(page = page, layout = layout)
         // 宽高都钉死成几何表里的数值：排版实测高矮与"落在圆周内"的判据是同一组数字
         BasicText(
             text = copy.title,
             modifier = Modifier
                 .width(layout.titleWidthDp.dp)
                 .height(layout.titleLineDp.dp),
-            style = Wear.TextTitle.copy(textAlign = TextAlign.Center),
+            style = Wear.TextTitle.copy(
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -714,7 +753,7 @@ private fun PageBody(page: Int, layout: OnboardingLayoutSpec) {
 }
 
 /**
- * 页脚：[跳过] …… [继续/开始]，左右分置、中段留空。
+ * 页脚：[跳过] …… [继续/开始]，采用 Material You 莫奈主键色块胶囊。
  */
 @Composable
 private fun OnboardingFooter(
@@ -723,6 +762,9 @@ private fun OnboardingFooter(
     onSkip: () -> Unit,
     onAction: () -> Unit
 ) {
+    val pillBg = MaterialTheme.colorScheme.primary
+    val pillFg = MaterialTheme.colorScheme.onPrimary
+    val skipBg = MaterialTheme.colorScheme.surfaceContainerHigh
     Row(
         modifier = Modifier
             .width(layout.footerWidthDp.dp)
@@ -737,6 +779,7 @@ private fun OnboardingFooter(
                     .width(layout.skipWidthDp.dp)
                     .fillMaxHeight()
                     .clip(CircleShape)
+                    .background(skipBg.copy(alpha = 0.65f))
                     .clickable(onClickLabel = skipLabel, role = Role.Button, onClick = onSkip)
                     .semantics { contentDescription = skipLabel },
                 contentAlignment = Alignment.Center
@@ -766,12 +809,15 @@ private fun OnboardingFooter(
                     .width(layout.actionWidthDp.dp)
                     .height(Wear.Size.ChipHeight)
                     .clip(RoundedCornerShape(Wear.Radius.Pill))
-                    .background(Wear.Palette.Orb),
+                    .background(pillBg),
                 contentAlignment = Alignment.Center
             ) {
                 BasicText(
                     text = actionLabel,
-                    style = Wear.TextCaption.copy(color = Wear.Palette.Bg),
+                    style = Wear.TextCaption.copy(
+                        color = pillFg,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                     maxLines = 1
                 )
             }
@@ -780,11 +826,11 @@ private fun OnboardingFooter(
 }
 
 /**
- * 五个页码点：只有当前页点亮，未点亮的一档仍取最暗可读色。
+ * 五个页码点：只有当前页点亮，与点阵几何语言统一。
  */
 @Composable
 private fun PageDots(page: Int, layout: OnboardingLayoutSpec) {
-    val accent = Wear.Accent
+    val activeColor = MaterialTheme.colorScheme.primary
     Row(
         modifier = Modifier
             .width(layout.dotsWidthDp.dp)
@@ -796,16 +842,13 @@ private fun PageDots(page: Int, layout: OnboardingLayoutSpec) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         repeat(OnboardingPager.PageCount) { index ->
+            val active = OnboardingPager.isDotActive(index, page)
             Box(
                 modifier = Modifier
                     .size(OnboardingGeometry.DotSizeDp.dp)
                     .clip(CircleShape)
                     .background(
-                        if (OnboardingPager.isDotActive(index, page)) {
-                            accent
-                        } else {
-                            Wear.Palette.TextMuted
-                        }
+                        if (active) activeColor else Wear.Palette.TextMuted
                     )
             )
         }
@@ -813,12 +856,16 @@ private fun PageDots(page: Int, layout: OnboardingLayoutSpec) {
 }
 
 /**
- * 五页共用等比缩放到当前屏画布的外环与方位点；每次切入单发轻动效演练当前手势，完成后落定可读终态。
+ * M3E 几何色块拼接动画舞台：以莫奈多色阶圆角块、胶囊与圆球的位移/拼合动画直接呈现手势意图，
+ * 取代旧版单调的纯线框演示。
  */
 @Composable
-private fun GestureIllustration(page: Int, layout: OnboardingLayoutSpec) {
-    val accent = Wear.Accent
-    val accentSurface = Wear.AccentSurface
+private fun ColorBlockCluster(page: Int, layout: OnboardingLayoutSpec) {
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+    val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val animationsEnabled = LocalAnimationsEnabled.current
     val demoProgress = remember(page) { Animatable(if (animationsEnabled) 0f else 1f) }
 
@@ -827,258 +874,134 @@ private fun GestureIllustration(page: Int, layout: OnboardingLayoutSpec) {
             demoProgress.snapTo(1f)
         } else {
             demoProgress.snapTo(0f)
-            val spec = if (page == 2 || page == 3) {
-                M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
-            } else {
-                tween(durationMillis = OnboardingTimeline.GESTURE_DEMO_MS)
-            }
-            demoProgress.animateTo(1f, animationSpec = spec)
+            demoProgress.animateTo(
+                1f,
+                animationSpec = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement),
+            )
         }
     }
 
     val p = demoProgress.value
+    val pClamped = p.coerceIn(0f, 1f)
     Canvas(
         modifier = Modifier
             .size(layout.illustrationDp.dp)
             .semantics { contentDescription = OnboardingPager.Pages[page].title }
     ) {
-        // 以 96dp 基准缩放，保障小屏(56dp)与大屏(96dp)线条、触点几何等比收束不溢画布
         val unit = size.minDimension / OnboardingGeometry.IllustrationDp
         val cx = size.width / 2f
         val cy = size.height / 2f
         fun px(value: Float): Float = value * unit
-        val center = Offset(cx, cy)
-        val frameRadius = px(OnboardingGeometry.FrameRadiusDp)
-
-        drawCircle(
-            color = Wear.Palette.Border,
-            radius = frameRadius,
-            center = center,
-            style = Stroke(width = px(1.5f))
-        )
-        val anchors = listOf(
-            Offset(cx, cy - frameRadius),
-            Offset(cx + frameRadius, cy),
-            Offset(cx, cy + frameRadius),
-            Offset(cx - frameRadius, cy)
-        )
-        anchors.forEachIndexed { index, anchor ->
-            drawCircle(
-                color = if (index == page % anchors.size) accent else Wear.Palette.TextMuted,
-                radius = px(if (index == page % anchors.size) 2.5f else 1.75f),
-                center = anchor
-            )
-        }
 
         when (page) {
-            // 持续按压：进度弧沿外环扫出 285°，键内三段波形随进场稳定落位。
             0 -> {
-                val orbRadius = px(22f)
-                val progressRadius = px(33f)
-                val sweep = (60f + 225f * p.coerceIn(0f, 1f)).coerceAtMost(285f)
-                drawArc(
-                    color = accent,
-                    startAngle = -90f,
-                    sweepAngle = sweep,
-                    useCenter = false,
-                    topLeft = Offset(cx - progressRadius, cy - progressRadius),
-                    size = Size(progressRadius * 2f, progressRadius * 2f),
-                    style = Stroke(width = px(2.5f), cap = StrokeCap.Round)
+                val pulseW = px(44f + 28f * p)
+                val pulseH = px(28f + 16f * pClamped)
+                drawRoundRect(
+                    color = primaryContainer.copy(alpha = 0.85f),
+                    topLeft = Offset(cx - pulseW / 2f, cy - pulseH / 2f),
+                    size = Size(pulseW, pulseH),
+                    cornerRadius = CornerRadius(pulseH / 2f, pulseH / 2f),
                 )
-                drawCircle(color = Wear.Palette.Orb, radius = orbRadius, center = center)
-                val waveBoost = sin(p.coerceIn(0f, 1f) * PI).toFloat() * 4f
-                val heights = listOf(9f + waveBoost * 0.6f, 19f + waveBoost, 13f + waveBoost * 0.7f)
-                heights.forEachIndexed { index, height ->
-                    val x = cx + (index - 1) * px(7f)
-                    val half = px(height) / 2f
-                    drawLine(
-                        color = Wear.Palette.Bg,
-                        start = Offset(x, cy - half),
-                        end = Offset(x, cy + half),
-                        strokeWidth = px(3f),
-                        cap = StrokeCap.Round
-                    )
-                }
+                drawRoundRect(
+                    color = secondaryContainer,
+                    topLeft = Offset(cx - px(26f), cy - px(22f) + px(6f) * (1f - pClamped)),
+                    size = Size(px(24f), px(20f)),
+                    cornerRadius = CornerRadius(px(8f), px(8f)),
+                )
+                drawRoundRect(
+                    color = tertiaryContainer,
+                    topLeft = Offset(cx + px(2f), cy + px(2f) - px(6f) * (1f - pClamped)),
+                    size = Size(px(24f), px(20f)),
+                    cornerRadius = CornerRadius(px(8f), px(8f)),
+                )
+                drawCircle(color = primary, radius = px(13f), center = Offset(cx, cy))
             }
 
-            // 单击：响应弧展开 110°，上方触点落位表达单击起录。
             1 -> {
-                val orbRadius = px(22f)
-                val responseRadius = px(33f)
-                val t = p.coerceIn(0f, 1f)
-                val sweep = 110f * t
-                drawArc(
-                    color = accent,
-                    startAngle = -55f,
-                    sweepAngle = sweep,
-                    useCenter = false,
-                    topLeft = Offset(cx - responseRadius, cy - responseRadius),
-                    size = Size(responseRadius * 2f, responseRadius * 2f),
-                    style = Stroke(width = px(2.5f), cap = StrokeCap.Round)
+                val drop = px(16f * (1f - pClamped))
+                drawRoundRect(
+                    color = surfaceHigh,
+                    topLeft = Offset(cx - px(34f), cy - px(18f)),
+                    size = Size(px(68f), px(40f)),
+                    cornerRadius = CornerRadius(px(20f), px(20f)),
                 )
-                drawCircle(color = Wear.Palette.Orb, radius = orbRadius, center = center)
-                drawLine(
-                    color = Wear.Palette.Bg,
-                    start = Offset(cx, cy - px(9f)),
-                    end = Offset(cx, cy + px(9f)),
-                    strokeWidth = px(3f),
-                    cap = StrokeCap.Round
+                drawRoundRect(
+                    color = tertiaryContainer,
+                    topLeft = Offset(cx - px(18f), cy - px(30f) + drop),
+                    size = Size(px(36f), px(14f)),
+                    cornerRadius = CornerRadius(px(7f), px(7f)),
                 )
-                drawCircle(color = Wear.Palette.Bg, radius = px(1.5f), center = Offset(cx - px(7f), cy))
-                drawCircle(color = Wear.Palette.Bg, radius = px(1.5f), center = Offset(cx + px(7f), cy))
-                drawCircle(
-                    color = accent.copy(alpha = 0.35f + 0.65f * t),
-                    radius = px(4f),
-                    center = Offset(cx, cy - px(27f - 4f * t))
-                )
+                drawCircle(color = primary, radius = px(15f), center = Offset(cx, cy + px(4f)))
+                drawCircle(color = primaryContainer, radius = px(6f), center = Offset(cx, cy + px(4f)))
             }
 
-            // 上滑：主键沿轨迹从下端上移，使用 expressive 空间位移档，三枚轨迹点依次点亮。
             2 -> {
-                val t = p
-                val orbCenter = Offset(cx, cy + px(24f - 6f * t))
-                drawLine(
-                    color = Wear.Palette.Border,
-                    start = Offset(cx, cy - px(28f)),
-                    end = Offset(cx, orbCenter.y - px(15f)),
-                    strokeWidth = px(2f),
-                    cap = StrokeCap.Round
+                val lift = px(14f * p)
+                drawRoundRect(
+                    color = tertiaryContainer,
+                    topLeft = Offset(cx - px(28f), cy - px(30f) - lift * 0.25f),
+                    size = Size(px(56f), px(16f)),
+                    cornerRadius = CornerRadius(px(8f), px(8f)),
                 )
-                listOf(8f, 15f, 22f).forEachIndexed { idx, y ->
-                    val lit = p.coerceIn(0f, 1f) > (idx + 1) * 0.25f
-                    drawCircle(
-                        color = if (lit) accent else Wear.Palette.TextMuted,
-                        radius = px(if (lit) 2.1f else 1.75f),
-                        center = Offset(cx, cy - px(y))
-                    )
-                }
-                drawCircle(color = Wear.Palette.Orb, radius = px(15f), center = orbCenter)
-                val tip = Offset(cx, cy - px(31f))
-                drawLine(
-                    color = accent,
-                    start = Offset(cx - px(8f), tip.y + px(8f)),
-                    end = tip,
-                    strokeWidth = px(3f),
-                    cap = StrokeCap.Round
+                drawRoundRect(
+                    color = secondaryContainer,
+                    topLeft = Offset(cx - px(32f), cy - px(10f) - lift * 0.45f),
+                    size = Size(px(64f), px(18f)),
+                    cornerRadius = CornerRadius(px(9f), px(9f)),
                 )
-                drawLine(
-                    color = accent,
-                    start = Offset(cx + px(8f), tip.y + px(8f)),
-                    end = tip,
-                    strokeWidth = px(3f),
-                    cap = StrokeCap.Round
+                drawRoundRect(
+                    color = primary,
+                    topLeft = Offset(cx - px(18f), cy + px(18f) - lift),
+                    size = Size(px(36f), px(20f)),
+                    cornerRadius = CornerRadius(px(10f), px(10f)),
                 )
             }
 
-            // 横滑：主键向左右弹性滑出两翼（expressive 位移），不改变元素 scale。
             3 -> {
-                val orbRadius = px(14f)
-                val wingRadius = px(11f)
-                val wingSpread = px(32f) * p
-                val leftWing = Offset(cx - wingSpread, cy)
-                val rightWing = Offset(cx + wingSpread, cy)
-                if (wingSpread > wingRadius * 0.8f) {
-                    drawLine(
-                        color = Wear.Palette.Border,
-                        start = Offset(leftWing.x + wingRadius, cy),
-                        end = Offset(rightWing.x - wingRadius, cy),
-                        strokeWidth = px(1.5f)
-                    )
-                }
-                val wingAlpha = p.coerceIn(0f, 1f)
-                drawCircle(color = Wear.Palette.SurfaceAlt.copy(alpha = wingAlpha), radius = wingRadius, center = leftWing)
-                drawCircle(
-                    color = Wear.Palette.Border.copy(alpha = wingAlpha),
-                    radius = wingRadius,
-                    center = leftWing,
-                    style = Stroke(width = px(1.5f))
+                val spread = px(26f * p)
+                drawRoundRect(
+                    color = secondaryContainer,
+                    topLeft = Offset(cx - spread - px(13f), cy - px(14f)),
+                    size = Size(px(26f), px(28f)),
+                    cornerRadius = CornerRadius(px(13f), px(13f)),
                 )
-                listOf(-4f, 0f, 4f).forEach { row ->
-                    listOf(-4f, 0f, 4f).forEach { column ->
-                        drawCircle(
-                            color = Wear.Palette.TextSecondary.copy(alpha = wingAlpha),
-                            radius = px(1f),
-                            center = Offset(leftWing.x + px(column), leftWing.y + px(row))
-                        )
-                    }
-                }
-                drawCircle(color = accentSurface.copy(alpha = wingAlpha), radius = wingRadius, center = rightWing)
-                drawCircle(
-                    color = accent.copy(alpha = wingAlpha),
-                    radius = wingRadius,
-                    center = rightWing,
-                    style = Stroke(width = px(1.5f))
+                drawRoundRect(
+                    color = primaryContainer,
+                    topLeft = Offset(cx + spread - px(13f), cy - px(14f)),
+                    size = Size(px(26f), px(28f)),
+                    cornerRadius = CornerRadius(px(13f), px(13f)),
                 )
-                listOf(-4f, 0f, 4f).forEach { y ->
-                    drawLine(
-                        color = accent.copy(alpha = wingAlpha),
-                        start = Offset(rightWing.x - px(5f), rightWing.y + px(y)),
-                        end = Offset(rightWing.x + px(5f), rightWing.y + px(y)),
-                        strokeWidth = px(1.5f),
-                        cap = StrokeCap.Round
-                    )
-                }
-                drawCircle(color = Wear.Palette.Orb, radius = orbRadius, center = center)
+                drawRoundRect(
+                    color = surfaceHigh,
+                    topLeft = Offset(cx - px(14f), cy - px(16f)),
+                    size = Size(px(28f), px(32f)),
+                    cornerRadius = CornerRadius(px(14f), px(14f)),
+                )
+                drawCircle(color = primary, radius = px(11f), center = Offset(cx, cy))
             }
 
-            // 审批：拇指平滑左滑至 85% 放行阈值，左侧单色强调面随滑扫显影。
             else -> {
-                val trackWidth = px(72f)
-                val trackHeight = px(24f)
-                val thumbRadius = px(10f)
-                val left = cx - trackWidth / 2f
-                val top = cy - trackHeight / 2f
-                val right = left + trackWidth
-                val capsule = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            rect = Rect(left, top, right, top + trackHeight),
-                            cornerRadius = CornerRadius(px(12f), px(12f))
-                        )
-                    )
-                }
-                val travel = trackWidth - px(6f) - thumbRadius * 2f
-                val sweepFrac = 0.85f * p.coerceIn(0f, 1f)
-                val thumbCenterX = right - px(3f) - thumbRadius - travel * sweepFrac
-                val sweptEdge = thumbCenterX + thumbRadius
-                drawPath(path = capsule, color = Wear.Palette.SurfaceAlt)
-                clipPath(capsule) {
-                    drawRect(
-                        color = accentSurface,
-                        topLeft = Offset(left, top),
-                        size = Size((sweptEdge - left).coerceAtLeast(0f), trackHeight)
-                    )
-                }
-                drawLine(
-                    color = accent,
-                    start = Offset(sweptEdge, top + px(4f)),
-                    end = Offset(sweptEdge, top + trackHeight - px(4f)),
-                    strokeWidth = px(1.5f),
-                    cap = StrokeCap.Round
+                val trackW = px(72f)
+                val trackH = px(28f)
+                val left = cx - trackW / 2f
+                val top = cy - trackH / 2f
+                drawRoundRect(
+                    color = surfaceHigh,
+                    topLeft = Offset(left, top),
+                    size = Size(trackW, trackH),
+                    cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
                 )
-                val thumbCenter = Offset(thumbCenterX, cy)
-                drawCircle(color = Wear.Palette.Orb, radius = thumbRadius, center = thumbCenter)
-                drawCircle(
-                    color = Wear.Palette.TextPrimary,
-                    radius = thumbRadius,
-                    center = thumbCenter,
-                    style = Stroke(width = px(1.5f))
+                val sweep = (trackW - px(10f)) * pClamped + px(10f)
+                drawRoundRect(
+                    color = primaryContainer,
+                    topLeft = Offset(left + px(3f), top + px(3f)),
+                    size = Size(sweep - px(6f), trackH - px(6f)),
+                    cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
                 )
-                val tip = Offset(thumbCenterX - px(4f), cy)
-                drawLine(
-                    color = Wear.Palette.Bg,
-                    start = Offset(tip.x + px(4f), cy - px(4f)),
-                    end = tip,
-                    strokeWidth = px(1.75f),
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = Wear.Palette.Bg,
-                    start = Offset(tip.x + px(4f), cy + px(4f)),
-                    end = tip,
-                    strokeWidth = px(1.75f),
-                    cap = StrokeCap.Round
-                )
+                val thumbX = left + trackW - px(14f) - (trackW - px(28f)) * pClamped
+                drawCircle(color = primary, radius = px(11f), center = Offset(thumbX, cy))
+                drawCircle(color = tertiaryContainer, radius = px(4.5f), center = Offset(left + px(14f), cy))
             }
         }
     }

@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -46,7 +47,9 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
+import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.presentation.RotaryBus
+import com.example.myapplication.presentation.ui.scroll.SilkyMotions
 
 /** M3E 页的表冠阀门持有者：与终端页互斥地各自持有，退出必须释放。 */
 private const val M3EValveOwner = "settings-m3e"
@@ -70,6 +73,16 @@ private fun M3ERoute.depth(): Int = when (this) {
 /**
  * 官方 M3E 外观的设置页（莫奈动态色彩 + 60fps 单胶囊 GPU 变形 + 触摸/表冠双模曲线）。
  */
+/** M3E 连接页收敛叠罗汉的 3 行模型入口为 1 枚统一模型中心，其余分区原样返回。 */
+internal fun consolidatedM3eItems(section: SettingSection): List<SettingItem> =
+    if (section.id == SettingsSectionId.CONNECTION) {
+        section.items.filterNot {
+            it.key == SettingsKey.FETCH_MODELS || it.key == SettingsKey.MODEL_CONFIG
+        }
+    } else {
+        section.items
+    }
+
 @Composable
 fun M3ESettingsScreen(
     store: SettingsStore,
@@ -81,15 +94,40 @@ fun M3ESettingsScreen(
     val sections = remember(values) { buildSettingsSections(values) }
     var route by remember(initialSection) { mutableStateOf(initialRouteFor(initialSection)) }
     val sectionsState = rememberTransformingLazyColumnState()
+    val sectionScrollStates = remember { mutableMapOf<SettingsSectionId, TransformingLazyColumnState>() }
+    val sectionBounds = remember { mutableMapOf<SettingsSectionId, Rect>() }
+    val sectionOrigins = remember { mutableMapOf<SettingsSectionId, PillMorphOrigin>() }
+    val sectionScaleMetrics = remember { mutableMapOf<SettingsSectionId, Pair<Float, Float>>() }
+    var hasVisitedSections by remember { mutableStateOf(false) }
     val pullProgress = remember { mutableFloatStateOf(0f) }
     var pillOrigin by remember { mutableStateOf<PillMorphOrigin?>(null) }
     val pillController = remember { PillMorphController() }
+
+    pillController.liveOriginProvider = { sectionId ->
+        val cached = sectionOrigins[sectionId]
+        val liveBounds = sectionBounds[sectionId]
+        if (cached != null && liveBounds != null && !liveBounds.isEmpty) {
+            val metrics = sectionScaleMetrics[sectionId]
+            val scale = metrics?.first ?: cached.visualScale
+            val dist = metrics?.second ?: 0f
+            cached.copyBoundsAndMetrics(
+                boundsInRoot = liveBounds,
+                visualScale = scale,
+                startEdgeAlpha = SilkyMotions.edgeAlpha(dist, SilkyMotions.M3e),
+            )
+        } else {
+            cached ?: pillOrigin
+        }
+    }
 
     fun refresh() {
         values = store.snapshot()
     }
 
-    LaunchedEffect(route) { refresh() }
+    LaunchedEffect(route) {
+        if (route != M3ERoute.Sections) hasVisitedSections = true
+        refresh()
+    }
 
     DisposableEffect(Unit) {
         RotaryBus.acquire(M3EValveOwner)
@@ -97,6 +135,7 @@ fun M3ESettingsScreen(
     }
 
     val goBack: () -> Unit = {
+        context.vibrateTick()
         route = when (val current = route) {
             M3ERoute.Sections -> {
                 onBack()
@@ -130,13 +169,21 @@ fun M3ESettingsScreen(
                 sections = sections,
                 values = values,
                 state = sectionsState,
+                sectionBounds = sectionBounds,
+                sectionOrigins = sectionOrigins,
+                sectionScaleMetrics = sectionScaleMetrics,
+                playEnter = !hasVisitedSections,
                 pullProgress = pullProgress,
                 pillController = pillController,
                 onOpen = { sectionId, origin ->
+                    context.vibrateConfirm()
                     pillOrigin = origin
                     route = M3ERoute.Section(sectionId)
                 },
-                onBack = onBack,
+                onBack = {
+                    context.vibrateTick()
+                    onBack()
+                },
             )
 
             is M3ERoute.Section -> {
@@ -144,16 +191,26 @@ fun M3ESettingsScreen(
                 if (section == null) {
                     route = M3ERoute.Sections
                 } else {
+                    val sectionListState = sectionScrollStates.getOrPut(section.id) {
+                        TransformingLazyColumnState()
+                    }
                     M3ESectionPage(
                         section = section,
                         values = values,
+                        listState = sectionListState,
                         pillController = pillController,
                         onToggle = { key, on ->
                             store.applyToggle(key, on)
                             refresh()
                         },
-                        onOpenDetail = { route = M3ERoute.Detail(it) },
-                        onBack = { route = M3ERoute.Sections },
+                        onOpenDetail = {
+                            context.vibrateConfirm()
+                            route = M3ERoute.Detail(it)
+                        },
+                        onBack = {
+                            context.vibrateTick()
+                            route = M3ERoute.Sections
+                        },
                     )
                 }
             }
@@ -164,6 +221,7 @@ fun M3ESettingsScreen(
                     route = M3ERoute.Sections
                 } else {
                     val back = {
+                        context.vibrateTick()
                         route = sections.sectionOfKey(item.key)?.let { M3ERoute.Section(it.id) }
                             ?: M3ERoute.Sections
                     }
@@ -178,36 +236,105 @@ fun M3ESettingsScreen(
                             onBack = back,
                         )
 
-                        is SettingControl.Choice -> M3EChoicePage(
-                            item = item,
-                            control = control,
-                            onPick = { picked ->
-                                when (item.key) {
-                                    SettingsKey.FONT_SCALE -> {
-                                        FontScaleTier.entries.firstOrNull { it.name == picked }
-                                            ?.let { applyFontScaleTier(context, it) }
-                                        store.applyChoice(item.key, picked)
-                                    }
-                                    SettingsKey.ACCENT_PRESET -> {
-                                        if (picked == "MONET") {
-                                            applyMonetAccent(context)
-                                        } else {
-                                            AccentPreset.entries.firstOrNull { it.name == picked }
-                                                ?.let { applyAccentPreset(context, it) }
+                        is SettingControl.Choice -> when (item.key) {
+                            SettingsKey.PROVIDER_PROFILE -> M3EProviderProfilesPage(
+                                item = item,
+                                control = control,
+                                onPick = { picked ->
+                                    store.applyChoice(item.key, picked)
+                                    store.applyProviderProfile(picked)
+                                    refresh()
+                                    back()
+                                },
+                                onCreateProvider = { name ->
+                                    val created = store.createProviderProfileFromCurrent(name)
+                                    refresh()
+                                    created
+                                },
+                                onDeleteProvider = { id ->
+                                    val removed = store.deleteProviderProfile(id)
+                                    refresh()
+                                    removed
+                                },
+                                onBack = back,
+                            )
+
+                            SettingsKey.MODEL -> {
+                                val tuningControl = (sections.itemOf(SettingsKey.MODEL_CONFIG)?.control
+                                    as? SettingControl.ModelTuning)
+                                    ?: SettingControl.ModelTuning(
+                                        modelId = values.modelName,
+                                        supportsToolCall = true,
+                                        supportsVision = false,
+                                        supportsThinking = false,
+                                        effort = ReasoningEffort.NONE,
+                                        tempOverride = null,
+                                        topPOverride = null,
+                                    )
+                                M3EModelHubPage(
+                                    item = item,
+                                    choiceControl = control,
+                                    tuningControl = tuningControl,
+                                    fetchStatus = values.fetchModelsStatus,
+                                    onSelectModel = { modelId ->
+                                        store.applyChoice(SettingsKey.MODEL, modelId)
+                                        refresh()
+                                    },
+                                    onAddCustomModel = { modelId ->
+                                        val added = store.addCustomModel(modelId)
+                                        if (added) {
+                                            store.applyChoice(SettingsKey.MODEL, modelId.trim())
+                                            refresh()
                                         }
-                                        store.applyChoice(item.key, picked)
+                                        added
+                                    },
+                                    onFetchModels = {
+                                        val outcome = store.fetchRemoteModels()
+                                        refresh()
+                                        outcome
+                                    },
+                                    onSaveTuning = { next ->
+                                        store.saveModelConfig(next)
+                                        refresh()
+                                    },
+                                    onOpenNumber = { numberKey ->
+                                        route = M3ERoute.Detail(numberKey)
+                                    },
+                                    onBack = back,
+                                )
+                            }
+
+                            else -> M3EChoicePage(
+                                item = item,
+                                control = control,
+                                onPick = { picked ->
+                                    when (item.key) {
+                                        SettingsKey.FONT_SCALE -> {
+                                            FontScaleTier.entries.firstOrNull { it.name == picked }
+                                                ?.let { applyFontScaleTier(context, it) }
+                                            store.applyChoice(item.key, picked)
+                                        }
+                                        SettingsKey.ACCENT_PRESET -> {
+                                            if (picked == "MONET") {
+                                                applyMonetAccent(context)
+                                            } else {
+                                                AccentPreset.entries.firstOrNull { it.name == picked }
+                                                    ?.let { applyAccentPreset(context, it) }
+                                            }
+                                            store.applyChoice(item.key, picked)
+                                        }
+                                        SettingsKey.PROVIDER_PROFILE -> {
+                                            store.applyChoice(item.key, picked)
+                                            store.applyProviderProfile(picked)
+                                        }
+                                        else -> store.applyChoice(item.key, picked)
                                     }
-                                    SettingsKey.PROVIDER_PROFILE -> {
-                                        store.applyChoice(item.key, picked)
-                                        store.applyProviderProfile(picked)
-                                    }
-                                    else -> store.applyChoice(item.key, picked)
-                                }
-                                refresh()
-                                back()
-                            },
-                            onBack = back,
-                        )
+                                    refresh()
+                                    back()
+                                },
+                                onBack = back,
+                            )
+                        }
 
                         is SettingControl.Text -> M3ETextPage(
                             item = item,
@@ -236,6 +363,9 @@ fun M3ESettingsScreen(
                             onSaveTuning = { next ->
                                 store.saveModelConfig(next)
                                 refresh()
+                            },
+                            onOpenNumber = { numberKey ->
+                                route = M3ERoute.Detail(numberKey)
                             },
                             onBack = back,
                         )
@@ -288,12 +418,15 @@ private fun M3ESectionsPage(
     sections: List<SettingSection>,
     values: SettingsValues,
     state: TransformingLazyColumnState,
+    sectionBounds: MutableMap<SettingsSectionId, Rect>,
+    sectionOrigins: MutableMap<SettingsSectionId, PillMorphOrigin>,
+    sectionScaleMetrics: MutableMap<SettingsSectionId, Pair<Float, Float>>,
+    playEnter: Boolean,
     pullProgress: MutableFloatState,
     pillController: PillMorphController,
     onOpen: (SettingsSectionId, PillMorphOrigin) -> Unit,
     onBack: () -> Unit,
 ) {
-    val sectionBounds = remember { mutableMapOf<SettingsSectionId, Rect>() }
     val density = LocalDensity.current
     val type = rememberSettingsType()
     // 1:1 同形接管的内衬链：卡片内边距 14 + 徽章 34 + 行内间距 10 = 58dp
@@ -315,7 +448,7 @@ private fun M3ESectionsPage(
     Box(modifier = Modifier.fillMaxSize()) {
         SettingsScreenScaffold(state = state, onBack = onBack, centerFirstItem = true) { motion ->
             item(key = "header") {
-                SettingsRowFrame(index = 0, motion = motion) {
+                SettingsRowFrame(index = 0, motion = motion, playEnter = playEnter) {
                     SettingsGroupLabel(stringResource(R.string.settings_title))
                 }
             }
@@ -325,8 +458,6 @@ private fun M3ESectionsPage(
                 val titleText = stringResource(section.titleRes)
                 val subtitleText = sectionSubtitle(section.id, values)
                 val countText = section.items.size.toString()
-                // 窄屏右侧不放计数胶囊：它会挤掉副标题的宽度（deepseek-chat 被截成 deepseek…）。
-                // 计数本身在分区页里就是逐行可见的，不靠这张胶囊传达信息。
                 val countBadge: @Composable () -> Unit = {
                     Box(
                         modifier = Modifier
@@ -346,9 +477,37 @@ private fun M3ESectionsPage(
                 val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
                 val isSuppressed = pillController.isMorphing && pillController.activeSectionId == section.id
 
-                // fit = false：参与容器变形的那一行不套 CircleFit 的 graphicsLayer 缩放，
-                // 否则共享元素读到的是"没缩过"的布局边界，点击瞬间会先跳一下（1:1 同形接管的硬前提）。
-                SettingsRowFrame(index = index + 1, motion = motion, fit = false) {
+                // 恢复 CircleFit + CrownFlare 双模曲线，同时实时记录该行的可见缩放与边缘透明度以保 1:1 变形衔接
+                SettingsRowFrame(
+                    index = index + 1,
+                    motion = motion,
+                    fit = true,
+                    playEnter = playEnter,
+                    onScaleSampled = { scale, normDist ->
+                        sectionScaleMetrics[section.id] = scale to normDist
+                    },
+                ) {
+                    val snapshotOrigin = PillMorphOrigin(
+                        sectionId = section.id,
+                        title = titleText,
+                        boundsInRoot = sectionBounds[section.id] ?: Rect.Zero,
+                        accentColor = accentRing,
+                        containerColor = surfaceColor,
+                        startStyle = cardTitleStyle,
+                        icon = visual.icon,
+                        badgeBg = badgeBg,
+                        badgeTint = badgeTint,
+                        subtitle = subtitleText,
+                        countText = if (type.stackedValue) "" else countText,
+                        titleStartOffsetPx = titleStartOffsetPx,
+                        cardCornerRadiusPx = cardCornerRadiusPx,
+                        visualScale = sectionScaleMetrics[section.id]?.first ?: 1f,
+                        startEdgeAlpha = SilkyMotions.edgeAlpha(
+                            sectionScaleMetrics[section.id]?.second ?: 0f,
+                            motion,
+                        ),
+                    )
+                    sectionOrigins[section.id] = snapshotOrigin
                     SettingsNavRow(
                         title = titleText,
                         value = "",
@@ -366,24 +525,13 @@ private fun M3ESectionsPage(
                         trailing = if (type.stackedValue) null else countBadge,
                         onClick = {
                             val bounds = sectionBounds[section.id] ?: Rect.Zero
+                            val metrics = sectionScaleMetrics[section.id]
                             onOpen(
                                 section.id,
-                                PillMorphOrigin(
-                                    sectionId = section.id,
-                                    title = titleText,
+                                snapshotOrigin.copyBoundsAndMetrics(
                                     boundsInRoot = bounds,
-                                    accentColor = accentRing,
-                                    containerColor = surfaceColor,
-                                    startStyle = cardTitleStyle,
-                                    // 起点模具的完整视觉要素：缺一个，点击瞬间就会"掉元素"
-                                    icon = visual.icon,
-                                    badgeBg = badgeBg,
-                                    badgeTint = badgeTint,
-                                    subtitle = subtitleText,
-                                    // 窄屏没有右侧计数胶囊，接管起点也不能凭空多一个
-                                    countText = if (type.stackedValue) "" else countText,
-                                    titleStartOffsetPx = titleStartOffsetPx,
-                                    cardCornerRadiusPx = cardCornerRadiusPx,
+                                    visualScale = metrics?.first ?: 1f,
+                                    startEdgeAlpha = SilkyMotions.edgeAlpha(metrics?.second ?: 0f, motion),
                                 ),
                             )
                         },
@@ -405,24 +553,25 @@ private fun M3ESectionsPage(
 /** 分区徽章直径（与 [SectionTonalBadge] 的内部尺寸一致，供接管内衬链计算标题起点）。 */
 private const val SectionBadgeSizeDp = 34f
 
-/** 第二层：分区内设置项。顶部为紧贴标题文本的莫奈边框胶囊，点击返回。 */
+/** 第二层：分区内设置项。顶部为紧贴标题文本的莫奈边框胶囊，点击返回；保留滚轮位置记忆。 */
 @Composable
 private fun M3ESectionPage(
     section: SettingSection,
     values: SettingsValues,
+    listState: TransformingLazyColumnState,
     pillController: PillMorphController,
     onToggle: (SettingsKey, Boolean) -> Unit,
     onOpenDetail: (SettingsKey) -> Unit,
     onBack: () -> Unit,
 ) {
-    val state = rememberTransformingLazyColumnState()
     val visual = sectionVisualSpec(section.id)
     val (_, _, accentRing) = resolveMonetColors(visual.tonalRole)
     val isSuppressed = pillController.isMorphing && pillController.activeSectionId == section.id
     val type = rememberSettingsType()
     val subtitle = sectionSubtitle(section.id, values)
+    val displayItems = remember(section) { consolidatedM3eItems(section) }
 
-    SettingsScreenScaffold(state = state, onBack = onBack) { motion ->
+    SettingsScreenScaffold(state = listState, onBack = onBack) { motion ->
         item(key = "header") {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -436,8 +585,9 @@ private fun M3ESectionPage(
                     pillBorderColor = accentRing,
                     pillContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     alphaOverride = if (isSuppressed) 0f else 1f,
-                    onPillPositioned = { center ->
+                    onPillPositioned = { center, pillSize ->
                         pillController.targetPillCenter = center
+                        pillController.targetPillSize = pillSize
                     },
                 )
                 // 分区页保留一级卡片上的那句状态摘要：进到第二层后不丢上下文（内容更真实，不是空页）
@@ -456,7 +606,7 @@ private fun M3ESectionPage(
                 }
             }
         }
-        itemsIndexed(section.items, key = { _, item -> item.key.name }) { index, item ->
+        itemsIndexed(displayItems, key = { _, item -> item.key.name }) { index, item ->
             SettingsRowFrame(index = index + 1, motion = motion) {
                 when (val control = item.control) {
                     is SettingControl.Toggle -> SettingsToggleRow(
@@ -469,7 +619,7 @@ private fun M3ESectionPage(
                     else -> {
                         val valueStr = settingValueText(item)
                         val highlight = item.enabled && valueStr.isNotEmpty() &&
-                            (control is SettingControl.ModelTuning || control is SettingControl.MemoryList || control is SettingControl.Action)
+                            (control is SettingControl.ModelTuning || control is SettingControl.MemoryList || control is SettingControl.Action || item.key == SettingsKey.MODEL)
                         SettingsNavRow(
                             title = stringResource(item.titleRes),
                             value = valueStr,

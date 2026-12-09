@@ -2,6 +2,9 @@ package com.example.myapplication.presentation.ui.theme
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.wear.compose.material3.dynamicColorScheme
 
@@ -62,15 +65,34 @@ internal object MonetAccent {
     @Volatile
     private var cached: Color = MonetFallbackAccent
 
+    var revision by mutableIntStateOf(0)
+        private set
+
     fun current(context: Context): Color {
+        // 读取 Compose 快照状态以便刷新时全站重组
+        @Suppress("UNUSED_VARIABLE")
+        val tick = revision
         if (!resolved) {
-            synchronized(this) {
-                if (!resolved) {
-                    cached = monetAccentOrFallback(platformDynamicAccent(context.applicationContext))
-                    resolved = true
-                }
-            }
+            refresh(context)
         }
         return cached
+    }
+
+    /** 主动使缓存失效并通知所有读取方重取动态取色。 */
+    fun invalidate() {
+        resolved = false
+        revision++
+    }
+
+    /** 立即重新查询系统动态取色，表盘/壁纸或偏好变更后实时生效，无需杀进程。 */
+    fun refresh(context: Context): Color {
+        val next = monetAccentOrFallback(platformDynamicAccent(context.applicationContext))
+        val changed = next != cached || !resolved
+        synchronized(this) {
+            cached = next
+            resolved = true
+        }
+        if (changed) revision++
+        return next
     }
 }

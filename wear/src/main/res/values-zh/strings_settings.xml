@@ -343,4 +343,14 @@
     <string name="settings_memory_clear">清空记忆</string>
     <string name="settings_memory_clear_confirm">确认清空？</string>
     <string name="settings_memory_delete">删除</string>
+    <string name="settings_provider_add_from_current">新增为供应商档案</string>
+    <string name="settings_provider_name_hint">供应商名称</string>
+    <string name="settings_provider_delete">删除</string>
+    <string name="settings_provider_limit_reached">最多保存 5 套供应商档案</string>
+    <string name="settings_memory_duplicate_or_full">内容重复或已达上限</string>
+    <string name="settings_model_hub_picker">切换模型</string>
+    <string name="settings_model_hub_tuning">当前模型能力与参数</string>
+    <string name="settings_model_fetch_now">拉取远端模型</string>
+    <string name="settings_model_fetching">正在拉取…</string>
+    <string name="settings_model_global_badge">跟随全局</string>
 </resources>

@@ -68,8 +68,8 @@ class MetaballLiquidReadabilityTest {
 
         assertTrue("飞行中熔球层必须是激活的", snapshot.active)
         assertTrue(
-            "smoothK ${snapshot.smoothK} 太窄（要求 >= ${44f * 1.28f}）：拉不出可见的宽颈",
-            snapshot.smoothK >= 44f * 1.28f,
+            "smoothK ${snapshot.smoothK} 应落在收紧后的拉丝粘连带宽 [0.75, 0.95]×44dp 区间",
+            snapshot.smoothK in (44f * 0.75f)..(44f * 0.95f),
         )
     }
 

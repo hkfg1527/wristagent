@@ -40,12 +40,10 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
@@ -86,18 +84,13 @@ import com.example.myapplication.presentation.ui.BottomBarEvent
 import com.example.myapplication.presentation.ui.BottomBarMode
 import com.example.myapplication.presentation.ui.BottomBarVisibility
 import com.example.myapplication.presentation.ui.ApprovalBlockHeight
-import com.example.myapplication.presentation.ui.CameraCurve
 import com.example.myapplication.presentation.ui.RenderableConversationItem
-import com.example.myapplication.presentation.ui.CameraIdle
 import com.example.myapplication.presentation.ui.CollapsedStripHeight
 import com.example.myapplication.presentation.ui.IdleBlockHeight
 import com.example.myapplication.presentation.ui.BottomInteractiveBlock
 import com.example.myapplication.presentation.ui.CurvedBottomHandleMath
 import com.example.myapplication.presentation.ui.M3eMotionRole
 import com.example.myapplication.presentation.ui.M3eMotionRouting
-import com.example.myapplication.presentation.ui.ReadingCamera
-import com.example.myapplication.presentation.ui.ReadingCameraEvent
-import com.example.myapplication.presentation.ui.ReadingAnchor
 import com.example.myapplication.presentation.ui.ConversationGrouping
 import com.example.myapplication.presentation.ui.SessionDrawer
 import com.example.myapplication.presentation.ui.TopClockBar
@@ -408,268 +401,9 @@ fun ChatScreen(
         )
     }
 
-    // ================= 阅读镜头：唯一的滚动所有者（单一驱动，永不重启）=================
-    // 每帧只做一件事：把「正在读的那一行」保持在阅读带里。
-    //   · 阅读锚点 = 本回合（最后一个紧跟提问的助手回合）正文最后一条的底边，取自 layoutInfo；
-    //   · 阅读带   = 42dp … （视口高 − 底栏实际占用 − 8dp）；
-    //   · 锚点低于带下沿 → 正文上移；高于带上沿 → 正文下移；带内（含 8dp 死区）→ 不滚；
-    //   · 位移一律走 CameraCurve 的限速器（远快近慢 + 加速度上限 + 单帧不越过目标 + 亚像素残余）。
-    // 三条纪律，缺一条就退回用户嘴里的"卡来卡去"：
-    //  1. **只有一个循环写列表位置，而且它挂在 listState 上**：回合切换、逐 token 追加、底栏形变
-    //     都不许打断它。旧实现把整个循环挂在 LaunchedEffect(readingTurnKey) 上，key 一变
-    //     速度与亚像素残余就一起归零重起，同一段视觉运动被拆成几次独立起跑。
-    //  2. **目标只在收缩方向限速**（ScrollFollow.limitTarget）：锚点取的是回合卡片的底边，
-    //     而这条边正是流式正文每 32ms 提交一次就生长、离开中线后又被缩放收回去的那条边 ——
-    //     逐帧"剩余距离"在 ±20px 内来回跳（真机一步 40.5px → 19.5px，远超限速器每帧 1.7px 的上限），
-    //     而单帧位移被 stepPx 夹到剩余距离，夹取量就是肉眼看到的硬跳。
-    //  3. **用户手势优先**：拖拽/表冠期间一帧都不抢，且只在"用户原本就在底部"时跟随。
-    val density = LocalDensity.current
-    // 密度要逐帧现取：循环不再随重组重启，捕获一份首帧值就等于把它焊死
-    val liveDensity = rememberUpdatedState(density)
-    // 表冠/拖拽之后的一小段"镜头让路"窗口
-    var cameraPauseUntil by remember { mutableLongStateOf(0L) }
-
-    // 只有"紧跟用户提问、且已经有可读内容（正文/思考/工具胶囊）"的助手回合才接管镜头；
-    // null 表示本轮没有接管（欢迎语、翻历史会话）。正文块 id 全程复用，所以它逐 token 不变。
-    val readingTurnKey = remember(conversationItems) { CameraCurve.readingTurnKey(conversationItems) }
-    // 条目索引每帧现取：错误提示条会追加在会话条目之后，回合内新增胶囊则不会。
-    val liveConversationItems = rememberUpdatedState(conversationItems)
-    val liveTurnKey = rememberUpdatedState(readingTurnKey)
-    // 追加的唯一登记处：连续追加只留一格，镜头每帧最多取一条（见 ScrollFollow.FollowRequests）
-    val followRequests = remember { ScrollFollow.FollowRequests() }
-
-    // 所有"目标可能变了"的来源都只登记一格请求，绝不在这里发起滚动：
-    //   · 逐 token 的追加（内容又长了）；
-    //   · 布局本身的变化（工具胶囊插入/展开、思考胶囊折叠、底栏形变 —— 它们都会挪走可读区或锚点）。
-    // 同一帧内任意多次追加都被合并成一条，写列表位置的出口因此只有下面的镜头循环一个。
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            Triple(liveTurnKey.value, liveConversationItems.value.size, listState.layoutInfo)
-        }.collect { (key, size, _) -> if (key != null && size > 0) followRequests.request() }
-    }
-
-    LaunchedEffect(listState) {
-        // 本轮是否已经被用户叫停的唯一判据（isStoppedForTurn）：用户滚过之后不再自动拉回。
-        // 对齐/匀速这两个旧阶段已被"锚点 vs 阅读带"取代，因此这里只用到两个事件。
-        val camera = ReadingCamera()
-        var cameraTurnKey: String? = null
-        // 本轮是否获准跟随：只在"用户原本就在底部"时置真，翻历史时为假
-        var followArmed = false
-        // 上一帧用户是否看着内容结尾：回合切换那一帧用它判断"原本在不在底部"
-        var userAtEnd = true
-        // 有没有活干：一次追加开启一段跟随，追进阅读带才停（合并器只决定"要不要开始"）
-        var following = false
-        // 限速器的连续状态：跨回合、跨让路窗口都不清零 —— 这就是"同一驱动继续跑"
-        var speedPxPerSec = 0f
-        var lastFrameMillis = 0L
-        // 亚像素残余：速度小到每帧不足 1px 时直接 dispatchRawDelta 会被取整丢弃，必须攒够再滚
-        var residualPx = 0f
-        // 连续"无事可做"的帧数：攒够 CameraIdle.SLEEP_AFTER_IDLE_FRAMES 帧就休眠。
-        // 镜头是逐帧控制器，但"每帧都要判断"不等于"每帧都要唤醒"：静置时若一直排帧回调，
-        // 一个回合在屏上就等于永久 60 次/秒的空转。
-        var idleStreak = 0
-        // 目标（剩余距离）的上一帧值：收缩限速的基准
-        var aimPx = 0f
-        var hasAim = false
-        // 上一帧的用户提问条数：用来识别"用户刚发了一条"。
-        // 不能用"最后一条是不是 UserPrompt"——失败收尾时用户气泡与提示条可能在同一帧落地，最后一条已经是助手条目。
-        var lastSeenUserPrompts = 0
-        // 统计只在列表快照实例变化时重算：镜头循环逐帧执行，不能让长会话每帧白扫一遍。
-        var lastSeenItems: List<RenderableConversationItem>? = null
-
-        while (isActive) {
-            val turnKey = liveTurnKey.value
-            val itemsNow = liveConversationItems.value
-            val itemCount = itemsNow.size
-            val userPromptsNow: Int
-            if (itemsNow !== lastSeenItems) {
-                lastSeenItems = itemsNow
-                userPromptsNow = itemsNow.count { it is RenderableConversationItem.UserPrompt }
-            } else {
-                userPromptsNow = lastSeenUserPrompts
-            }
-            // 用户自己的输入是唯一可靠的"我就是想看到新内容"信号：只要它出现，本轮无条件恢复跟随
-            val userJustSent = userPromptsNow > lastSeenUserPrompts
-            lastSeenUserPrompts = userPromptsNow
-            if (turnKey != cameraTurnKey) {
-                // 回合切换：只换目标，不重起驱动 —— 速度与亚像素残余继续沿用
-                cameraTurnKey = turnKey
-                hasAim = false
-                aimPx = 0f
-                followRequests.clear()
-                if (turnKey != null) {
-                    camera.onEvent(ReadingCameraEvent.TurnBodyAppeared)
-                    // "原本就在底部"用上一帧的状态判定：本回合卡片刚出现时必然还在屏外
-                    followArmed = userAtEnd || userJustSent
-                    following = true
-                } else {
-                    followArmed = userJustSent
-                }
-            }
-            if (userJustSent) {
-                // 连"被用户叫停"一起解除：先翻历史再发消息是最常见路径，不解除会永远停在不再跟随
-                camera.onEvent(ReadingCameraEvent.TurnBodyAppeared)
-                following = true
-                followArmed = true
-            }
-
-            if (CameraIdle.shouldSleep(idleStreak)) {
-                // ---- 静止休眠：一个帧回调都不排，只等真正的状态变化 ----
-                // 唤醒源全部是 snapshot 状态（不是轮询）：布局变化（胶囊插入/展开、条目尺寸）、
-                // 底栏形变、会话条目或回合切换（新 token / 新回合）、用户开始或结束滚动、沉浸态开关。
-                // drop(1) 丢掉 combine 起播时的"当前快照"，否则会立刻醒来变成空转。
-                combine(
-                    snapshotFlow { listState.layoutInfo },
-                    snapshotFlow { collapseProgress.value },
-                    snapshotFlow { liveTurnKey.value to liveConversationItems.value },
-                    snapshotFlow { listState.isScrollInProgress },
-                    snapshotFlow {
-                        listOf(
-                            state.isApprovalFocus,
-                            state.isRecordingVoice,
-                            state.draft.isOpen,
-                            state.isSessionDrawerOpen
-                        )
-                    }
-                ) { _, _, _, _, _ -> }.drop(1).first()
-                // 醒来第一帧必须重新判定：计数、限速器、dt、目标全部重起算
-                idleStreak = 0
-                speedPxPerSec = 0f
-                residualPx = 0f
-                lastFrameMillis = 0L
-                aimPx = 0f
-                hasAim = false
-                continue
-            }
-            // withFrameMillis 给的是**毫秒**（当纳秒用会把 dt 恒夹成下限，速度掉到设计的 1/4）
-            val frameMillis = withFrameMillis { it }
-            val dt = if (lastFrameMillis == 0L) {
-                0.016f
-            } else {
-                ((frameMillis - lastFrameMillis) / 1_000f).coerceIn(0.004f, 0.05f)
-            }
-            lastFrameMillis = frameMillis
-
-            // ---- 用户是否仍看着内容结尾：必须每帧更新（它决定下一回合要不要跟随），
-            // 所以不能藏在"允许跟随"的分支里面，否则用户翻历史时这一位永远是上一帧的旧值 ----
-            userAtEnd = isContentEndVisible(listState, itemCount)
-
-            // ---- 该不该跟随：四个条件同时成立才动列表（用户手势与沉浸态优先）----
-            // 让路与沉浸态走同一条判据，区别只在"能不能计入静止帧"：
-            // 用户手势/让路窗口是时间与手势条件（休眠后没有状态变化能叫醒它），沉浸态是状态条件。
-            val nowMs = SystemClock.uptimeMillis()
-            val immersive = state.isApprovalFocus || state.isRecordingVoice ||
-                state.draft.isOpen || state.isSessionDrawerOpen
-            // 追加请求只在这里取：一条请求开启一段跟随，跟随中再来多少条都合并进同一段
-            if (followRequests.take()) following = true
-            if (!ScrollFollow.shouldFollow(
-                    followEnabled = followArmed && following && !camera.isStoppedForTurn,
-                    userScrolling = listState.isScrollInProgress,
-                    nowMs = nowMs,
-                    yieldUntilMs = cameraPauseUntil,
-                    immersive = immersive
-                )
-            ) {
-                if (listState.isScrollInProgress) {
-                    // 用户主动接管滚动：本轮作废，绝不把人推回去
-                    camera.onEvent(ReadingCameraEvent.UserScrolled)
-                    followArmed = false
-                }
-                // 收速走同一条限速曲线，不硬清 0：硬清之后内容一出现就是"重新起跑"
-                speedPxPerSec = CameraCurve.nextSpeed(speedPxPerSec, 0f, dt)
-                residualPx = 0f
-                aimPx = 0f
-                hasAim = false
-                idleStreak = if (listState.isScrollInProgress || nowMs < cameraPauseUntil) {
-                    0
-                } else {
-                    CameraIdle.nextStreak(idleStreak, isIdle = true)
-                }
-                continue
-            }
-
-            val info = listState.layoutInfo
-            val viewportHeightPx = info.viewportSize.height.toFloat()
-            if (viewportHeightPx <= 0f) continue
-            val turnIndex = itemCount - 1
-            val focusItem = info.visibleItemsInfo.firstOrNull { it.index == turnIndex }
-            // 回合还没进可视区时按"贴着下沿"给距离：它永远排在列表末尾，只可能在下方，
-            // 交给同一个限速器逐帧找过去，绝不瞬移。
-            val anchorBottomPx = focusItem?.let {
-                CameraCurve.itemBottomPx(
-                    itemCenterOffsetPx = it.offset.toFloat(),
-                    itemSizePx = it.size.toFloat(),
-                    viewportHeightPx = viewportHeightPx
-                )
-            } ?: viewportHeightPx
-
-            // 底栏实际占用：与按钮视觉共用同一条 collapseProgress 时间线，不另算第二条曲线
-            val d = liveDensity.value
-            val bandTopPx = with(d) {
-                ReadingAnchor.bandTopPx(
-                    topInsetPx = Wear.Size.TopContentInset.toPx(),
-                    marginPx = CameraCurve.FOCUS_TOP_MARGIN_DP.dp.toPx()
-                )
-            }
-            val bandGapPx = with(d) { ReadingAnchor.BAND_BOTTOM_GAP_DP.dp.toPx() }
-            val deadZonePx = CameraCurve.deadZonePx(d.density)
-            val barFootprintPx = with(d) {
-                CameraCurve.barFootprintDp(
-                    expandedBlockHeightDp = (if (state.isApprovalFocus) ApprovalBlockHeight else IdleBlockHeight).value,
-                    bottomInsetDp = BottomBarBottomInset.value,
-                    collapsedHeightDp = CollapsedStripHeight.value,
-                    collapseProgress = collapseProgress.value
-                ).dp.toPx()
-            }
-            val plan = ReadingAnchor.plan(
-                anchorBottomPx = anchorBottomPx,
-                bandTopPx = bandTopPx,
-                bandBottomPx = ReadingAnchor.bandBottomPx(viewportHeightPx, barFootprintPx, bandGapPx),
-                deadZonePx = deadZonePx,
-                canScrollForward = listState.canScrollForward,
-                canScrollBackward = listState.canScrollBackward
-            )
-            if (plan.isHold) {
-                // 追进阅读带了：这一段跟随结束，速度按同一条曲线落回（硬清会让下一帧重新起跑）
-                speedPxPerSec = CameraCurve.nextSpeed(speedPxPerSec, 0f, dt)
-                residualPx = 0f
-                following = false
-                aimPx = 0f
-                hasAim = false
-                idleStreak = CameraIdle.nextStreak(idleStreak, isIdle = abs(speedPxPerSec) < 1f)
-                continue
-            }
-
-            // 目标只在收缩方向限速：卡底边被流式正文顶下去又收回来的高频抖动被抹成一条斜坡，
-            // 单帧位移因此单调收敛，不会再被一个跳变的目标直接夹断。
-            val aim = if (hasAim) {
-                ScrollFollow.limitTarget(aimPx, plan.deltaPx, ScrollFollow.maxShrinkPx(dt))
-            } else {
-                plan.deltaPx
-            }
-            aimPx = aim
-            hasAim = true
-
-            speedPxPerSec = CameraCurve.nextSpeed(
-                speedPxPerSec,
-                CameraCurve.targetSpeed(aim, deadZonePx),
-                dt
-            )
-            // 单帧位移绝不越过目标，连亚像素残余一起夹住（否则会越过目标再回弹）
-            val wantPx = (CameraCurve.stepPx(speedPxPerSec, dt, aim) + residualPx)
-                .let { if (aim >= 0f) it.coerceIn(0f, aim) else it.coerceIn(aim, 0f) }
-            val appliedPx = if (abs(wantPx) < 0.01f) 0f else listState.dispatchRawDelta(wantPx)
-            residualPx = wantPx - appliedPx
-            if (abs(appliedPx) < 0.5f && abs(wantPx) >= 0.5f) {
-                // 已经顶到列表边界：这段位移物理上走不了，丢掉本帧残余，不卡死也不来回蹭；
-                // 速度按同一条曲线落回，同时按"无事可做"计数，免得在边界上空转一整晚
-                residualPx = 0f
-                speedPxPerSec = CameraCurve.nextSpeed(speedPxPerSec, 0f, dt)
-                idleStreak = CameraIdle.nextStreak(idleStreak, isIdle = true)
-            } else {
-                idleStreak = 0
-            }
-        }
+    // 已移除强制追焦的 ScrollFollow 阅读镜头循环：滚动完全归还用户手势与表冠，避免输入与阅读抢焦点
+    val activeTurnKey = remember(conversationItems) {
+        conversationItems.lastOrNull { it is RenderableConversationItem.AssistantTurn }?.let { itemKeyOf(it) }
     }
 
 
@@ -742,8 +476,6 @@ fun ChatScreen(
         snapshotFlow { listState.isScrollInProgress }
             .filter { it }
             .collect {
-                // 用户接管滚动：自动镜头让路，本轮不再把人推回去
-                cameraPauseUntil = SystemClock.uptimeMillis() + CameraPauseAfterUserScrollMs
                 reportBottomBarEvent(BottomBarEvent.UserScroll)
             }
     }
@@ -761,8 +493,8 @@ fun ChatScreen(
     }
 
     // 新回合到达后静默一段时间无人滚动 → 自动收起（时长来自设置项 bottom_bar_auto_hide_ms）
-    LaunchedEffect(readingTurnKey) {
-        val key = readingTurnKey ?: return@LaunchedEffect
+    LaunchedEffect(activeTurnKey) {
+        val key = activeTurnKey ?: return@LaunchedEffect
         if (!viewModel.claimAutoCollapseTurn(key)) return@LaunchedEffect
         val turnStart = SystemClock.uptimeMillis()
         val autoHideMs = AgentPreferences(context).bottomBarAutoHideMs
