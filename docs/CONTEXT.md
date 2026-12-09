@@ -55,7 +55,7 @@
 
 **版本与基线**
 - 内部版 `0.0.0.318`（versionCode = 356）；`v0.0.0.10` / `.20` / `.30` / `.40` / `.50` / `.80` / `.90` / `.100` / `.200` 已打 tag 并推送（最近发布基线 `v0.0.0.311`）。
-- **`0.0.0.318` 只在本地提交，未推送**：`2d95232`（圆屏收边 + 取消收尾 + 代理对 + 原子落盘 + 融球去金光）、`0609c1d`（会话记录）；2026-12-10 02:00 起 `git push` 连续被网络重置/超时挡住（`Recv failure: Connection was reset`），按 AGENTS.md 以本地提交交付，下次联网先推这两笔。
+- **`0.0.0.318` 已推送**（`2d95232` 圆屏收边 + 取消收尾 + 代理对 + 原子落盘 + 融球去金光、`0609c1d` 会话记录、`cb6c6d9` 采样夹取 + 退避吃设置项）；02:00 前后的两次 `Recv failure: Connection was reset` 之后在 02:25 恢复，`origin/main` 与本地一致。
 - **真机 Release 验收通了**：0.0.0.318 装在 Pixel Watch 2 上，用 `am start … -e prompt "…"` 走 `ExternalPrompt` 通路跑真实多轮对话，模型带上一轮上下文正常回复；`dumpsys gfxinfo framestats` 120 帧 p50 25.52ms / p95 32.80ms / p99 54.55ms；logcat 无 FATAL / AGSL / OkHttp 泄漏；网页控制台 `adb forward tcp:18080 tcp:8080` → `/api/ping` 401、`/` 200。明细见 `docs/SESSION-2026-12-10-NIGHT.md`。
 - **Pixel Watch 2 已恢复在线**：192dp 真表上完成逐屏验收；抽屉标题两档屏都修好（192dp 与 240dp 均 14sp）。仍有两项待办：空态问候卡与融球重叠（需主人拍板取舍）、阅读镜头在失败提示追加后不跟随（三次假设已证伪，需 Debug 包定位），见 `docs/SESSION-2026-12-08-315.md` §3。
 - 明文 HTTP 只对 `localhost` / `127.0.0.1` / `10.0.2.2` 放行（`res/xml/network_security_config.xml` + `NetworkCleartextPolicyGuardTest`），其余域名仍走 https。
