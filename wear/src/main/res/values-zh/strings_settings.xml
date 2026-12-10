@@ -353,4 +353,32 @@
     <string name="settings_model_fetch_now">拉取远端模型</string>
     <string name="settings_model_fetching">正在拉取…</string>
     <string name="settings_model_global_badge">跟随全局</string>
+    <!-- ===== S 组：时间制式 / 会话自动清理 / 诊断包导出 / 播报打断 =====
+         四行都必须讲清"改了会发生什么"：前三行的效果不在本页可见（时钟在聊天页、清理在会话列表、
+         诊断导出落到私有目录），说明行是用户唯一的事前依据。 -->
+    <string name="settings_row_clock_format">时间制式</string>
+    <string name="settings_summary_clock_format">顶部时钟改为 12 小时制并带上午/下午；其它界面不受影响</string>
+    <string name="settings_clock_24h">24 小时</string>
+    <string name="settings_clock_12h">12 小时</string>
+
+    <string name="settings_row_session_retention">会话自动清理</string>
+    <string name="settings_summary_session_retention">超过保留天数的旧会话会被判为可清理；0 = 永不清理</string>
+    <string name="settings_retention_off">不清理</string>
+    <string name="settings_retention_7">保留 7 天</string>
+    <string name="settings_retention_30">保留 30 天</string>
+    <string name="settings_retention_90">保留 90 天</string>
+
+    <string name="settings_row_diag_export">导出诊断包</string>
+    <string name="settings_summary_diag_export">把版本、机型、SDK、内存、当前模型与最近日志占位写成文本，存进应用私有目录</string>
+    <string name="settings_diag_export_written">已写入</string>
+    <string name="settings_diag_export_failed">导出失败</string>
+
+    <string name="settings_row_tts_interrupt">播报打断</string>
+    <string name="settings_summary_tts_interrupt">新句子到达时：读完上一句再播，还是立刻打断从头播</string>
+    <string name="settings_tts_interrupt_queue">继续排队</string>
+    <string name="settings_tts_interrupt_restart">打断重来</string>
+
+    <!-- 重看新手引导：引导页原本只在首启渲染，没有这条入口就再也看不到 -->
+    <string name="settings_row_replay_onboarding">重看新手引导</string>
+    <string name="settings_summary_replay_onboarding">再走一遍首启引导；连接与密钥设置不受影响</string>
 </resources>

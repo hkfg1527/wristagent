@@ -1350,6 +1350,84 @@ internal fun M3EActionPage(
 }
 
 /**
+ * 诊断包导出页（[SettingControl.Action] + [ACTION_DIAG_EXPORT]）。
+ *
+ * 骨架与其它详情页一致：标题条 + 一枚可点胶囊（[SettingsNavRow]）+ 导出后的只读胶囊
+ * （[SettingsInfoRow]），没有自造行样式。摘要内容与落盘路径全由 [SettingsStore.exportDiagnostics]
+ * 决定，本页只负责触发与回显 —— 于是 M3E 与终端导出的是同一份文本、同一个目录。
+ *
+ * 未导出时显示说明行（[SettingItem.summaryRes]，与 FETCH_MODELS 动作页同一种提示位置），
+ * 导出后换成路径行：路径按文件名 + 完整路径两段给，文件名短、完整路径可读。
+ */
+@Composable
+internal fun M3EDiagExportPage(
+    item: SettingItem,
+    onExport: () -> String,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val state = rememberTransformingLazyColumnState()
+    var exportedPath by remember(item.key) { mutableStateOf("") }
+    var failed by remember(item.key) { mutableStateOf(false) }
+    val summaryText = item.summaryRes?.let { stringResource(it) }
+
+    SettingsScreenScaffold(
+        state = state,
+        onBack = onBack,
+        centered = true,
+        rowSpacing = SettingsLayout.DetailRowSpacing,
+    ) { motion ->
+        item(key = "header") {
+            SettingsHeaderRow(title = stringResource(item.titleRes), motion = motion, onBack = onBack)
+        }
+        item(key = "trigger") {
+            SettingsRowFrame(index = 1, motion = motion) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_row_diag_export),
+                    value = stringResource(
+                        if (failed) R.string.settings_diag_export_failed else R.string.settings_action_run,
+                    ),
+                    onClick = {
+                        val path = onExport()
+                        exportedPath = path
+                        failed = path.isEmpty()
+                        if (failed) context.vibrateTick() else context.vibrateConfirm()
+                    },
+                )
+            }
+        }
+        if (exportedPath.isNotEmpty()) {
+            item(key = "exported_path") {
+                SettingsRowFrame(index = 2, motion = motion) {
+                    SettingsInfoRow(
+                        title = stringResource(R.string.settings_diag_export_written),
+                        // 只回显文件名：完整路径有 80+ 字符，塞进 192dp 行里必被省略号截断，
+                        // 而它又不在用户能打开的位置（应用私有目录），写成完整路径只是看起来详尽
+                        value = exportedPath.substringAfterLast('/'),
+                    )
+                }
+            }
+        } else if (summaryText != null) {
+            item(key = "status_hint") {
+                SettingsRowFrame(index = 2, motion = motion) {
+                    Text(
+                        text = summaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        // 一行：这一页三块（标题 / 触发行 / 说明）已经占满 192dp，
+                        // 说明占两行时底部月牙返回键被顶到圆屏外（真机 y=370..378，只剩 8px）
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * 长期记忆条目管理页（[SettingControl.MemoryList]）：
  * 查看全部条目 / 新增记忆 / 逐条删除 / 二次确认仅清空记忆（绝不清除连接与偏好设置）。
  */

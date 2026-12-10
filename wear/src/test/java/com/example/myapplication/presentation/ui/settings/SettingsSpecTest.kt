@@ -104,14 +104,15 @@ class SettingsSpecTest {
             SettingsKey.REASONING_EFFORT, SettingsKey.REPLY_STYLE, SettingsKey.DEFAULT_THINKING,
             SettingsKey.THOUGHT_CHAIN, SettingsKey.VISION_ENABLED,
             SettingsKey.CONTEXT_TURNS, SettingsKey.STREAM, SettingsKey.AUTO_COMPRESS,
-            SettingsKey.COMPRESS_THRESHOLD,
+            SettingsKey.COMPRESS_THRESHOLD, SettingsKey.SESSION_RETENTION_DAYS,
             SettingsKey.TOOL_DEVICE_STATUS, SettingsKey.TOOL_VIBRATE, SettingsKey.TOOL_WEATHER,
-            SettingsKey.TOOL_WEB_SEARCH,
+            SettingsKey.TOOL_WEB_SEARCH, SettingsKey.DIAG_EXPORT,
             SettingsKey.ASR, SettingsKey.AUTO_SPEAK, SettingsKey.TTS_RATE, SettingsKey.TTS_VOLUME,
-            SettingsKey.TTS_QUEUE,
+            SettingsKey.TTS_QUEUE, SettingsKey.TTS_INTERRUPT,
             SettingsKey.STYLE, SettingsKey.FONT_SCALE, SettingsKey.ACCENT_PRESET,
             SettingsKey.ROTARY_GAIN, SettingsKey.HAPTICS,
             SettingsKey.HAPTIC_STRENGTH, SettingsKey.ANIMATIONS, SettingsKey.COMPACT,
+            SettingsKey.CLOCK_FORMAT, SettingsKey.ONBOARDING_REPLAY,
             SettingsKey.MEMORY_ENABLED, SettingsKey.MEMORY_MANAGE, SettingsKey.SYSTEM_PROMPT,
         )
         assertEquals("条目必须与交接文档 §7 一致，且不重不漏", expected, keys)
@@ -371,7 +372,7 @@ class SettingsSpecTest {
         assertEquals(SettingsSectionId.MEMORY, sections.sectionOfKey(SettingsKey.SYSTEM_PROMPT)?.id)
         assertEquals(SettingsSectionId.CONNECTION, sections.sectionOfKey(SettingsKey.API_KEY)?.id)
         assertEquals(SettingsKey.STYLE, sections.itemOf(SettingsKey.STYLE)?.key)
-        assertEquals(44, sections.allItems().size)
+        assertEquals(49, sections.allItems().size)
     }
 
     @Test
@@ -406,5 +407,98 @@ class SettingsSpecTest {
         assertEquals("", consoleUrl("192.168.1.23:8080", "48"))
         assertEquals("", consoleUrl("192.168.1.23:8080", "48a1"))
         assertEquals("", consoleUrl("192.168.1.23:8080", "12345"))
+    }
+
+    // ===================== S 组：时间制式 / 会话清理 / 诊断导出 / 播报打断 =====================
+
+    @Test
+    fun newSGroupRowsAreDataDrivenForBothSkins() {
+        val sections = buildSettingsSections(values())
+
+        // 时间制式：存枚举名，默认必须等于旧实现的行为（24 小时制）
+        val clock = sections.itemOf(SettingsKey.CLOCK_FORMAT)!!.control as SettingControl.Choice
+        assertEquals(ClockFormat.entries.map { it.name }, clock.options.map { it.value })
+        assertEquals(ClockFormat.H24.name, clock.current)
+        assertTrue("两个制式都要有本地化标签", clock.options.all { it.labelRes != null })
+
+        // 会话保留：存天数本身（0/7/30/90），不是枚举名
+        val retention = sections.itemOf(SettingsKey.SESSION_RETENTION_DAYS)!!.control as SettingControl.Choice
+        assertEquals(listOf("0", "7", "30", "90"), retention.options.map { it.value })
+        assertEquals("默认不清理", "0", retention.current)
+        assertTrue("四档都要有本地化标签", retention.options.all { it.labelRes != null })
+
+        // 播报打断：存枚举名
+        val interrupt = sections.itemOf(SettingsKey.TTS_INTERRUPT)!!.control as SettingControl.Choice
+        assertEquals(TtsInterruptMode.entries.map { it.name }, interrupt.options.map { it.value })
+        assertEquals(TtsInterruptMode.QUEUE.name, interrupt.current)
+
+        // 诊断导出：动作行，外壳按 actionId 分发（与 FETCH_MODELS 同一种控件）
+        val action = sections.itemOf(SettingsKey.DIAG_EXPORT)!!.control
+        assertTrue("诊断导出必须是动作行", action is SettingControl.Action)
+        action as SettingControl.Action
+        assertEquals(ACTION_DIAG_EXPORT, action.actionId)
+        assertEquals("未导出前不许编一个路径出来", "", action.statusLabel)
+    }
+
+    @Test
+    fun replayOnboardingIsAnInlineActionWithAStableId() {
+        val sections = buildSettingsSections(values())
+        val control = sections.itemOf(SettingsKey.ONBOARDING_REPLAY)!!.control
+        assertTrue("重看引导是动作行，不是开关也不是选项", control is SettingControl.Action)
+        control as SettingControl.Action
+        assertEquals(ACTION_REPLAY_ONBOARDING, control.actionId)
+        assertEquals("这条动作没有可回显的结果，不许编一个状态文案", "", control.statusLabel)
+        assertEquals(SettingsSectionId.APPEARANCE, sections.sectionOfKey(SettingsKey.ONBOARDING_REPLAY)?.id)
+
+        // id 是外壳分发的凭据：撞了就会点这条跑那条
+        val actionIds = sections.allItems()
+            .mapNotNull { it.control as? SettingControl.Action }
+            .map { it.actionId }
+        assertEquals("动作 id 不许重复", actionIds.size, actionIds.toSet().size)
+    }
+
+    @Test
+    fun newRowsFollowTheCurrentSnapshotInsteadOfHardcodedValues() {
+        val sections = buildSettingsSections(
+            values().copy(
+                clockFormat = ClockFormat.H12,
+                sessionRetentionDays = SessionRetention.DAYS_30.days,
+                ttsInterrupt = TtsInterruptMode.RESTART,
+                diagExportStatus = "diag-20261211-020638.txt",
+            ),
+        )
+        assertEquals(
+            ClockFormat.H12.name,
+            (sections.itemOf(SettingsKey.CLOCK_FORMAT)!!.control as SettingControl.Choice).current,
+        )
+        assertEquals(
+            "30",
+            (sections.itemOf(SettingsKey.SESSION_RETENTION_DAYS)!!.control as SettingControl.Choice).current,
+        )
+        assertEquals(
+            TtsInterruptMode.RESTART.name,
+            (sections.itemOf(SettingsKey.TTS_INTERRUPT)!!.control as SettingControl.Choice).current,
+        )
+        assertEquals(
+            "diag-20261211-020638.txt",
+            (sections.itemOf(SettingsKey.DIAG_EXPORT)!!.control as SettingControl.Action).statusLabel,
+        )
+    }
+
+    @Test
+    fun newRowsLiveInTheirSectionsAndSpeakFollowsAutoSpeak() {
+        val sections = buildSettingsSections(values())
+        assertEquals(SettingsSectionId.APPEARANCE, sections.sectionOfKey(SettingsKey.CLOCK_FORMAT)?.id)
+        assertEquals(SettingsSectionId.CONTEXT, sections.sectionOfKey(SettingsKey.SESSION_RETENTION_DAYS)?.id)
+        assertEquals(SettingsSectionId.TOOLS, sections.sectionOfKey(SettingsKey.DIAG_EXPORT)?.id)
+        assertEquals(SettingsSectionId.VOICE, sections.sectionOfKey(SettingsKey.TTS_INTERRUPT)?.id)
+
+        // 与 TTS_RATE / TTS_VOLUME / TTS_QUEUE 同一口径：不开播报时看得见但不可编辑
+        assertEquals(true, item(SettingsKey.TTS_INTERRUPT, values(autoSpeak = true)).enabled)
+        assertEquals(false, item(SettingsKey.TTS_INTERRUPT, values(autoSpeak = false)).enabled)
+        assertNotNull(
+            "关播报也不许把这一行藏掉（藏了用户会以为设置项被删了）",
+            item(SettingsKey.TTS_INTERRUPT, values(autoSpeak = false)),
+        )
     }
 }

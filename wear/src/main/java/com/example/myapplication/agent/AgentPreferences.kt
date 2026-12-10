@@ -8,7 +8,10 @@ import com.example.myapplication.agent.remote.ConsoleAuthThrottle
 import com.example.myapplication.agent.remote.ConsoleJson
 import com.example.myapplication.agent.net.NetworkDiagnostics
 import com.example.myapplication.presentation.ui.StreamingThrottle
+import com.example.myapplication.presentation.ui.settings.ClockFormat
 import com.example.myapplication.presentation.ui.settings.HapticAmplitude
+import com.example.myapplication.presentation.ui.settings.SessionRetention
+import com.example.myapplication.presentation.ui.settings.TtsInterruptMode
 import com.example.myapplication.agent.contract.MemoryFactBook
 import com.example.myapplication.agent.contract.SecurityMode
 import com.example.myapplication.appearance.SettingsStyle
@@ -195,6 +198,38 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
     var ttsQueueMode: TtsQueueMode
         get() = TtsQueueMode.fromStorage(prefs.getString(KEY_TTS_QUEUE_MODE, null))
         set(value) = prefs.edit().putString(KEY_TTS_QUEUE_MODE, value.name).apply()
+
+    /**
+     * 播报打断策略：回答内部逐句送播时，新句是打断正在播的那句还是排队（存枚举名）。
+     *
+     * 与上一条 [ttsQueueMode] 正交：那条管"整条回答"顶不顶掉上一轮，这条管"句子到达"。
+     * 未知值退回 QUEUE —— 不打断是更保守的一侧。
+     */
+    var ttsInterruptMode: TtsInterruptMode
+        get() = TtsInterruptMode.fromStorage(prefs.getString("tts_interrupt_mode", null))
+        set(value) = prefs.edit().putString("tts_interrupt_mode", value.name).apply()
+
+    /**
+     * 顶部时钟的时间制式（存枚举名，未知值退回 24 小时制）。
+     *
+     * 默认必须是 24 小时制：0.0.0.321 之前顶部时钟硬编码 `"HH:mm"`，升级不能把所有人的时钟改样。
+     */
+    var clockFormat: ClockFormat
+        get() = ClockFormat.fromStorage(prefs.getString("clock_format", null))
+        set(value) = prefs.edit().putString("clock_format", value.name).apply()
+
+    /**
+     * 会话自动清理的保留天数：0 = 不清理，可选 7 / 30 / 90。
+     *
+     * 读写两侧都过 [SessionRetention]：盘上出现 12、-1 这类不在档位里的值时一律读成 0（不清理）。
+     * 清理动作**还没有接线**，判定函数在同包的 `shouldKeep`（纯函数，有单测），
+     * 这样即使值被写坏也只会导致"不清理"，不会误删。
+     */
+    var sessionRetentionDays: Int
+        get() = SessionRetention.fromDays(prefs.getInt("session_retention_days", SessionRetention.OFF.days)).days
+        set(value) = prefs.edit()
+            .putInt("session_retention_days", SessionRetention.fromDays(value).days)
+            .apply()
 
     /** 仅 WiFi 下发起请求：默认关。开着时蜂窝网络会直接给出可读回执。 */
     var wifiOnlyRequests: Boolean

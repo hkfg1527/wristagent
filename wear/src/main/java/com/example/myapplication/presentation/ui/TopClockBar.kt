@@ -21,6 +21,8 @@ import androidx.wear.compose.foundation.CurvedModifier
 import androidx.wear.compose.foundation.padding
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.curvedText
+import com.example.myapplication.presentation.ui.settings.clockPattern
+import com.example.myapplication.presentation.ui.settings.rememberClockFormat
 import com.example.myapplication.presentation.ui.theme.Wear
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -48,9 +50,14 @@ private const val CLOCK_MAX_SWEEP_DEGREES = 128f
  */
 @Composable
 fun TopClockBar(modifier: Modifier = Modifier) {
-    val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    // 时间制式来自设置页的 CLOCK_FORMAT（24 小时 / 12 小时）：换制式时重新建 formatter，
+    // 图案由纯函数 clockPattern 决定（24 小时制与旧实现的 "HH:mm" 逐字相同，升级不变样）。
+    val clockFormat = rememberClockFormat()
+    val formatter = remember(clockFormat) { SimpleDateFormat(clockPattern(clockFormat), Locale.getDefault()) }
     var timeText by remember { mutableStateOf(formatter.format(Date())) }
-    LaunchedEffect(Unit) {
+    // key 必须是制式而不是 Unit：停在旧 closure 里的循环会一直用旧的 formatter，
+    // 换制式后要等这个 composable 重新进入才会变
+    LaunchedEffect(clockFormat) {
         while (true) {
             timeText = formatter.format(Date())
             // 对齐到下一个整秒：固定 1000ms 会与系统秒边界漂移，偶发跳秒

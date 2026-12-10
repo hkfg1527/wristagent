@@ -86,6 +86,10 @@ fun WearAgentApp(
         if (settingsRevision > 0L) {
             liveSpacingDp = preferences.matrixSpacingDp
             viewModel.syncCompactMode(preferences.compactMode)
+            // 「重看新手引导」把"已看过"置回 false 后必须跟着切屏：currentScreen 是 remember
+            // 首启读一次的快照，不在这里改就得杀进程才看得到引导页。
+            // 引导页自己收尾时会把它置回 true，那一跳不会再触发切屏。
+            if (!preferences.hasCompletedOnboarding) currentScreen = AppScreen.ONBOARDING
         }
     }
 

@@ -204,8 +204,16 @@ fun M3ESettingsScreen(
                             refresh()
                         },
                         onOpenDetail = {
+                            // 「重看新手引导」没有可看的详情页：点下去是一条就地命令，
+                            // 直接置回开关让主界面切屏，不铺一层只有一颗按钮的子页。
+                            val actionId = (sections.itemOf(it)?.control as? SettingControl.Action)?.actionId
                             context.vibrateConfirm()
-                            route = M3ERoute.Detail(it)
+                            if (actionId == ACTION_REPLAY_ONBOARDING) {
+                                store.replayOnboarding()
+                                refresh()
+                            } else {
+                                route = M3ERoute.Detail(it)
+                            }
                         },
                         onBack = {
                             context.vibrateTick()
@@ -370,20 +378,34 @@ fun M3ESettingsScreen(
                             onBack = back,
                         )
 
-                        is SettingControl.Action -> M3EActionPage(
-                            item = item,
-                            control = control,
-                            onFetchModels = {
-                                val outcome = store.fetchRemoteModels()
-                                refresh()
-                                outcome
-                            },
-                            onSelectModel = { modelId ->
-                                store.applyChoice(SettingsKey.MODEL, modelId)
-                                refresh()
-                            },
-                            onBack = back,
-                        )
+                        // 动作行按 [SettingControl.Action.actionId] 分发：数据层（SettingsSpec）说明
+                        // "这一行是什么动作"，外壳只决定"怎么跑"。加新动作是加一条分支，不是改行样式。
+                        is SettingControl.Action -> when (control.actionId) {
+                            ACTION_DIAG_EXPORT -> M3EDiagExportPage(
+                                item = item,
+                                onExport = {
+                                    val path = store.exportDiagnostics()
+                                    refresh()
+                                    path
+                                },
+                                onBack = back,
+                            )
+
+                            else -> M3EActionPage(
+                                item = item,
+                                control = control,
+                                onFetchModels = {
+                                    val outcome = store.fetchRemoteModels()
+                                    refresh()
+                                    outcome
+                                },
+                                onSelectModel = { modelId ->
+                                    store.applyChoice(SettingsKey.MODEL, modelId)
+                                    refresh()
+                                },
+                                onBack = back,
+                            )
+                        }
 
                         is SettingControl.MemoryList -> M3EMemoryListPage(
                             item = item,

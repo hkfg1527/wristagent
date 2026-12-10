@@ -224,8 +224,18 @@ fun TerminalSettingsScreen(
                     overlayState.value = item.key
                     context.vibrateConfirm()
                 }
-                is SettingControl.Action -> {
-                    if (control.actionId == "fetch_models" && !fetchingModelsState.value) {
+                // 动作行按 actionId 分发（与 M3E 页同一份判据）：终端没有子页，确认键就地执行。
+                is SettingControl.Action -> when {
+                    // 诊断导出是同步的本地写盘（几十行文本）：不占协程，也不会卡住表冠
+                    control.actionId == ACTION_DIAG_EXPORT -> {
+                        val path = store.exportDiagnostics()
+                        if (path.isEmpty()) context.vibrateTick() else context.vibrateConfirm()
+                    }
+                    // 重看引导也是就地命令：只改一个本地开关，不占协程
+                    control.actionId == ACTION_REPLAY_ONBOARDING -> {
+                        if (store.replayOnboarding()) context.vibrateConfirm() else context.vibrateTick()
+                    }
+                    control.actionId == ACTION_FETCH_MODELS && !fetchingModelsState.value -> {
                         fetchingModelsState.value = true
                         context.vibrateTick()
                         scope.launch {
@@ -238,9 +248,8 @@ fun TerminalSettingsScreen(
                                 context.vibrateTick()
                             }
                         }
-                    } else {
-                        context.vibrateTick()
                     }
+                    else -> context.vibrateTick()
                 }
                 is SettingControl.MemoryList -> {
                     overlayState.value = item.key

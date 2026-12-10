@@ -139,17 +139,20 @@ enum class SettingsKey {
     STREAM,
     AUTO_COMPRESS,
     COMPRESS_THRESHOLD,
+    SESSION_RETENTION_DAYS,
 
     TOOL_DEVICE_STATUS,
     TOOL_VIBRATE,
     TOOL_WEATHER,
     TOOL_WEB_SEARCH,
+    DIAG_EXPORT,
 
     ASR,
     AUTO_SPEAK,
     TTS_RATE,
     TTS_VOLUME,
     TTS_QUEUE,
+    TTS_INTERRUPT,
 
     STYLE,
     FONT_SCALE,
@@ -159,6 +162,8 @@ enum class SettingsKey {
     HAPTIC_STRENGTH,
     ANIMATIONS,
     COMPACT,
+    CLOCK_FORMAT,
+    ONBOARDING_REPLAY,
 
     MEMORY_ENABLED,
     MEMORY_MANAGE,
@@ -268,6 +273,14 @@ data class SettingsValues(
     val fontScaleTier: FontScaleTier = FontScaleTier.STANDARD,
     val accentPreset: String = "MONET",
     val memoryEntryCount: Int = 0,
+    /** 顶部时钟的时间制式（[SettingsKey.CLOCK_FORMAT]）。 */
+    val clockFormat: ClockFormat = ClockFormat.H24,
+    /** 会话自动清理的保留天数（[SettingsKey.SESSION_RETENTION_DAYS]），0 = 不清理。 */
+    val sessionRetentionDays: Int = SessionRetention.OFF.days,
+    /** 播报打断策略（[SettingsKey.TTS_INTERRUPT]）。 */
+    val ttsInterrupt: TtsInterruptMode = TtsInterruptMode.QUEUE,
+    /** 诊断包导出的状态回执（文件名或失败原因）；空白 = 还没导出过。 */
+    val diagExportStatus: String = "",
 )
 
 /** 数值格式化：固定小数位后去掉末尾的 0 与小数点（0.70 → 0.7，1.00 → 1）。 */
@@ -383,7 +396,7 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 SettingsKey.FETCH_MODELS,
                 R.string.settings_row_fetch_models,
                 R.string.settings_summary_fetch_models,
-                SettingControl.Action(actionId = "fetch_models", statusLabel = values.fetchModelsStatus),
+                SettingControl.Action(actionId = ACTION_FETCH_MODELS, statusLabel = values.fetchModelsStatus),
             ),
             SettingItem(
                 SettingsKey.MODEL_CONFIG,
@@ -582,6 +595,15 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 ),
                 enabled = values.autoCompress,
             ),
+            SettingItem(
+                SettingsKey.SESSION_RETENTION_DAYS,
+                R.string.settings_row_session_retention,
+                R.string.settings_summary_session_retention,
+                SettingControl.Choice(
+                    SessionRetention.fromDays(values.sessionRetentionDays).days.toString(),
+                    SessionRetention.entries.map { ChoiceOption(it.days.toString(), it.labelRes) },
+                ),
+            ),
         ),
     ),
     SettingSection(
@@ -606,6 +628,15 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 SettingsKey.TOOL_WEB_SEARCH,
                 R.string.settings_row_tool_web_search,
                 control = SettingControl.Toggle(values.toolWebSearch),
+            ),
+            SettingItem(
+                SettingsKey.DIAG_EXPORT,
+                R.string.settings_row_diag_export,
+                R.string.settings_summary_diag_export,
+                SettingControl.Action(
+                    actionId = ACTION_DIAG_EXPORT,
+                    statusLabel = values.diagExportStatus,
+                ),
             ),
         ),
     ),
@@ -660,6 +691,16 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 SettingControl.Choice(
                     values.ttsQueue.name,
                     TtsQueueMode.entries.map { ChoiceOption(it.name, it.labelRes) },
+                ),
+                enabled = values.autoSpeak,
+            ),
+            SettingItem(
+                SettingsKey.TTS_INTERRUPT,
+                R.string.settings_row_tts_interrupt,
+                R.string.settings_summary_tts_interrupt,
+                SettingControl.Choice(
+                    values.ttsInterrupt.name,
+                    TtsInterruptMode.entries.map { ChoiceOption(it.name, it.labelRes) },
                 ),
                 enabled = values.autoSpeak,
             ),
@@ -734,6 +775,23 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 R.string.settings_summary_compact,
                 SettingControl.Toggle(values.compact),
             ),
+            SettingItem(
+                SettingsKey.CLOCK_FORMAT,
+                R.string.settings_row_clock_format,
+                R.string.settings_summary_clock_format,
+                SettingControl.Choice(
+                    values.clockFormat.name,
+                    ClockFormat.entries.map { ChoiceOption(it.name, it.labelRes) },
+                ),
+            ),
+            // 动作行：引导页只有首启才会自动出现，没有这条入口就再也看不到它
+            // （验它也得先清应用数据清掉连接配置，代价太大）
+            SettingItem(
+                SettingsKey.ONBOARDING_REPLAY,
+                R.string.settings_row_replay_onboarding,
+                R.string.settings_summary_replay_onboarding,
+                SettingControl.Action(ACTION_REPLAY_ONBOARDING, ""),
+            ),
         ),
     ),
     SettingSection(
@@ -788,6 +846,21 @@ private fun replyStyleLabel(style: ReplyStyle): Int = when (style) {
     ReplyStyle.BALANCED -> R.string.settings_reply_balanced
     ReplyStyle.DETAILED -> R.string.settings_reply_detailed
 }
+
+/**
+ * 触发型动作行的 id（[SettingControl.Action.actionId]）。
+ *
+ * 它不是偏好键、不落盘，只是两套外壳分发的凭据：数据层说"这一行是个动作、动作叫什么"，
+ * 外壳按名字决定点下去发生什么。写成常量而不是两处各写一遍裸字符串，
+ * 是因为漏改一处时症状是"点了没反应"（最容易被当成手势失效查半天）。
+ */
+const val ACTION_FETCH_MODELS: String = "fetch_models"
+
+/** 诊断摘要导出（[SettingsKey.DIAG_EXPORT]）。 */
+const val ACTION_DIAG_EXPORT: String = "diag_export"
+
+/** 重看新手引导（[SettingsKey.ONBOARDING_REPLAY]）：把"已看过"置回 false，主界面随即切回引导页。 */
+const val ACTION_REPLAY_ONBOARDING: String = "replay_onboarding"
 
 /** 密钥掩码：固定八个中点，长度不泄露真实位数。 */
 const val MASKED_SECRET: String = "••••••••"

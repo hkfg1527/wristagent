@@ -1,8 +1,11 @@
 package com.example.myapplication.presentation.ui.settings
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.snapshots.Snapshot
+import com.example.myapplication.BuildConfig
+import com.example.myapplication.R
 import com.example.myapplication.agent.AgentPreferences
 import com.example.myapplication.agent.ApiProtocol
 import com.example.myapplication.agent.ModelCapabilityResolver
@@ -40,6 +43,15 @@ class SettingsStore(context: Context) {
 
     @Volatile
     private var lastFetchStatus: String = ""
+
+    /**
+     * 诊断包导出的状态回执（文件名或失败原因）。
+     *
+     * 与 [lastFetchStatus] 同一套路：它不是偏好，只是"上次这个动作的结果"，
+     * 放快照里让两套外壳都能显示，避免 M3E 与终端各自记一份状态。
+     */
+    @Volatile
+    private var lastDiagStatus: String = ""
 
     /** 仓库 -> 快照。密钥只读"是否已设置"，**不读原文**。 */
     fun snapshot(): SettingsValues {
@@ -111,6 +123,10 @@ class SettingsStore(context: Context) {
             fontScaleTier = fontScaleTier,
             accentPreset = accentPreset,
             memoryEntryCount = memoryCount,
+            clockFormat = prefs.clockFormat,
+            sessionRetentionDays = prefs.sessionRetentionDays,
+            ttsInterrupt = prefs.ttsInterruptMode,
+            diagExportStatus = lastDiagStatus,
         )
     }
 
@@ -218,7 +234,13 @@ class SettingsStore(context: Context) {
             SettingsKey.REASONING_EFFORT -> prefs.reasoningEffort = ReasoningEffort.fromStored(value).name
             SettingsKey.REPLY_STYLE -> prefs.replyStyle = ReplyStyle.fromStored(value).storageKey
             SettingsKey.TTS_QUEUE -> prefs.ttsQueueMode = TtsQueueMode.fromStorage(value)
+            SettingsKey.TTS_INTERRUPT -> prefs.ttsInterruptMode = TtsInterruptMode.fromStorage(value)
             SettingsKey.HAPTIC_STRENGTH -> prefs.hapticAmplitude = HapticAmplitude.fromStorage(value)
+            // 时间制式存枚举名：网页控制台与终端循环器传进来的都是同一个名字
+            SettingsKey.CLOCK_FORMAT -> prefs.clockFormat = ClockFormat.fromStorage(value)
+            // 会话保留天数存天数本身（"0"/"7"/"30"/"90"）；不在四档里的值退回"不清理"
+            SettingsKey.SESSION_RETENTION_DAYS ->
+                prefs.sessionRetentionDays = SessionRetention.fromStorage(value).days
             SettingsKey.STYLE -> {
                 val style = SettingsStyle.fromStorage(value)
                 // 走外观层而不是直接写仓库：WearAppearance 是运行时镜像，不跟着写就会停在旧风格
@@ -329,6 +351,60 @@ class SettingsStore(context: Context) {
             }
         }
         return outcome
+    }
+
+    /**
+     * 导出诊断摘要到应用私有目录，返回写入文件的绝对路径；失败返回空串。
+     *
+     * 只做「拼摘要 + 落盘」，不做任何有权限要求的采集：不读 logcat（要 READ_LOGS）、
+     * 不抓外部存储、不上传。最近日志段目前是占位（见 [DiagnosticFacts.recentLogLines]）。
+     * 状态回执写进 [lastDiagStatus]，两套外观都从快照里读同一份，不各自记。
+     */
+    fun exportDiagnostics(now: Long = System.currentTimeMillis()): String {
+        val path = writeDiagnosticExport(
+            context = appContext,
+            report = buildDiagnosticReport(diagnosticFacts()),
+            now = now,
+        ).orEmpty()
+        lastDiagStatus = if (path.isEmpty()) {
+            appContext.getString(R.string.settings_diag_export_failed)
+        } else {
+            path.substringAfterLast('/')
+        }
+        return path
+    }
+
+    /**
+     * 现取诊断摘要需要的事实。内存取的是**本进程堆**上限与已用量，不是设备总内存：
+     * 上限用 Runtime.maxMemory()，已用用 totalMemory - freeMemory（前者会随 GC 缩水，不能当上限）。
+     */
+    private fun diagnosticFacts(): DiagnosticFacts {
+        val runtime = Runtime.getRuntime()
+        val bytesPerMb = 1024L * 1024L
+        return DiagnosticFacts(
+            versionName = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            deviceModel = listOf(Build.MANUFACTURER, Build.MODEL)
+                .filter { it.isNotBlank() }
+                .joinToString(" "),
+            sdkInt = Build.VERSION.SDK_INT,
+            heapMaxMb = runtime.maxMemory() / bytesPerMb,
+            heapUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / bytesPerMb,
+            modelName = prefs.modelName,
+            recentLogLines = emptyList(),
+        )
+    }
+
+    /**
+     * 重看新手引导：把"已看过"置回 false 并 bump 版本号，主界面收到后切回引导页。
+     *
+     * 只改这一个开关：引导页原本只在首启渲染，看完就永久消失，
+     * 想再看一次只能清应用数据（会连连接配置一起清掉）。返回是否已置回。
+     */
+    fun replayOnboarding(): Boolean {
+        prefs.hasCompletedOnboarding = false
+        SettingsChangeBus.bump()
+        return !prefs.hasCompletedOnboarding
     }
 
     /** 一键套用供应商档案（Base URL / API Key / Model / Protocol）。 */

@@ -362,4 +362,33 @@
     <string name="settings_model_fetch_now">Refresh remote models</string>
     <string name="settings_model_fetching">Fetching…</string>
     <string name="settings_model_global_badge">Global</string>
+    <!-- ===== S group: clock format / session retention / diagnostics export / TTS interrupt =====
+         Every summary answers "what changes if I flip this": three of the four effects are not
+         visible on this page (the clock lives on the chat screen, cleanup on the session list,
+         the export lands in the private directory), so the summary is the only advance notice. -->
+    <string name="settings_row_clock_format">Clock format</string>
+    <string name="settings_summary_clock_format">Top clock switches to 12-hour with AM/PM; nothing else changes</string>
+    <string name="settings_clock_24h">24-hour</string>
+    <string name="settings_clock_12h">12-hour</string>
+
+    <string name="settings_row_session_retention">Session retention</string>
+    <string name="settings_summary_session_retention">Sessions older than this become eligible for cleanup; 0 = never</string>
+    <string name="settings_retention_off">Never</string>
+    <string name="settings_retention_7">Keep 7 days</string>
+    <string name="settings_retention_30">Keep 30 days</string>
+    <string name="settings_retention_90">Keep 90 days</string>
+
+    <string name="settings_row_diag_export">Export diagnostics</string>
+    <string name="settings_summary_diag_export">Writes version, device, SDK, memory, current model and a log placeholder into the app-private folder</string>
+    <string name="settings_diag_export_written">Written to</string>
+    <string name="settings_diag_export_failed">Export failed</string>
+
+    <string name="settings_row_tts_interrupt">Speech interrupt</string>
+    <string name="settings_summary_tts_interrupt">When a new sentence arrives: finish the current one, or interrupt and restart</string>
+    <string name="settings_tts_interrupt_queue">Keep queuing</string>
+    <string name="settings_tts_interrupt_restart">Interrupt &amp; restart</string>
+
+    <!-- 重看新手引导：引导页原本只在首启渲染，没有这条入口就再也看不到 -->
+    <string name="settings_row_replay_onboarding">Replay onboarding</string>
+    <string name="settings_summary_replay_onboarding">Shows the first-run walkthrough again; connection and API settings are untouched</string>
 </resources>
