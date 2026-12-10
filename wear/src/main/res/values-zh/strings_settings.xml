@@ -368,6 +368,10 @@
     <string name="settings_retention_30">保留 30 天</string>
     <string name="settings_retention_90">保留 90 天</string>
 
+    <!-- 闹钟/倒计时工具开关：关掉后两个工具都不进清单 -->
+    <string name="settings_row_tool_clock">闹钟与倒计时</string>
+    <string name="settings_summary_tool_clock">允许 Agent 把闹钟和倒计时交给系统时钟应用</string>
+
     <string name="settings_row_diag_export">导出诊断包</string>
     <string name="settings_summary_diag_export">把版本、机型、SDK、内存、当前模型与最近日志占位写成文本，存进应用私有目录</string>
     <string name="settings_diag_export_written">已写入</string>

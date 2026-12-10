@@ -378,6 +378,10 @@
     <string name="settings_retention_30">Keep 30 days</string>
     <string name="settings_retention_90">Keep 90 days</string>
 
+    <!-- 闹钟/倒计时工具开关：关掉后两个工具都不进清单 -->
+    <string name="settings_row_tool_clock">Alarms &amp; timers</string>
+    <string name="settings_summary_tool_clock">Let the agent hand alarms and countdowns to the system clock app</string>
+
     <string name="settings_row_diag_export">Export diagnostics</string>
     <string name="settings_summary_diag_export">Writes version, device, SDK, memory, current model and a log placeholder into the app-private folder</string>
     <string name="settings_diag_export_written">Written to</string>

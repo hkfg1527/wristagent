@@ -13,6 +13,9 @@ import com.example.myapplication.agent.contract.AgentMemory
 import com.example.myapplication.agent.contract.MemoryFactBook
 import com.example.myapplication.agent.contract.SecurityMode
 import com.example.myapplication.agent.mcp.McpToolBinding
+import com.example.myapplication.agent.tools.PlanResult
+import com.example.myapplication.agent.tools.WearClockIntents
+import com.example.myapplication.agent.tools.WearClockPolicy
 import com.example.myapplication.agent.remote.ConsoleJson
 import org.json.JSONArray
 import org.json.JSONObject
@@ -94,6 +97,15 @@ class AgentToolRegistry(
     // 观察外部配置或 UI 变化的回调
     var onMatrixDensityChange: ((spacingDp: Float) -> Unit)? = null
     var onPowerModeChange: ((ultraSaving: Boolean) -> Unit)? = null
+
+    /**
+     * 把 intent 交给系统界面（闹钟 / 倒计时）的通道。
+     *
+     * 注册表只拿到 applicationContext，而 `startActivity` 必须主线程且最好有 Activity 栈，
+     * 所以由 MainActivity 注入：返回 null = 已派发；返回非 null = 失败原因原文。
+     * 不注入时工具回 `ui_unavailable`，而不是假装成功 —— 谎报成功会让模型以为闹钟建好了。
+     */
+    var onLaunchIntent: ((Intent) -> String?)? = null
 
     /**
      * 获取所有支持导出的工具列表 (符合 OpenAI / LLM JSON Schema)
@@ -245,6 +257,76 @@ class AgentToolRegistry(
             )
         }
 
+        // 闹钟 / 倒计时：真正的"谁负责响"是系统时钟应用，本应用只提交一次 intent。
+        // 参数在 WearClockPolicy 里校验成数字，这里只拼 schema；替身与失败路径见 executeSetAlarm。
+        if (preferences?.toolClockEnabled ?: true) {
+            all.add(
+                ToolDefinition(
+                    name = WearClockPolicy.TOOL_SET_ALARM,
+                    description = "给手表设定闹钟：交给系统时钟应用创建，默认跳过确认界面直接建；是否真的响由系统时钟负责，本工具只保证已提交。",
+                    parametersSchema = JSONObject().apply {
+                        put("type", "object")
+                        val props = JSONObject()
+                        props.put("hour", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "24 小时制的时，0~23")
+                        })
+                        props.put("minute", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "分，0~59")
+                        })
+                        props.put("label", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "闹钟标签，显示在闹铃界面；超过 40 字截断")
+                        })
+                        props.put("repeatWeekdays", JSONObject().apply {
+                            put("type", "array")
+                            put("description", "可选。按周重复：ISO 星期，1=周一 … 7=周日；不传=只响一次")
+                            put("items", JSONObject().apply { put("type", "integer") })
+                        })
+                        props.put("skipUi", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "可选，默认 true：要求时钟应用跳过确认界面直接建")
+                        })
+                        props.put("vibrate", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "可选，默认 false")
+                        })
+                        put("properties", props)
+                        put("required", JSONArray(listOf("hour", "minute")))
+                    }
+                )
+            )
+            all.add(
+                ToolDefinition(
+                    name = WearClockPolicy.TOOL_START_TIMER,
+                    description = "起一个倒计时（煮面、番茄钟、小睡），交给系统时钟应用；时长可以用秒数，也可以用 duration 传人话（如 5分钟 / 1h30m）。",
+                    parametersSchema = JSONObject().apply {
+                        put("type", "object")
+                        val props = JSONObject()
+                        props.put("durationSeconds", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "倒计时秒数，1~86400；与 duration 二选一")
+                        })
+                        props.put("duration", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "人话时长，如 90s / 5m / 5分钟 / 1h30m；解析不了会回 invalid_duration")
+                        })
+                        props.put("label", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "可选标签，如「煮面」")
+                        })
+                        props.put("skipUi", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "可选，默认 true")
+                        })
+                        put("properties", props)
+                        put("required", JSONArray())
+                    }
+                )
+            )
+        }
+
         // 长期记忆写入方：总开关关掉时连入口都不给（关掉的开关不能指望模型自觉），
         // 真被旧清单里残留的调用打到，executeRememberFact 还会再拒一次
         if (preferences?.memoryEnabled ?: AgentPreferences.DEFAULT_MEMORY_ENABLED) {
@@ -362,6 +444,8 @@ class AgentToolRegistry(
                 "query_time_weather" -> executeQueryTimeWeather(args.optString("location", "本地"))
                 "web_search" -> executeWebSearch(args.optString("query", ""))
                 SearchToolGate.TOOL_PROVIDER_SEARCH -> executeProviderWebSearch(args.optString("query", ""))
+                WearClockPolicy.TOOL_SET_ALARM -> executeSetAlarm(args)
+                WearClockPolicy.TOOL_START_TIMER -> executeStartTimer(args)
                 ShellPolicy.TOOL_REMEMBER_FACT -> executeRememberFact(args)
                 ShellPolicy.TOOL_RUN_SHELL -> executeRunShell(args)
                 ShellPolicy.TOOL_DEFINE_TOOL -> executeDefineTool(args)
@@ -936,6 +1020,105 @@ class AgentToolRegistry(
     private fun stringArray(args: JSONObject): List<String> {
         val array = args.optJSONArray("args") ?: return emptyList()
         return (0 until array.length()).map { index -> array.optString(index, "") }
+    }
+
+    /**
+     * set_alarm：校验参数 → 拼系统闹钟 intent → 交给 [onLaunchIntent] 派发。
+     *
+     * 回执里的 `verified=false` 是刻意的：intent 只保证"已提交给时钟应用"，
+     * 时钟应用有没有真的把闹钟写进它的库，本进程看不到（系统闹钟库是 signature 保护，见调研报告 §2.4）。
+     */
+    private fun executeSetAlarm(args: JSONObject): JSONObject {
+        val weekdays = args.optJSONArray("repeatWeekdays")?.let { array ->
+            (0 until array.length()).map { array.optInt(it) }
+        } ?: emptyList()
+        val planned = WearClockPolicy.planAlarm(
+            hour = args.optInt("hour", -1),
+            minute = args.optInt("minute", -1),
+            label = if (args.has("label")) args.optString("label", "") else null,
+            repeatWeekdays = weekdays,
+            skipUi = args.optBoolean("skipUi", true),
+            vibrate = args.optBoolean("vibrate", false),
+        )
+        val plan = when (planned) {
+            is PlanResult.Fail -> return errorJson(planned.code, planned.message)
+            is PlanResult.Ok -> planned.value
+        }
+        return dispatchClockIntent(
+            intent = WearClockIntents.alarmIntent(plan),
+            unavailableCode = "alarm_app_unavailable",
+            unavailableMessage = "设备上没有能处理 SET_ALARM 的应用（这台可能是没有时钟应用的 Wear 镜像）",
+        ) { targetPackage ->
+            JSONObject().apply {
+                put("status", "success")
+                put("hour", plan.hour)
+                put("minute", plan.minute)
+                plan.label?.let { put("label", it) }
+                put("repeat_weekdays", JSONArray(plan.repeatWeekdays))
+                put("target_package", targetPackage)
+                put("skip_ui", plan.skipUi)
+                put("verified", false)
+                put("summary", WearClockIntents.summaryOf(plan) + " · " + targetPackage)
+            }
+        }
+    }
+
+    /** start_timer：秒数与"人话时长"二选一；两个都给时以秒数为准（更精确的那个）。 */
+    private fun executeStartTimer(args: JSONObject): JSONObject {
+        val seconds = if (args.has("durationSeconds")) {
+            args.optInt("durationSeconds", 0)
+        } else {
+            WearClockPolicy.parseDurationSeconds(args.optString("duration", ""))
+                ?: return errorJson("invalid_duration", "解析不了这个时长：" + args.optString("duration", "") + "；请改用秒数或 5m / 1h30m 这类写法")
+        }
+        val planned = WearClockPolicy.planTimer(
+            seconds = seconds,
+            label = if (args.has("label")) args.optString("label", "") else null,
+            skipUi = args.optBoolean("skipUi", true),
+        )
+        val plan = when (planned) {
+            is PlanResult.Fail -> return errorJson(planned.code, planned.message)
+            is PlanResult.Ok -> planned.value
+        }
+        return dispatchClockIntent(
+            intent = WearClockIntents.timerIntent(plan),
+            unavailableCode = "timer_app_unavailable",
+            unavailableMessage = "设备上没有能处理 SET_TIMER 的应用",
+        ) { targetPackage ->
+            JSONObject().apply {
+                put("status", "success")
+                put("duration_seconds", plan.seconds)
+                plan.label?.let { put("label", it) }
+                put("target_package", targetPackage)
+                put("skip_ui", plan.skipUi)
+                put("verified", false)
+                put("summary", WearClockIntents.summaryOf(plan) + " · " + targetPackage)
+            }
+        }
+    }
+
+    /**
+     * 响应方预检 + 消除歧义 + 派发。
+     *
+     * 真机上 SET_ALARM 有 2 个响应方（Google 时钟 + Sleep as Android），直接 startActivity
+     * 会被系统弹选择框；这里用 resolveActivity 的结果 `setPackage` 定死一个，并把包名回报给模型。
+     * 不写死 `com.google.android.deskclock`：OEM 手表可能换包名。
+     */
+    private inline fun dispatchClockIntent(
+        intent: Intent,
+        unavailableCode: String,
+        unavailableMessage: String,
+        success: (targetPackage: String) -> JSONObject,
+    ): JSONObject {
+        val resolved = intent.resolveActivity(context.packageManager)
+            ?: return errorJson(unavailableCode, unavailableMessage)
+        intent.setPackage(resolved.packageName)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launcher = onLaunchIntent
+            ?: return errorJson("ui_unavailable", "没有可用的界面通道：闹钟/倒计时必须由前台界面转发给系统时钟")
+        val failure = launcher(intent)
+        if (failure != null) return errorJson("launch_failed", failure)
+        return success(resolved.packageName)
     }
 
     private fun errorJson(code: String, message: String): JSONObject = JSONObject().apply {

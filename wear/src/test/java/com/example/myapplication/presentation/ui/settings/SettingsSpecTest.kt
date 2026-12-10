@@ -106,7 +106,7 @@ class SettingsSpecTest {
             SettingsKey.CONTEXT_TURNS, SettingsKey.STREAM, SettingsKey.AUTO_COMPRESS,
             SettingsKey.COMPRESS_THRESHOLD, SettingsKey.SESSION_RETENTION_DAYS,
             SettingsKey.TOOL_DEVICE_STATUS, SettingsKey.TOOL_VIBRATE, SettingsKey.TOOL_WEATHER,
-            SettingsKey.TOOL_WEB_SEARCH, SettingsKey.DIAG_EXPORT,
+            SettingsKey.TOOL_WEB_SEARCH, SettingsKey.TOOL_CLOCK, SettingsKey.DIAG_EXPORT,
             SettingsKey.ASR, SettingsKey.AUTO_SPEAK, SettingsKey.TTS_RATE, SettingsKey.TTS_VOLUME,
             SettingsKey.TTS_QUEUE, SettingsKey.TTS_INTERRUPT,
             SettingsKey.STYLE, SettingsKey.FONT_SCALE, SettingsKey.ACCENT_PRESET,
@@ -372,7 +372,7 @@ class SettingsSpecTest {
         assertEquals(SettingsSectionId.MEMORY, sections.sectionOfKey(SettingsKey.SYSTEM_PROMPT)?.id)
         assertEquals(SettingsSectionId.CONNECTION, sections.sectionOfKey(SettingsKey.API_KEY)?.id)
         assertEquals(SettingsKey.STYLE, sections.itemOf(SettingsKey.STYLE)?.key)
-        assertEquals(49, sections.allItems().size)
+        assertEquals(50, sections.allItems().size)
     }
 
     @Test
@@ -455,6 +455,29 @@ class SettingsSpecTest {
             .mapNotNull { it.control as? SettingControl.Action }
             .map { it.actionId }
         assertEquals("动作 id 不许重复", actionIds.size, actionIds.toSet().size)
+    }
+
+    @Test
+    fun toolsSummaryCountsEveryToggleRowInsteadOfAHandWrittenNumber() {
+        // 真机抓到的缺陷：加了第 5 个开关后根页仍显示 "2/4 active"，因为分母是手写的 4 个字段。
+        val sections = buildSettingsSections(values())
+        val toggles = sections.first { it.id == SettingsSectionId.TOOLS }
+            .items
+            .mapNotNull { it.control as? SettingControl.Toggle }
+        assertTrue("工具分区至少要有 5 个开关，实际 " + toggles.size, toggles.size >= 5)
+        assertEquals(
+            "分母必须等于真实开关行数",
+            toggles.count { it.on }.toString() + "/" + toggles.size + " active",
+            toolsToggleSummary(sections),
+        )
+    }
+
+    @Test
+    fun toolsSummaryMovesWhenAToggleIsFlipped() {
+        val on = toolsToggleSummary(buildSettingsSections(values().copy(toolClock = true)))
+        val off = toolsToggleSummary(buildSettingsSections(values().copy(toolClock = false)))
+        assertEquals("关掉闹钟工具后活跃数必须少一", on.substringBefore("/").toInt(), off.substringBefore("/").toInt() + 1)
+        assertEquals("分母不该随开关状态变化", on.substringAfter("/"), off.substringAfter("/"))
     }
 
     @Test

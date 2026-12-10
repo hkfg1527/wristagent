@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 闹钟/倒计时只是把 intent 交给系统时钟应用并预先填好时刻；
+         官方参考页明确 SET_ALARM 权限是安装期 normal 权限，没有运行时弹窗。 -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <uses-feature android:name="android.hardware.type.watch" />
 
@@ -18,6 +21,14 @@
         </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- 包可见性（Android 11+）：不声明就 resolveActivity 拿不到时钟应用，
+             工具会误报"设备上没有能处理 SET_ALARM 的应用" -->
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
         </intent>
     </queries>
 

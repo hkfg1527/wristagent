@@ -96,6 +96,7 @@ class SettingsStore(context: Context) {
             toolVibrate = prefs.toolVibrateEnabled,
             toolWeather = prefs.toolWeatherEnabled,
             toolWebSearch = prefs.toolWebSearchEnabled,
+            toolClock = prefs.toolClockEnabled,
             asr = prefs.asrEnabled,
             autoSpeak = prefs.autoSpeakReplies,
             ttsSpeechRate = prefs.ttsSpeechRate,
@@ -178,6 +179,7 @@ class SettingsStore(context: Context) {
             SettingsKey.TOOL_VIBRATE -> prefs.toolVibrateEnabled = on
             SettingsKey.TOOL_WEATHER -> prefs.toolWeatherEnabled = on
             SettingsKey.TOOL_WEB_SEARCH -> prefs.toolWebSearchEnabled = on
+            SettingsKey.TOOL_CLOCK -> prefs.toolClockEnabled = on
             SettingsKey.ASR -> prefs.asrEnabled = on
             SettingsKey.AUTO_SPEAK -> prefs.autoSpeakReplies = on
             SettingsKey.HAPTICS -> prefs.hapticsEnabled = on

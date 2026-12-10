@@ -145,6 +145,7 @@ enum class SettingsKey {
     TOOL_VIBRATE,
     TOOL_WEATHER,
     TOOL_WEB_SEARCH,
+    TOOL_CLOCK,
     DIAG_EXPORT,
 
     ASR,
@@ -273,6 +274,8 @@ data class SettingsValues(
     val fontScaleTier: FontScaleTier = FontScaleTier.STANDARD,
     val accentPreset: String = "MONET",
     val memoryEntryCount: Int = 0,
+    /** 闹钟 / 倒计时工具开关（[SettingsKey.TOOL_CLOCK]）。 */
+    val toolClock: Boolean = true,
     /** 顶部时钟的时间制式（[SettingsKey.CLOCK_FORMAT]）。 */
     val clockFormat: ClockFormat = ClockFormat.H24,
     /** 会话自动清理的保留天数（[SettingsKey.SESSION_RETENTION_DAYS]），0 = 不清理。 */
@@ -630,6 +633,12 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 control = SettingControl.Toggle(values.toolWebSearch),
             ),
             SettingItem(
+                SettingsKey.TOOL_CLOCK,
+                R.string.settings_row_tool_clock,
+                R.string.settings_summary_tool_clock,
+                control = SettingControl.Toggle(values.toolClock),
+            ),
+            SettingItem(
                 SettingsKey.DIAG_EXPORT,
                 R.string.settings_row_diag_export,
                 R.string.settings_summary_diag_export,
@@ -861,6 +870,21 @@ const val ACTION_DIAG_EXPORT: String = "diag_export"
 
 /** 重看新手引导（[SettingsKey.ONBOARDING_REPLAY]）：把"已看过"置回 false，主界面随即切回引导页。 */
 const val ACTION_REPLAY_ONBOARDING: String = "replay_onboarding"
+
+/**
+ * 分区卡副标题里的「N/M active」（工具分区用）。
+ *
+ * 分母**必须从真实开关行数出来**：0.0.0.323 新增「闹钟与倒计时」时，这里原先手写了四个字段 +
+ * 字面量 "4"，于是根页静默显示 "2/4 active" 而分区里其实有 5 个开关 —— 数字看着没坏， * 但已经不对了。改成从 [buildSettingsSections] 的 TOOLS 分区里数，以后加开关不需要人记得改这里。
+ */
+fun toolsToggleSummary(sections: List<SettingSection>): String {
+    val toggles = sections
+        .firstOrNull { it.id == SettingsSectionId.TOOLS }
+        ?.items
+        ?.mapNotNull { it.control as? SettingControl.Toggle }
+        .orEmpty()
+    return toggles.count { it.on }.toString() + "/" + toggles.size + " active"
+}
 
 /** 密钥掩码：固定八个中点，长度不泄露真实位数。 */
 const val MASKED_SECRET: String = "••••••••"

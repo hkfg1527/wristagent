@@ -13,6 +13,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import com.example.myapplication.presentation.RotaryBus
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -294,7 +296,30 @@ class MainActivity : ComponentActivity() {
     // 局域网网页控制台：随 Activity 存活（无前台服务），退到后台被回收即断开。
     // create() 是单例工厂，重复调用安全；start()/stop() 幂等，端口被占会自动回退 8081/8082。
     private val consoleServer by lazy { ConsoleServer.create(applicationContext) }
-    private val toolRegistry by lazy { AgentToolRegistry(applicationContext) }
+    private val toolRegistry by lazy {
+        AgentToolRegistry(applicationContext).apply {
+            // 闹钟/倒计时要把 intent 交给系统时钟应用：startActivity 必须在主线程，
+            // 而工具体在 IO 线程，用一个 2 秒上限的 latch 把真实的 ActivityNotFound/Security 原文带回去，
+            // 超时就报超时 —— 不谎报成功。
+            onLaunchIntent = { intent -> launchFromMainThread(intent) }
+        }
+    }
+
+    /** 把 intent 交给系统界面；返回 null = 已派发，非 null = 失败原因原文。 */
+    private fun launchFromMainThread(intent: Intent): String? {
+        val latch = CountDownLatch(1)
+        var failure: String? = null
+        Handler(Looper.getMainLooper()).post {
+            failure = try {
+                startActivity(intent)
+                null
+            } catch (e: Exception) {
+                e.javaClass.simpleName + ": " + (e.localizedMessage ?: "启动失败")
+            }
+            latch.countDown()
+        }
+        return if (latch.await(2, TimeUnit.SECONDS)) failure else "main thread timeout"
+    }
     // 按键判据的持有者：按下计时与"已投递"标记只活在这里，语义见 GestureKeyResolver 的三条不变量。
     private val gestureKeyResolver = GestureKeyResolver()
     // 双击窗口的定时器：只负责"什么时候回来结算"，不参与判定，也不阻塞主线程（sleep 会把按键序列自己拖死）。

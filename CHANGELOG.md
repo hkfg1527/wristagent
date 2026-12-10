@@ -13,6 +13,15 @@
 
 ## [未发布]
 
+### 闹钟与倒计时工具、设置项开关与网页控制台同步（0.0.0.323）
+- **`set_alarm` / `start_timer` 两个 Agent 工具**：把时刻 / 时长交给系统时钟应用建闹钟与倒计时（`AlarmClock.ACTION_SET_ALARM` / `ACTION_SET_TIMER`），本应用不自己抱 `AlarmManager` —— 谁负责响就归谁，响铃界面、重复日、贪睡都由系统时钟处理。
+  - 参数先在纯函数 `WearClockPolicy` 里校验成数字：`hour∈0..23`、`minute∈0..59`、ISO 星期 1..7 去重升序、标签截 40 字；时长既能给秒数，也能给人话（`90s` / `5m` / `5 分钟` / `1m30s` / `1h30m`），解析不了就回 `invalid_duration` 让模型换写法，**不猜一个接近值**。
+  - ISO 星期 → `Calendar` 常量单独成函数并钉了单测（1→2、6→7、**7→1**）：`EXTRA_DAYS` 收的是 `java.util.Calendar` 的常量，周日在里面是 1，直接传 7 会变成"每周六"。
+  - 真机上 `SET_ALARM` 有 2 个响应方（Google 时钟 + Sleep as Android），直接 `startActivity` 会被系统弹选择框；改为 `resolveActivity` 预检后 `setPackage` 定死一个，并把包名回报给模型。设备上没有时钟应用时回 `alarm_app_unavailable`，**不谎报成功**。
+  - `startActivity` 必须在主线程，而工具体在 IO 线程：新增 `AgentToolRegistry.onLaunchIntent` 由 `MainActivity` 注入（`Handler(main)` + 2 秒上限 latch），把真实的 `ActivityNotFound`/`SecurityException` 原文带回模型。
+  - 回执里的 `verified` 恒为 `false`：intent 只保证"已提交给时钟应用"，系统闹钟库是 signature 保护（调研实测 `SecurityException`），本进程看不到闹钟是否真的建了。
+- **开关 `toolClockEnabled`**（设置 → 工具 → 闹钟与倒计时）：关掉后两个工具都不进清单。与振动/点阵/电源同口径，走 `SettingsSpec` 数据驱动 + 网页控制台白名单 + 控制台网页开关三处同步（三处都有守卫测试盯着）。
+- **清单一并修掉**：控制台网页 `SERVER_KEYS` 与后端可写键必须完全相等，本轮把新键同时补进 `ConsoleFields` / `AgentPreferencesSettingsPort` / `app.js`，漏一处就会让"网页上删掉这个开关、后端还在写"。
 ### 设置新增四项（时间制式 / 会话保留 / 诊断导出 / 播报打断）与重看引导（0.0.0.322）
 - **时间制式**（设置 → 外观与触感）：24 / 12 小时制，`ClockFormat` 纯函数出 `SimpleDateFormat` 图案，默认 24 小时制与旧实现逐字相同（升级不改样）；顶部时钟按 `SettingsChangeBus` 版本号重读，网页控制台改了也立即生效。
 - **会话自动清理**：保留天数 0 / 7 / 30 / 90，判定函数 `shouldKeep` 为纯函数（含未来时间戳、档位外取值一律当「不清理」）；本版**只落盘与判定，不做删除**，接线点写在 KDoc 里。

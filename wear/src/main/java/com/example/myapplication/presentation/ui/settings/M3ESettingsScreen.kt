@@ -720,15 +720,9 @@ private fun sectionSubtitle(id: SettingsSectionId, values: SettingsValues): Stri
     SettingsSectionId.MCP -> if (values.mcpEnabled) "ON" else "OFF"
     SettingsSectionId.GENERATION -> "T=${formatNumber(values.temperature, 1)} · ${values.reasoningEffort.name}"
     SettingsSectionId.CONTEXT -> "${values.maxContextTurns} turns"
-    SettingsSectionId.TOOLS -> {
-        val count = listOf(
-            values.toolDeviceStatus,
-            values.toolVibrate,
-            values.toolWeather,
-            values.toolWebSearch,
-        ).count { it }
-        "$count/4 active"
-    }
+    // 分母由真实开关行数决定（toolsToggleSummary），不许在这里手写 4 个字段 + 字面量：
+    // 0.0.0.323 加第 5 个开关时，手写版本会继续显示 "x/4"，静默说错话。
+    SettingsSectionId.TOOLS -> toolsToggleSummary(buildSettingsSections(values))
     SettingsSectionId.VOICE -> when {
         values.asr && values.autoSpeak -> "ASR + TTS"
         values.asr -> "ASR"

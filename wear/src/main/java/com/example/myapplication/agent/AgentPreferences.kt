@@ -443,6 +443,16 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
         get() = prefs.getBoolean("tool_web_search_enabled", true)
         set(value) = prefs.edit().putBoolean("tool_web_search_enabled", value).apply()
 
+    /**
+     * 闹钟 / 倒计时工具（`set_alarm` / `start_timer`）。
+     *
+     * 关掉时两个工具都不进清单：它们会把 intent 交给系统时钟应用，属于"会改变设备状态"的一类，
+     * 与振动/点阵/电源同口径由用户可控。默认开 —— 这是手表上最常用的一类动作。
+     */
+    var toolClockEnabled: Boolean
+        get() = prefs.getBoolean("tool_clock_enabled", true)
+        set(value) = prefs.edit().putBoolean("tool_clock_enabled", value).apply()
+
     /** Agent 自写工具账本：整块 JSON 落盘，define_tool 写入、每次拼工具清单时读回。 */
     var selfDefinedTools: String
         get() = prefs.getString(KEY_SELF_DEFINED_TOOLS, "") ?: ""
