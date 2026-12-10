@@ -4,6 +4,7 @@ import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 自动播报的 Android 侧出口。
@@ -11,7 +12,7 @@ import java.util.Locale
  * TTS 引擎缺失、初始化失败、语言包缺失、合成报错一律只记日志：
  * 播报是锦上添花，任何一步失败都不允许把对话链路带崩。
  */
-class ReplySpeaker(private val context: Context) {
+open class ReplySpeaker(private val context: Context) {
 
     private data class PendingUtterance(
         val text: String,
@@ -22,8 +23,15 @@ class ReplySpeaker(private val context: Context) {
 
     @Volatile
     private var engine: TextToSpeech? = null
-    @Volatile
-    private var ready = false
+
+    /**
+     * 就绪标志：主线程的 TTS 初始化回调写，IO 线程的 [speak] 读。
+     *
+     * 用 AtomicBoolean 而不是普通 Boolean：跨线程读写的可见性与"每次读到最新值"都由它保证，
+     * 不会出现 IO 线程永远看到初始的 false、首段回答被反复塞进暂存而不播。
+     */
+    private val ready = AtomicBoolean(false)
+
     @Volatile
     private var pendingUtterance: PendingUtterance? = null
     private var utteranceSeq = 0
@@ -44,7 +52,7 @@ class ReplySpeaker(private val context: Context) {
         if (text.isBlank()) return
         try {
             val tts = ensureEngine()
-            if (!ready) {
+            if (!ready.get()) {
                 pendingUtterance = PendingUtterance(text, speechRate, volume, queueMode)
                 Log.i(TAG, "TTS 正在冷启动，暂存待就绪后播报")
                 return
@@ -70,6 +78,21 @@ class ReplySpeaker(private val context: Context) {
         tts.speak(text, queueMode.queueConstant, params, "reply-" + utteranceSeq)
     }
 
+    /**
+     * 立即停止正在播报 / 待播的内容，但**保留引擎**。
+     *
+     * 停止键（ChatViewModel.stopAgent 与手势 STOP_TURN）必须立刻闭麦：正文停了、声音还在念上一段，
+     * 用户会以为没停。这里不能复用 [release]——它会把引擎一起销毁，下一段回答得重新冷启动 TTS。
+     */
+    open fun stop() {
+        pendingUtterance = null
+        try {
+            engine?.stop()
+        } catch (t: Throwable) {
+            Log.w(TAG, "停止播报失败，忽略：" + t.javaClass.simpleName)
+        }
+    }
+
     fun release() {
         try {
             pendingUtterance = null
@@ -78,15 +101,15 @@ class ReplySpeaker(private val context: Context) {
         } catch (_: Throwable) {
         } finally {
             engine = null
-            ready = false
+            ready.set(false)
         }
     }
 
     private fun ensureEngine(): TextToSpeech {
         engine?.let { return it }
         val created = TextToSpeech(context) { status ->
-            ready = status == TextToSpeech.SUCCESS
-            if (ready) {
+            ready.set(status == TextToSpeech.SUCCESS)
+            if (ready.get()) {
                 val activeEngine = engine
                 // 语言包缺失不致命：合成时会退化为引擎默认语言，失败也只记日志
                 runCatching { activeEngine?.language = Locale.getDefault() }

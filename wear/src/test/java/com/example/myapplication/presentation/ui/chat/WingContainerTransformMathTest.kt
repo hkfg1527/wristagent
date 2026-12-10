@@ -2,6 +2,7 @@ package com.example.myapplication.presentation.ui.chat
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.presentation.ui.BottomBarVisualMetrics
 import com.example.myapplication.readProjectFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -11,8 +12,11 @@ import org.junit.Test
  * P-M3E M2 container transform 纯几何/纯插值层的 TDD 锁定。
  *
  * 翼几何对应 [com.example.myapplication.presentation.ui.BottomInteractiveBlock] 真实布局：
- * IdleBlockHeight 58dp + 底距 12dp → 翼中心 y = H − 41；翼命中区 44dp（Wear.Size.Touch）、
- * 翼中心 x = W/2 − 50dp。起始 rect 由常数推导（lead 已拍板 A 方案），绝不硬编码。
+ * IdleBlockHeight 58dp + 底距 18dp → 翼中心 y = H − 47；翼**可见**直径 34dp
+ * （BottomBarVisualMetrics.WingVisualDiameter，触控命中区另算 44dp）、翼中心 x = W/2 − 49dp。
+ * 起始 rect 由常数推导（lead 已拍板 A 方案），绝不硬编码。
+ *
+ * 起始直径必须是可见圆而不是 44dp 命中框：否则收起尾帧会先闪一颗大一圈的旧圆再跳成小圆。
  *
  * 过冲分流（WearTokens.kt:104 硬约束）：位移通道允许过冲（expressive 空间档 0.75/350），
  * 尺寸通道必不过冲（scaleSafe 1.0/500）；四个 alpha 全部 clamp(0..1)。
@@ -27,8 +31,8 @@ class WingContainerTransformMathTest {
     @Test
     fun wingStartRectOnA240dpScreenMatchesTheLeftWingGeometry() {
         assertEquals(
-            "起始 rect 必须落在左翼（中心 W/2−49, H−47）的 44dp 圆上",
-            Rect(49f, 171f, 93f, 215f),
+            "起始 rect 必须落在左翼（中心 W/2−49, H−47）的 34dp 可见圆上",
+            Rect(54f, 176f, 88f, 210f),
             wingStart
         )
     }
@@ -37,7 +41,7 @@ class WingContainerTransformMathTest {
     fun wingStartRectFollowsTheScreenSizeInsteadOfHardcoding() {
         assertEquals(
             "192dp 屏（WearTokens 实测版面）：中心 (47,145)，同一套常数推导",
-            Rect(25f, 123f, 69f, 167f),
+            Rect(30f, 128f, 64f, 162f),
             WingContainerTransformMath.wingStartRectDp(192.dp, 192.dp)
         )
     }
@@ -64,8 +68,8 @@ class WingContainerTransformMathTest {
     @Test
     fun atZeroProgressTheContentSitsAtTheWingScaleAndPosition() {
         val t = WingContainerTransformMath.morphTransformOf(wingStart, cardEnd, 0f, 0f)
-        assertEquals("p=0：scale = startSize/endSize（44/208）", 44f / 208f, t.scaleX, 1e-4f)
-        assertEquals("p=0：scaleY = startSize/endSize（44/180）", 44f / 180f, t.scaleY, 1e-4f)
+        assertEquals("p=0：scale = startSize/endSize（34/208）", 34f / 208f, t.scaleX, 1e-4f)
+        assertEquals("p=0：scaleY = startSize/endSize（34/180）", 34f / 180f, t.scaleY, 1e-4f)
         assertEquals(
             "p=0：位于最终 rect 的内容必须被平移到翼中心",
             wingStart.center.x - cardEnd.center.x,
@@ -104,7 +108,7 @@ class WingContainerTransformMathTest {
     fun positionAndSizeChannelsInterpolateIndependently() {
         // 位置过冲（1.5）不得拖动尺寸插值；尺寸未到位（0.5）不得拖动位移插值
         val t = WingContainerTransformMath.morphTransformOf(wingStart, cardEnd, 1.5f, 0.5f)
-        val expectedScale = 44f / 208f + (1f - 44f / 208f) * 0.5f
+        val expectedScale = 34f / 208f + (1f - 34f / 208f) * 0.5f
         assertEquals("scale 只认 sizeProgress", expectedScale, t.scaleX, 1e-4f)
         assertEquals(
             "平移只认 positionProgress（travel = 1 − 1.5 = −0.5，过冲方向继续外推）",
@@ -116,9 +120,34 @@ class WingContainerTransformMathTest {
 
     @Test
     fun arcRadiusGrowsFromWingCircleToCardCorner() {
-        assertEquals(22.dp, WingContainerTransformMath.arcRadiusDp(0f))
-        assertEquals(23.dp, WingContainerTransformMath.arcRadiusDp(0.5f))
+        assertEquals(17.dp, WingContainerTransformMath.arcRadiusDp(0f))
+        assertEquals(20.5.dp, WingContainerTransformMath.arcRadiusDp(0.5f))
         assertEquals(24.dp, WingContainerTransformMath.arcRadiusDp(1f))
+    }
+
+    // ================= 收起尾帧：形变落地必须与静态翼同径 =================
+
+    @Test
+    fun morphStartCircleIsTheVisibleWingNotTheTouchBox() {
+        assertEquals(
+            "形变起点直径必须等于翼的可见直径",
+            BottomBarVisualMetrics.WingVisualDiameter.value,
+            wingStart.width,
+            1e-4f,
+        )
+        assertTrue(
+            "可见直径必须小于 44dp 命中框 —— 命中框不是画出来的东西，拿它当起点就会先闪一颗大圆",
+            wingStart.width < WingContainerTransformMath.WingTouchSizeDp.value,
+        )
+    }
+
+    @Test
+    fun closingMorphLandsExactlyOnTheStaticWingCircle() {
+        // 收回完成那一帧：内容被平移到翼中心、并按 startSize 压缩 ——
+        // 反算出的圆直径必须正好是可见翼径，否则静态翼面一出现就"突然变小"。
+        val t = WingContainerTransformMath.morphTransformOf(wingStart, cardEnd, 0f, 0f)
+        assertEquals(wingStart.width, cardEnd.width * t.scaleX, 1e-4f)
+        assertEquals(wingStart.height, cardEnd.height * t.scaleY, 1e-4f)
     }
 
     // ================= 源码守护（仓库既有守护风格） =================

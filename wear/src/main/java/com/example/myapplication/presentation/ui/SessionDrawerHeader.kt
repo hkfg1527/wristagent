@@ -47,9 +47,22 @@ object SessionDrawerHeader {
     fun subPageTitleFontSizeSp(screenWidthDp: Float): Float =
         if (isNarrow(screenWidthDp)) 12f else titleFontSizeSp(screenWidthDp)
 
-    /** 标题行左右内边距：窄屏 4dp，其余 12dp。 */
-    fun headerHorizontalPaddingDp(screenWidthDp: Float): Dp =
-        if (isNarrow(screenWidthDp)) 4.dp else Wear.Space.Md
+    /**
+     * 根级标题行左内边距：16dp。
+     *
+     * 根级没有返回键，之前沿用子页的 4dp，标题 x 只有 8px —— 384px 圆屏的黑边压在字形上
+     * （A1 真机证据：标题 bounds [8,33][276,79]，左侧被卡片压住）。16dp 下 x=32px，离开圆边。
+     */
+    val RootHorizontalPadding: Dp = 16.dp
+
+    /**
+     * 标题行左右内边距：根级 16dp；子页窄屏 4dp（给返回键+标题挤出空间），其余 12dp。
+     *
+     * @param showBack 是否渲染返回键：根级传 false 走 [RootHorizontalPadding]。
+     */
+    fun headerHorizontalPaddingDp(screenWidthDp: Float, showBack: Boolean = true): Dp =
+        if (!showBack) RootHorizontalPadding
+        else if (isNarrow(screenWidthDp)) 4.dp else Wear.Space.Md
 
     /** 标题行子项间距：窄屏 6dp，其余 8dp。 */
     fun headerItemSpacingDp(screenWidthDp: Float): Dp =

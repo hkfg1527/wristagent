@@ -13,6 +13,24 @@
 
 ## [未发布]
 
+### 行缩放严格等比、抽屉标题不再被压、主键纵向基线不再随两翼跳动（0.0.0.321）
+- **列表行只许等比缩放**：`SilkyScroll` 的绘制缩放改为单一 `rowScaleFor` 纯函数，`scaleX` 与 `scaleY` 恒取同一个值并夹在上限 `1.0`（= 官方 `[20..364]` 布局宽）。此前表冠居中行的 `+5%` 只加在横向，选中项会「微凸起变宽」，临界区最多单向拉伸约 17px。新增 `RowScaleUniformGuardTest`：对 `0..屏幕高` 逐点采样（3 种视口 × 2 种输入模式 × 4 档表冠权重），断言两轴偏差 < 1e-4 且渲染宽永不超过布局宽。
+- **主键纵向基线脱钩两翼**：`BottomInteractiveBlock` 的 `translationY` 原来乘了 `(1 − 翼开度)`，两翼收回那一刻会把主键再往下推 6dp（真机「收回后主键向下跳一下」）。现在基线只认收起进度：静息下沉 6dp、贴底小条 32dp（384px 屏中心 290→354px）；液桥画布同步下沉同一数值，避免主球与颈部错开 12px。
+- **两翼开合只许一条弹道**：新增 `WingMotionGate`（纯函数 + 单测）。同向重复请求与「已停在目标位」不再 `cancel()` 重启动画 —— 那正是「展开后尾段又跳两三次」的成因。
+- **文字输入框收起不再先闪大一圈**：容器形变的起始圆改为翼的**可见**直径 34dp（原取 44dp 命中框），收起尾帧不再先落在一颗大圆上再跳成小圆；起始圆角同步 22dp → 17dp。
+- **右翼菜单与设置页同一套行语言**：`SessionDrawer` 的导航行、当前模型块、会话行全部改挂设置页原语（`SettingsNavRow` / 新增 `SettingsInfoRow`），50% 胶囊、56dp 行高、14dp 内边距与设置页一致，不再自绘 18dp 小圆角卡；标题栏加实底与 `zIndex`、列表盒 `clipToBounds`，滚动内容不再压住「模型与会话管理」，根级左内边距 4dp → 16dp（x=8px → 32px，离开圆边）。
+- **顶部时钟遮罩加厚**：28dp → 36dp，渐变改为 0.94 / 0.72 / 0.25 / 全透明四段，正文从时钟下滚过时不再与时刻叠字（仍不是硬切黑带）。
+- **设置行形状与明暗统一**：选项行补 50% 胶囊与 56dp 下限、开关行下限对齐；边缘淡出下限 0.55 → 0.78，刚进页面时第 2 行不再读成 disabled（屏心仍是最亮）。
+- **审批：规则不再替特权工具签字**：新增 `allowRuleBeatsApproval`，把「权限规则 ALLOW」挡在 `requiresApprovalAlways` 之外 —— 以前控制台给 `run_shell` 点一次「允许」就能无审批执行任意命令。主循环与子代理两条判定路径同步修正，新增 `ToolApprovalPolicyTest`。
+- **审批等待有上限**：`awaitApprovalDecision` 加 90s 超时（超时按拒绝处理并提示「审批超时，已按拒绝处理」），人走开后不再把整轮永久挂死、让后续输入静默丢失。
+
+### 官方满宽大胶囊设置、全屏 Agent 控制台与水波纹并行回弹（0.0.0.320）
+- **对标官方设置零裁切满宽排版**：对比 Pixel Watch 原生 `TransformingLazyColumn` `[20..364]` 边界后，取消缩窄内边距并禁止 `CircleFit` 横向突破 `1.0f` 造成左右平剪；将 `SettingsLayout` 行高升至 `56dp` 并统一 `SettingsNavRow` 使用 `RoundedCornerShape(percent = 50)`，既还原官方饱满满宽尺寸又彻底消除飞入/返回终帧的圆形跳方角差异。
+- **设置子页圆润度与官方组件升级**：`M3EDetailPages` 的推理深度切换栏与供应商删除按钮替换为 `FilledTonalButton` / `CircleShape` 全圆组件，`M3EInfoPage` 容器圆角扩至 `28dp`。
+- **模型与会话菜单扩充并全屏展开**：`SessionDrawer` 改为从右翼直接展开至全屏的独立页面容器变形，主层集成规划深度思考开关、推理深度切换、子代理协同、MCP 工具开关、沙箱权限、工具审批策略与自动语音播报等常用 Agent 快捷控制台。
+- **纯白主球、延长无光液桥与并行早回弹**：主语音球回归高对比纯白实色并进一步下沉收起态微透明小条以避让正文；延长 `MetaballLayer` 与 `BottomInteractiveBlock` 断桥水波纹/尾迹至双翼与液滴完全归零无连接，同时改为在两翼合拢进 `<= 0.36f` 区间时并行触发 `orbImpact` 回弹。
+- **语音倾听渐变动画重构**：`VoiceListeningOverlay` 接入 `WearMaterialTheme` 动态渐变脉冲环、`LocalAnimationsEnabled` 门控及 `FilledTonalButton` 圆形取消键。
+
 ### UI 全面重修与官方 M3 化（0.0.0.319）
 - **主屏官方滚动与安全边距**：`ConversationList` 移除自定义 `CircleFit` 缩放，改用 Google Wear 官方 `TransformingLazyColumn` + `SurfaceTransformation` 平滑滚屏；`TopClockBar` 增设顶部 `28dp` 柔光微遮罩避免时间与滚动文字重叠；`SettingsLayout` 为列表与表冠微展补充水平安全留白，消除 192dp 圆屏左右边缘与滚条重叠裁切。
 - **极简半透明语音键与无光晕纯色融球**：撤掉主屏重复的 `drawCurvedBottomHandle` 弧条，保留单一容器变形条；未唤醒主球放大为 `48dp` 极简半透明圆键、位置微降避开中屏正文，收起态变形为 `48×6dp` 微透明小条（`alpha=0.28f`，无刺眼纯白与青框）；彻底移除 AGSL `specularMix` 高光与主键 `OrbEdgeHighlight` 扫光，让液态融球展开/收回采用对称纯色融合与 `0.94..1.0` 连续交接。

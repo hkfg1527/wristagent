@@ -37,6 +37,7 @@
     <string name="ui_approval_allow">Allow</string>
     <string name="ui_approval_locked">Locked</string>
     <string name="ui_approval_slider_hint">Tap to reject · slide left to allow</string>
+    <string name="ui_approval_timeout">Approval timed out — declined</string>
     <string name="ui_approval_release_to_allow">Release to allow</string>
     <string name="ui_approval_headline_low">Low risk</string>
     <string name="ui_approval_headline_confirm">Confirm</string>

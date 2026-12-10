@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -40,6 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -290,22 +293,26 @@ internal fun M3EProviderProfilesPage(
                             )
                         }
                         if (!isSelected) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.errorContainer)
-                                    .clickable(role = Role.Button) {
-                                        context.vibrateConfirm()
-                                        onDeleteProvider(option.value)
-                                    },
-                                contentAlignment = Alignment.Center,
+                            FilledTonalButton(
+                                onClick = {
+                                    context.vibrateConfirm()
+                                    onDeleteProvider(option.value)
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.settings_provider_delete),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
@@ -753,10 +760,11 @@ fun M3EInfoPage(
                             }
                             flashSeq++
                         },
+                        shape = RoundedCornerShape(28.dp),
                         modifier = box,
                     ) { body() }
                 } else {
-                    Card(modifier = box) { body() }
+                    Card(shape = RoundedCornerShape(28.dp), modifier = box) { body() }
                 }
             }
         }
@@ -1056,28 +1064,30 @@ private fun ReasoningEffortPillRow(
                 ReasoningEffort.HIGH -> R.string.settings_reasoning_high
             }
             val isSelected = selected == effort
-            Box(
+            FilledTonalButton(
+                onClick = {
+                    context.vibrateConfirm()
+                    onSelect(effort)
+                },
+                shape = RoundedCornerShape(percent = 50),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 38.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(
-                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                    )
-                    .clickable(role = Role.RadioButton) {
-                        context.vibrateConfirm()
-                        onSelect(effort)
-                    }
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
+                    .heightIn(min = 40.dp)
+                    .semantics { role = Role.RadioButton },
             ) {
                 Text(
                     text = stringResource(labelRes),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

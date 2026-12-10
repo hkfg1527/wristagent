@@ -42,8 +42,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.coroutines.resume
+
+/** 审批等待上限：放下手表 / 人走开之后不许把整轮永久挂死（超时按拒绝处理）。 */
+internal const val ApprovalWaitTimeoutMs: Long = 90_000L
 
 /**
  * 聊天主界面的状态所有者：会话、草稿、审批挂起项、底部块模式与瞬时提示全部收敛在这里，
@@ -63,7 +67,11 @@ class ChatViewModel(
     /** 流式节流的时间基准：默认 uptimeMillis，单测注入假时钟。 */
     private val uptimeMs: () -> Long = { SystemClock.uptimeMillis() },
     private val noticeVisibleMs: Long = NOTICE_VISIBLE_MS,
-    private val approvalCollapseMs: Long = ApprovalCollapseDurationMs.toLong()
+    private val approvalCollapseMs: Long = ApprovalCollapseDurationMs.toLong(),
+    /**
+     * 审批等待上限：<= 0 表示不设上限（单测用 —— 虚拟时钟的 advanceUntilIdle 会立刻烧掉定时器）。
+     */
+    private val approvalWaitTimeoutMs: Long = ApprovalWaitTimeoutMs
 ) : AndroidViewModel(application) {
 
     private val workScope: CoroutineScope = scope ?: viewModelScope
@@ -262,6 +270,8 @@ class ChatViewModel(
         if (_uiState.value.isApprovalCollapsing) return
         cancelledEpoch = executionEpoch
         gateway.stop()
+        // 停止键必须立刻闭麦：正文停了、声音还在念上一段，用户会以为没停下来
+        replySpeaker?.stop()
         executionJob?.cancel()
         pendingContinuation?.resume(false)
         pendingContinuation = null
@@ -370,7 +380,13 @@ class ChatViewModel(
 
     // ======================== 审批 ========================
 
-    /** 审批挂起：先安全清理旧续体防并发覆盖泄漏，再挂入新续体并绑定取消清理。 */
+    /**
+     * 审批等待上限（毫秒）：超时按**拒绝**处理。
+     *
+     * 旧实现是裸 `suspendCancellableCoroutine`，没有任何时限：主人把表放下、人走开之后，
+     * 整轮永久挂死 —— `isApprovalFocus` 常驻、`isExecuting` 恒 true，之后每一次
+     * `triggerAgent` 都在入口静默 return false，输入框的文本还会被清掉，现场毫无线索。
+     */
     private suspend fun awaitApprovalDecision(toolName: String, risk: RiskAssessment): Boolean {
         val stale = pendingContinuation
         pendingContinuation = null
@@ -388,7 +404,7 @@ class ChatViewModel(
                 isApprovalCollapsing = false
             )
         }
-        return suspendCancellableCoroutine { continuation ->
+        suspend fun awaitDecision(): Boolean = suspendCancellableCoroutine { continuation ->
             pendingContinuation = continuation
             continuation.invokeOnCancellation {
                 if (pendingContinuation === continuation) {
@@ -403,6 +419,25 @@ class ChatViewModel(
                 }
             }
         }
+        val decision: Boolean? = if (approvalWaitTimeoutMs <= 0L) {
+            awaitDecision()
+        } else {
+            withTimeoutOrNull(approvalWaitTimeoutMs) { awaitDecision() }
+        }
+        if (decision == null) {
+            // 超时 = 拒绝：先把挂起态收干净，再把"没人应答"说出来，界面不许停在审批态
+            pendingContinuation = null
+            _uiState.update {
+                it.copy(
+                    pendingApproval = null,
+                    isApprovalCollapsing = false,
+                    bottomBlockMode = BottomBlockMode.IDLE
+                )
+            }
+            showNotice(R.string.ui_approval_timeout, isError = true)
+            android.util.Log.i("ChatViewModel", "审批等待超时，按拒绝处理：tool=" + toolName)
+        }
+        return decision == true
     }
 
     /** 放行：先播塌缩动画，动画走完才把结论交回 Agent。 */

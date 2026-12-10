@@ -850,7 +850,8 @@ fun ChatScreen(
                 viewModel.closeSessionDrawer()
                 onOpenSettings()
             },
-            onClose = { viewModel.closeSessionDrawer() }
+            onClose = { viewModel.closeSessionDrawer() },
+            preferences = preferences
         )
 
         // ================= 8. 应用内语音录制与倾听悬浮层 =================

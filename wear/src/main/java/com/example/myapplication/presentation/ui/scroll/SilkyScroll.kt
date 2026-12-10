@@ -262,28 +262,19 @@ fun CircleFit(
                 }
             }
             .graphicsLayer {
-                // 缩放与表冠横向微展全部在绘制阶段求值：滚动时零重组、零重排
-                val centerY = (top + bottom) / 2f
-                val weight = crownWeight.value
-                val scale = listScaleForMode(
-                    centerY = centerY,
+                // 缩放与表冠微展全部在绘制阶段求值：滚动时零重组、零重排。
+                // 两轴同取 rowScaleFor 的一个值 —— 卡片只许等比缩放，上限 1.0 就是布局宽，
+                // 越界会被圆屏剪掉，所以"只给 X 加 5%"的做法在这里被彻底拿掉。
+                val (rowScaleXAxis, rowScaleYAxis) = rowScaleFor(
+                    centerY = (top + bottom) / 2f,
                     viewportHeight = screenH,
                     mode = modeState.value,
-                    crownWeight = weight,
+                    crownWeight = crownWeight.value,
                     touchMinEdgeScale = 0.84f,
                     crownMinScale = minOf(0.74f, minScale),
                 )
-                val normDist = if (screenH > 0f) {
-                    (abs(centerY - screenH / 2f) / (screenH / 2f)).coerceIn(0f, 1f)
-                } else {
-                    1f
-                }
-                scaleY = scale
-                scaleX = CrownFlare.rowScaleX(
-                    baseScale = scale,
-                    normDist = normDist,
-                    crownWeight = weight,
-                )
+                scaleX = rowScaleXAxis
+                scaleY = rowScaleYAxis
             },
     ) {
         content()
@@ -318,10 +309,12 @@ enum class ScrollInputMode {
 }
 
 /**
- * 皇冠横向光晕接到行缩放上的唯一入口（纯函数）。
+ * 皇冠微展接到行缩放上的唯一入口（纯函数）。
  *
- * `scaleX = baseScale * CrownFlare.rowScaleX(...)`：光晕是**乘法**，不替换收边系数 ——
- * 否则边缘行（0.76）会被光晕补回 1.0，收边白做。触摸态精确为 1.0，行宽不呼吸。
+ * `uniform = minOf(1f, CrownFlare.rowScaleX(baseScale, normDist, crownWeight))`：
+ * 光晕是**乘法**，不替换收边系数 —— 否则边缘行（0.76）会被光晕补回 1.0，收边白做；
+ * 乘完再夹 1.0，上限就是布局宽。这个数**同时给 scaleX 与 scaleY**（见 [rowScaleFor]），
+ * 所以表冠居中行只会等比放大到"恰好撑满布局宽"，不会出现只变宽的帧。
  */
 object CrownFlare {
 
@@ -339,6 +332,39 @@ object CrownFlare {
         if (!normDist.isFinite() || !crownWeight.isFinite()) return baseScale
         return baseScale * crownFlareScaleX(normDist = normDist, crownWeight = crownWeight)
     }
+}
+
+/**
+ * 一行在 `graphicsLayer` 里最终的 `(scaleX, scaleY)`。
+ *
+ * 硬规则：卡片宽度锁死、只许等比缩放。所以这里**只返回一个数给两轴**，并且在
+ * [listScaleForMode] 的双模收边曲线之上乘表冠中心微展，最后夹到 1.0 ——
+ * 1.0 就是布局宽（官方视口 `[20..364] = 344px`），越界就会被圆屏剪掉。
+ */
+fun rowScaleFor(
+    centerY: Float,
+    viewportHeight: Float,
+    mode: ScrollInputMode,
+    crownWeight: Float = if (mode == ScrollInputMode.CROWN) 1f else 0f,
+    touchMinEdgeScale: Float = 0.84f,
+    crownMinScale: Float = 0.74f,
+): Pair<Float, Float> {
+    val baseScale = listScaleForMode(
+        centerY = centerY,
+        viewportHeight = viewportHeight,
+        mode = mode,
+        crownWeight = crownWeight,
+        touchMinEdgeScale = touchMinEdgeScale,
+        crownMinScale = crownMinScale,
+    )
+    if (viewportHeight <= 0f || !centerY.isFinite()) return baseScale to baseScale
+    val halfH = viewportHeight / 2f
+    val normDist = (abs(centerY - halfH) / halfH).coerceIn(0f, 1f)
+    val uniform = minOf(
+        1f,
+        CrownFlare.rowScaleX(baseScale = baseScale, normDist = normDist, crownWeight = crownWeight),
+    )
+    return uniform to uniform
 }
 
 /**
@@ -409,7 +435,9 @@ object SilkyMotions {
         enterMs = 200,
         enterSlide = 6.dp,
         edgeScaleMin = 0.76f,
-        edgeAlphaMin = 0.55f,
+        // 0.55 在刚进页面时会把第 2 行读到像 disabled（真机 A4 证据）。
+        // 抬到 0.78：屏心仍是 1.0，越靠边越淡，但"可读"这条底线不被穿透。
+        edgeAlphaMin = 0.78f,
         enterMaxIndex = 4,
     )
     val Terminal = SilkyMotion(

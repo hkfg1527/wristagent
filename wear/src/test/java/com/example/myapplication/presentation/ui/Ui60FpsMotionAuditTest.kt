@@ -168,8 +168,8 @@ class Ui60FpsMotionAuditTest {
 
         val drawerSource = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/SessionDrawer.kt")
         assertTrue(
-            "SessionDrawer 必须使用同款 M3E 悬浮卡片与右翼容器变形，而非全屏纯黑 slideInHorizontally 页面",
-            drawerSource.contains("WingContainerTransformMath") && drawerSource.contains("WingDialogCardMetrics"),
+            "SessionDrawer 必须采用右翼展开至全屏 M3 容器变形（rightWingStartRectDp -> full-screen），而非旧侧栏或窄框",
+            drawerSource.contains("WingContainerTransformMath.rightWingStartRectDp") && drawerSource.contains("fillMaxSize"),
         )
     }
 
@@ -204,6 +204,26 @@ class Ui60FpsMotionAuditTest {
         assertTrue(
             "OnboardingScreen 必须接入点阵渲染与 M3E 几何色块动画编排",
             onboardingSource.contains("OnboardingMatrixBackdrop") || onboardingSource.contains("ColorBlockCluster"),
+        )
+    }
+
+    @Test
+    fun settingsPillsMatchHeaderCornersAndMetaballReboundsInParallelWithBeadTail() {
+        val layoutSource = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/settings/SettingsLayout.kt")
+        val metaballSource = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/chat/MetaballLayer.kt")
+        val bottomSource = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/BottomInteractiveBlock.kt")
+
+        assertTrue(
+            "SettingsNavRow 必须明确使用 RoundedCornerShape(percent = 50)，消除飞入终帧圆形跳方角",
+            layoutSource.contains("RoundedCornerShape(percent = 50)"),
+        )
+        assertTrue(
+            "MetaballLayer 必须在水波纹/卫星液滴尚未归位时保持液态尾迹不早退",
+            metaballSource.contains("beadInFlight") && metaballSource.contains("beadTailAlpha"),
+        )
+        assertTrue(
+            "主球回弹 orbImpact 必须在两翼收回过渡进行中并行触发，而非等全部播完后单弹",
+            bottomSource.contains("it <= 0.36f"),
         )
     }
 }

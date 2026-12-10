@@ -36,6 +36,7 @@
     <string name="ui_approval_reject_tap">点击拒绝</string>
     <string name="ui_approval_allow">放行</string>
     <string name="ui_approval_locked">锁定</string>
+    <string name="ui_approval_timeout">审批超时，已按拒绝处理</string>
     <string name="ui_approval_slider_hint">点拒绝 · 左滑放行</string>
     <string name="ui_approval_release_to_allow">松开即放行</string>
     <string name="ui_approval_headline_low">低风险</string>

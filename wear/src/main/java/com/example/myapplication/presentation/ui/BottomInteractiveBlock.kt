@@ -87,6 +87,7 @@ import androidx.annotation.StringRes
 import com.example.myapplication.agent.contract.RiskLevel
 import com.example.myapplication.R
 import com.example.myapplication.presentation.ui.chat.MetaballFieldMath
+import com.example.myapplication.presentation.ui.chat.WingMotionGate
 import com.example.myapplication.presentation.ui.chat.MetaballLayer
 import com.example.myapplication.presentation.ui.chat.MetaballLiquidTone
 import com.example.myapplication.presentation.ui.chat.WingContainerTransformMath
@@ -137,6 +138,21 @@ internal val CollapsedStripCorner = 3.dp
  * 两侧各写一个 58.dp 就会出现"按钮改了、镜头还在按旧高度对齐"。
  */
 internal val IdleBlockHeight = 58.dp
+
+/**
+ * 主键的静息下沉：不张翼时把主键舒适地压低 6dp（384px/2x 屏 = 12px）。
+ *
+ * 这条基线**只与收起进度有关**，与"两翼是否展开"无关 —— 旧式 `(1 - 翼开度) * 6dp`
+ * 会在两翼收回的瞬间把主键再往下推 12px，看起来像主键自己"向下跳了一下"。
+ * 液桥画布必须跟着下沉同一数值，否则 shader 以画布中心算出的主球心会偏 12px。
+ */
+internal val OrbRestSag = 6.dp
+
+/**
+ * 收起态微透明小条相对静息位再下沉的量：合计 32dp（384px 屏 290→354px，距底 15dp）。
+ * 由 [OrbRestSag] 与 32dp 之间的插值给出，主键在"缩小"与"下沉"上是同一条时间线。
+ */
+internal val CollapsedStripDrop = 32.dp
 
 /**
  * 熔球画布高度：底栏 58dp 上下各出血 10dp。
@@ -242,8 +258,8 @@ fun BottomInteractiveBlock(
                 rightBeadProgress.snapTo(0f)
                 return@LaunchedEffect
             }
-            // 反向合拢：不立刻 snapTo(0f) 熄灭液滴，等翼收回经过连接区时再触发逆向拉丝融合，收尾归零
-            val beadSpring = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+            // 反向合拢：延长液桥与回流时间直到两翼完全归零、没有任何连接为止
+            val beadSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.74f, stiffness = 210f)
             launch {
                 snapshotFlow { wingLeftProgress.value }
                     .filter { it <= MetaballFieldMath.REVERSE_MERGE_ENTER_PROGRESS }
@@ -253,9 +269,9 @@ fun BottomInteractiveBlock(
                     leftBeadProgress.animateTo(targetValue = 1f, animationSpec = beadSpring)
                 }
                 snapshotFlow { wingLeftProgress.value }
-                    .filter { it <= 0.02f }
+                    .filter { it <= 0.005f }
                     .first()
-                animJob.cancel()
+                animJob.join()
                 leftBeadProgress.snapTo(0f)
             }
             launch {
@@ -267,9 +283,9 @@ fun BottomInteractiveBlock(
                     rightBeadProgress.animateTo(targetValue = 1f, animationSpec = beadSpring)
                 }
                 snapshotFlow { wingRightProgress.value }
-                    .filter { it <= 0.02f }
+                    .filter { it <= 0.005f }
                     .first()
-                animJob.cancel()
+                animJob.join()
                 rightBeadProgress.snapTo(0f)
             }
             return@LaunchedEffect
@@ -280,6 +296,7 @@ fun BottomInteractiveBlock(
             rightBeadProgress.snapTo(1f)
             return@LaunchedEffect
         }
+        val expandBeadSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.72f, stiffness = 210f)
         launch {
             snapshotFlow { wingLeftProgress.value }
                 .filter { MetaballFieldMath.isBrokenOff(it) }
@@ -287,7 +304,7 @@ fun BottomInteractiveBlock(
             leftBeadProgress.snapTo(0f)
             leftBeadProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+                animationSpec = expandBeadSpring
             )
         }
         launch {
@@ -297,36 +314,52 @@ fun BottomInteractiveBlock(
             rightBeadProgress.snapTo(0f)
             rightBeadProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
+                animationSpec = expandBeadSpring
             )
         }
     }
 
-    // 两翼动效的唯一驱动：弹簧规格由分流表 [M3eMotionRouting.springFor] 选出。
-    // 左右**同规格、同起跑**：旧实现给两侧排了错峰延迟（左先右后/右先左后），
-    // 观感上就是"两边弹出来的速度不一样"，用户明确否掉 —— 一次形变只允许一个节拍。
-    // 取消旧协程仍然必要：上一次没收尾就反转时，不能让上一轮的反向动画继续写进度。
+    // 两翼动效的唯一驱动：回弹在水波纹/合拢融球进行中同步起跑，而非等全部播完再单独弹两下
     val orbImpact = remember { Animatable(0f) }
+    // 正在跑的那条弹道的目标（null = 空闲）。每一次横滑/收起都曾无条件 cancel + 重启，
+    // 起始值贴在目标上时只有尾段被重演 —— 就是真机看到的"尾帧循环几次"。闸门挡掉重复请求。
+    var wingsMotionTarget by remember { mutableStateOf<Float?>(null) }
     val launchWingMotion: (Boolean) -> Unit = { expand ->
-        wingsMotionJob?.cancel()
-        wingsMotionJob = scope.launch {
-            val target = if (expand) 1f else 0f
-            val elastic = motionSpec(
-                animationsEnabled,
-                M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
-            )
-            coroutineScope {
-                launch { wingLeftProgress.animateTo(target, elastic) }
-                launch { wingRightProgress.animateTo(target, elastic) }
-            }
-            if (!expand) {
-                // 两翼撞回主球：主球受击微弹（先外扩 5%，再轻压收稳）
-                if (animationsEnabled) {
-                    orbImpact.snapTo(0f)
-                    orbImpact.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = ImpactPunchMs, easing = LinearEasing)
+        val target = if (expand) 1f else 0f
+        val allowed = WingMotionGate.shouldLaunch(
+            nextTarget = target,
+            inFlightTarget = wingsMotionTarget,
+            leftProgress = wingLeftProgress.value,
+            rightProgress = wingRightProgress.value,
+        )
+        if (allowed) {
+            wingsMotionJob?.cancel()
+            wingsMotionTarget = target
+            wingsMotionJob = scope.launch {
+                try {
+                    val elastic = motionSpec(
+                        animationsEnabled,
+                        M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
                     )
+                    coroutineScope {
+                        launch { wingLeftProgress.animateTo(target, elastic) }
+                        launch { wingRightProgress.animateTo(target, elastic) }
+                        if (!expand && animationsEnabled) {
+                            launch {
+                                snapshotFlow { min(wingLeftProgress.value, wingRightProgress.value) }
+                                    .filter { it <= 0.36f }
+                                    .first()
+                                orbImpact.snapTo(0f)
+                                orbImpact.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = ImpactPunchMs, easing = LinearEasing)
+                                )
+                            }
+                        }
+                    }
+                } finally {
+                    // 只清掉自己这条弹道的记录：被反向请求 cancel 时不能把新目标抹掉
+                    if (wingsMotionTarget == target) wingsMotionTarget = null
                 }
             }
         }
@@ -533,19 +566,18 @@ fun BottomInteractiveBlock(
                     rightBeadProgress = { rightBeadProgress.value },
                     collapsing = {
                         !isSplitExpanded &&
-                            (wingLeftProgress.value > 0.02f || wingRightProgress.value > 0.02f)
+                            (wingLeftProgress.value > 0.005f || wingRightProgress.value > 0.005f)
                     },
                     animationsEnabled = animationsEnabled && !isBusy && collapseFracForMetaball > 0.8f,
-                    orbColor = Wear.Palette.Orb.copy(alpha = if (isOrbPressed || mode == BottomBlockMode.RECORDING) 0.94f else 0.58f),
-                    wingColor = MetaballLiquidTone.wingTone(
-                        orb = Wear.Palette.Orb,
-                        accent = Wear.Accent,
-                        surfaceAlt = Wear.Palette.SurfaceAlt,
-                    ),
+                    orbColor = Color.White,
+                    wingColor = Color.White,
                     settledWingColor = Wear.Palette.SurfaceAlt,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(MetaballCanvasHeight),
+                        .height(MetaballCanvasHeight)
+                        // 主键的静息下沉必须与这里同值：shader 以画布中心为主球心，
+                        // 只沉主键不沉液桥会让颈部偏离 12px（右翼落定后液桥歪一点）。
+                        .graphicsLayer { translationY = OrbRestSag.toPx() * collapseFracForMetaball },
                 )
             }
 
@@ -645,19 +677,25 @@ fun BottomInteractiveBlock(
             val keyCorner = lerpDp(CollapsedStripCorner, BottomBarVisualMetrics.OrbVisualDiameter / 2, collapseFraction)
             // 组合期取色：Palette/Accent 是 @Composable 读取，不能进 drawBehind lambda
             val isRecordingMode = mode == BottomBlockMode.RECORDING
-            val orbIdleColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            val orbIdleColor = Color.White
             val orbRecordingColor = Wear.Palette.TextPrimary
             val collapsedPillColor = MaterialTheme.colorScheme.onSurfaceVariant
             val orbIconTint = if (isRecordingMode) {
                 Wear.Palette.Danger
             } else {
-                MaterialTheme.colorScheme.onSurface
+                Wear.Palette.Bg
             }
             val hitWidth = if (isCollapsed) 64.dp else touchWidth
             val hitHeight = if (isCollapsed) 32.dp else touchHeight
             Box(
                 modifier = Modifier
                     .size(hitWidth, hitHeight)
+                    // 热区必须跟视觉走同一条纵向基线：视觉（内层）被 translationY 下沉到 354px，
+                    // 热区若留在栏心 290px，就是真机上的「看得见小条、点它没反应」。
+                    .graphicsLayer {
+                        translationY = OrbRestSag.toPx() * collapseFraction +
+                            (1f - collapseFraction) * CollapsedStripDrop.toPx()
+                    }
                     .pointerInput(isSplitExpanded, isCollapsed) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -767,12 +805,15 @@ fun BottomInteractiveBlock(
                             val impact = MetaballFieldMath.orbImpactScale(orbImpact.value)
                             scaleX = orbScaleAnim.value * impact * idleRestBoost
                             scaleY = orbScaleAnim.value * impact * idleRestBoost
-                            // 静息不张翼时舒适下沉 6dp 避开中屏正文；收起小条再沉 6dp 安静贴底
-                            translationY = (1f - wingOpenMax) * 6.dp.toPx() + (1f - collapseProgressRaw) * 6.dp.toPx()
+                            // 纵向基线只认收起进度，**不再乘翼展开度**：旧式 (1-翼开度)*6dp 会在两翼
+                            // 收回那一刻把主键往下推 6dp（真机症状："收回后主键向下跳一下"）。
+                            // 静息下沉 6dp、贴底小条再沉 32dp（384px 屏上中心 290→354px，见 A2）。
+                            translationY = OrbRestSag.toPx() * collapseFraction +
+                                (1f - collapseFraction) * CollapsedStripDrop.toPx()
                         }
                         .size(keyWidth, keyHeight)
                         .clip(RoundedCornerShape(keyCorner))
-                        // 极简 M3 容器变形：未唤醒待机=半透明柔圆；收起态=微微透明底栏条（绝无刺眼纯白与发光）
+                        // 纯白极简主语音球 ↔ 微透明贴底导航条容器变形（绝无发光特效）
                         .drawBehind {
                             val progress = max(wingLeftProgress.value, wingRightProgress.value)
                             val solid = WingLiquidMotion.solidAlpha(progress)
@@ -781,8 +822,7 @@ fun BottomInteractiveBlock(
                             val corner = CornerRadius(cornerPx, cornerPx)
                             val orbBaseColor = if (isRecordingMode) orbRecordingColor else orbIdleColor
                             val blendedFill = lerp(collapsedPillColor, orbBaseColor, collapseFraction)
-                            val targetIdleAlpha = if (isRecordingMode || isOrbPressed) 0.94f else 0.56f
-                            val fillAlpha = (0.28f + (targetIdleAlpha - 0.28f) * collapseFraction) * solid
+                            val fillAlpha = (0.28f + (1f - 0.28f) * collapseFraction) * solid
                             drawRoundRect(
                                 color = blendedFill.copy(alpha = fillAlpha),
                                 cornerRadius = corner
@@ -793,7 +833,7 @@ fun BottomInteractiveBlock(
                 // 图标随收起进度淡出并缩到 0.6：微透明小条上不残留任何图形
                 Box(
                     modifier = Modifier
-                        .alpha(collapseFraction * if (isRecordingMode || isOrbPressed) 1f else 0.88f)
+                        .alpha(collapseFraction)
                         .scale(0.6f + 0.4f * collapseFraction)
                 ) {
                     if (mode == BottomBlockMode.RECORDING) {

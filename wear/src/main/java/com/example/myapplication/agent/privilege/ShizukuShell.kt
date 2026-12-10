@@ -38,7 +38,7 @@ class ShizukuShell(
         pendingConnection = null
     }
 
-    override suspend fun run(command: String): ShellResult = withContext(Dispatchers.IO) {
+    override suspend fun run(command: String, timeoutMs: Long): ShellResult = withContext(Dispatchers.IO) {
         try {
             if (!isReady()) {
                 ShellResult.failure(unavailableReason())
@@ -47,13 +47,17 @@ class ShizukuShell(
                 if (service == null) {
                     ShellResult.failure("shizuku user service is unavailable")
                 } else {
-                    UserServiceProtocol.parse(service.runCommand(command))
+                    // 时限随调用过 binder：用户服务进程里的 exec 才是真正决定"多久算超时"的地方
+                    UserServiceProtocol.parse(service.runCommandWithTimeout(command, timeoutMs))
                 }
             }
         } catch (t: Throwable) {
             ShellResult.failure(t.describe())
         }
     }
+
+    /** 一参便捷形态：用构造期时限（探活与既有调用点）。 */
+    override suspend fun run(command: String): ShellResult = run(command, timeoutMs)
 
     /** binder 就绪且已授权才为 true；Shizuku 未运行或抛异常一律 false。 */
     fun isReady(): Boolean = try {
@@ -157,6 +161,7 @@ class ShizukuShell(
         const val DEFAULT_TIMEOUT_MS = ShellPolicy.DEFAULT_TIMEOUT_MS
         const val BIND_TIMEOUT_MS = 5_000L
         const val PROCESS_NAME_SUFFIX = "privilege"
-        const val SERVICE_VERSION = 1
+        /** IUserService 增加了带时限的 runCommandWithTimeout：版本必须跟着变，否则会复用到旧的服务进程。 */
+        const val SERVICE_VERSION = 2
     }
 }

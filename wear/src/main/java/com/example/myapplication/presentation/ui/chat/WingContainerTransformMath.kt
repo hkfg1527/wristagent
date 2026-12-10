@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.presentation.ui.BottomBarVisualMetrics
 import com.example.myapplication.presentation.ui.theme.Wear
 import kotlin.math.hypot
 import kotlin.math.min
@@ -19,8 +20,17 @@ import kotlin.math.min
  */
 object WingContainerTransformMath {
 
-    /** 翼命中区直径 = 形变起始容器直径：44dp。 */
-    val WingSizeDp: Dp = Wear.Size.Touch
+    /**
+     * 形变起始容器直径 = **翼的可见直径**（34dp，[BottomBarVisualMetrics.WingVisualDiameter]）。
+     *
+     * 曾经取的是命中区 44dp（`Wear.Size.Touch`）：收回到位那一刻画布还是 44dp 的圆，
+     * 静态翼面（34dp）紧接着出现，真机上就是"先闪一下大一圈的旧圆，再突然缩小"。
+     * 容器形变的起点必须是**看得见的那颗圆**，不是可点区域的方框。
+     */
+    val WingSizeDp: Dp = BottomBarVisualMetrics.WingVisualDiameter
+
+    /** 触控命中区直径（44dp）：只用于圆屏裁切校验，不参与形变几何。 */
+    val WingTouchSizeDp: Dp = Wear.Size.Touch
 
     /** 翼中心相对屏中线的水平偏移：x = W/2 − 49dp（与 52dp 主键留 1dp 缝，192dp 屏下过冲零裁切）。 */
     val WingCenterOffsetXDp: Dp = 49.dp
@@ -43,7 +53,7 @@ object WingContainerTransformMath {
         val dx = WingCenterOffsetXDp.value * overshootMultiplier
         val wingCenterY = h - BottomInsetDp.value - BarHeightDp.value / 2f
         val dy = wingCenterY - h / 2f
-        val wingRadius = WingSizeDp.value / 2f
+        val wingRadius = WingTouchSizeDp.value / 2f
         return hypot(dx, dy) + wingRadius <= radius
     }
 

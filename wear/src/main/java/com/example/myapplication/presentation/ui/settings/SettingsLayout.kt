@@ -63,8 +63,8 @@ import com.example.myapplication.presentation.ui.scroll.silkyRow
  */
 object SettingsLayout {
 
-    /** 两种行的共同下限高度（对齐 Wear Compose M3 FilledTonalButtonTokens.ContainerHeight = 52dp）。 */
-    val RowMinHeight: Dp = 52.dp
+    /** 两种行的共同下限高度：对齐 Google Wear M3 饱满大胶囊手感（56dp）。 */
+    val RowMinHeight: Dp = 56.dp
 
     /** 行间距：4dp 的倍数，同组元素取下限。 */
     val RowSpacing: Dp = 4.dp
@@ -78,8 +78,8 @@ object SettingsLayout {
     /** 行内左右留白（组标题与大胶囊行共用基准）。 */
     val RowPadding: Dp = 14.dp
 
-    /** 52dp+ 大胶囊行内容内边距：给左侧图标圆标与右侧状态块留出舒适呼吸感。 */
-    val RowContentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    /** 大胶囊行内容内边距：舒适饱满，还原官方设置大胶囊观感。 */
+    val RowContentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 }
 
 /**
@@ -138,25 +138,22 @@ fun SettingsScreenScaffold(
         // 事后用负偏移会被强行拉回；直接在进入时把首项前的顶部安全垫高给足，即可让第 1 张卡
         // 精确落在屏心且保持 canScrollBackward == false（下拉退出判定不受影响）。
         val effectivePadding = if (tightCardPadding) {
-            PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            // 悬浮页（右翼菜单）底部必须留出 16dp 安全距：最后一行贴到 viewport 底边时
+            // boundsInRoot.bottom 正好等于内容底（384px 屏上 190dp），圆屏弧会把它切掉。
+            PaddingValues(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 16.dp)
         } else if (centerFirstItem) {
             val centeredTopDp = SettingsFirstItemCenter.sectionsTopPaddingDp(
                 screenHeightDp = configuration.screenHeightDp.toFloat(),
                 firstSectionHeightDp = SettingsLayout.RowMinHeight.value,
             ).dp
             PaddingValues(
-                start = contentPadding.calculateStartPadding(layoutDirection) + 4.dp,
+                start = contentPadding.calculateStartPadding(layoutDirection),
                 top = maxOf(contentPadding.calculateTopPadding(), centeredTopDp),
-                end = contentPadding.calculateEndPadding(layoutDirection) + 6.dp,
+                end = contentPadding.calculateEndPadding(layoutDirection),
                 bottom = contentPadding.calculateBottomPadding(),
             )
         } else {
-            PaddingValues(
-                start = contentPadding.calculateStartPadding(layoutDirection) + 4.dp,
-                top = contentPadding.calculateTopPadding(),
-                end = contentPadding.calculateEndPadding(layoutDirection) + 6.dp,
-                bottom = contentPadding.calculateBottomPadding(),
-            )
+            contentPadding
         }
         TransformingLazyColumn(
             state = state,
@@ -227,7 +224,6 @@ fun SettingsRowFrame(
         modifier = Modifier
             .fillMaxWidth()
             .silkyRow(index, motion, playEnter = playEnter)
-            .padding(horizontal = 4.dp)
     ) {
         if (fit) {
             CircleFit(minScale = motion.edgeScaleMin, onScaleSampled = onScaleSampled) { content() }
@@ -269,6 +265,11 @@ fun SettingsNavRow(
     valueColor: Color? = null,
     containerColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /**
+     * 行高下限覆盖：null = 用 [SettingsType] 档位与 [SettingsLayout.RowMinHeight] 的较大者（设置页本体）；
+     * 传值 = 硬覆盖（192dp 悬浮抽屉把它压到 44dp，否则一屏塞不下标题+hero+两颗条目）。
+     */
+    minHeightOverride: androidx.compose.ui.unit.Dp? = null,
 ) {
     val type = rememberSettingsType()
     val resolvedContainer = containerColor ?: MaterialTheme.colorScheme.surfaceContainer
@@ -280,11 +281,12 @@ fun SettingsNavRow(
     Card(
         onClick = onClick,
         enabled = enabled,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50),
         colors = CardDefaults.cardColors(containerColor = resolvedContainer),
         contentPadding = SettingsLayout.RowContentPadding,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = type.rowMinHeight),
+            .heightIn(min = minHeightOverride ?: maxOf(type.rowMinHeight, SettingsLayout.RowMinHeight)),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val valueMaxWidth = maxWidth * 0.45f
@@ -392,7 +394,7 @@ fun SettingsToggleRow(
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = type.rowMinHeight),
+            .heightIn(min = maxOf(type.rowMinHeight, SettingsLayout.RowMinHeight)),
         label = {
             Text(
                 text = title,
@@ -440,11 +442,13 @@ fun SettingsOptionRow(
             onClick()
         },
         enabled = enabled,
+        // 与导航行同源：同一页里不许出现"胶囊 + 小圆角方块"两种行形状
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50),
         colors = colors,
         contentPadding = SettingsLayout.RowContentPadding,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = type.rowMinHeight),
+            .heightIn(min = maxOf(type.rowMinHeight, SettingsLayout.RowMinHeight)),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -479,6 +483,85 @@ fun SettingsOptionRow(
                     style = materialValueText(type),
                     color = MaterialTheme.colorScheme.primary,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * 信息行（不可点）：与 [SettingsNavRow] 同一套胶囊几何，只把"可点"去掉。
+ *
+ * 抽屉里的"当前模型"这类只读块以前是 16dp 圆角小方块，和设置页的 50% 胶囊混在一页里 ——
+ * 同一屏出现两种行形状就是 A4 记的那个"形状/明暗不统一"。
+ */
+@Composable
+fun SettingsInfoRow(
+    title: String,
+    value: String = "",
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    containerColor: Color? = null,
+    valueColor: Color? = null,
+    /** 行高下限覆盖：null = 用档位与 [SettingsLayout.RowMinHeight] 较大者；传值 = 硬覆盖。 */
+    minHeightOverride: androidx.compose.ui.unit.Dp? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val type = rememberSettingsType()
+    Card(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor ?: MaterialTheme.colorScheme.surfaceContainer
+        ),
+        contentPadding = SettingsLayout.RowContentPadding,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeightOverride ?: maxOf(type.rowMinHeight, SettingsLayout.RowMinHeight)),
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val valueMaxWidth = maxWidth * 0.45f
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (leading != null) leading()
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = type.title,
+                            lineHeight = type.titleLineHeight,
+                        ),
+                        maxLines = type.titleMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = materialSecondaryText(type),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (trailing != null) {
+                    trailing()
+                } else if (value.isNotEmpty()) {
+                    Text(
+                        text = value,
+                        style = materialValueText(type),
+                        color = valueColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = valueMaxWidth),
+                    )
+                }
             }
         }
     }

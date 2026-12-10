@@ -42,7 +42,7 @@ internal data class SettingsType(
             titleLineHeightSp = 17f,
             secondarySp = 11.5f,
             secondaryLineHeightSp = 15f,
-            rowMinHeightDp = 52f,
+            rowMinHeightDp = 56f,
             titleMaxLines = 2,
             stackedValue = true,
         )
@@ -53,7 +53,7 @@ internal data class SettingsType(
             titleLineHeightSp = 20f,
             secondarySp = 12.5f,
             secondaryLineHeightSp = 16f,
-            rowMinHeightDp = 56f,
+            rowMinHeightDp = 60f,
             titleMaxLines = 1,
             stackedValue = false,
         )

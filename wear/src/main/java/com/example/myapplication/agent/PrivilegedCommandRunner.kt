@@ -1,6 +1,7 @@
 package com.example.myapplication.agent
 
 import com.example.myapplication.agent.privilege.PrivilegeManager
+import com.example.myapplication.agent.privilege.PrivilegedShell
 import com.example.myapplication.agent.privilege.ShellResult
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -25,6 +26,29 @@ fun interface PrivilegedCommandRunner {
 }
 
 /**
+ * [PrivilegeShellRunner] 的兜底宽限：后端的阻塞读（`readLine`、`future.get`、binder）不响应协程取消，
+ * 真时限必须由后端自己执行；这里的 `timeoutMs + 1s` 只防"后端彻底卡死不返回"，不是命令的时限本身。
+ */
+private const val TIMEOUT_GRACE_MS = 1_000L
+
+/**
+ * 把一次特权命令的时限原样交给 [shell]，并收敛结果。
+ *
+ * [timeoutMs] 必须由调用方给定并一路下沉到真正 exec 的地方；这里只补一层兜底超时，
+ * 不再像旧实现那样"用 timeoutMs 包一个不可取消的阻塞调用"——那样只能等到块返回才抛。
+ */
+internal suspend fun runPrivilegedCommand(
+    shell: PrivilegedShell,
+    command: String,
+    timeoutMs: Long
+): ShellResult = try {
+    withTimeoutOrNull(timeoutMs + TIMEOUT_GRACE_MS) { shell.run(command, timeoutMs) }
+        ?: ShellResult.failure("timeout after " + timeoutMs + "ms")
+} catch (t: Throwable) {
+    ShellResult.failure(t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName)
+}
+
+/**
  * [PrivilegeManager] 适配器：执行前重新探测后端（ROOT > SHIZUKU > DIRECT），
  * 超时按工具层给的 [PrivilegedCommandRunner.run] 时限硬切，绝不把异常抛给模型。
  */
@@ -45,12 +69,7 @@ class PrivilegeShellRunner(private val privilege: PrivilegeManager) : Privileged
             privilege.status.value
         }
         val shell = privilege.shellFor(status.activeBackend)
-        val result = try {
-            withTimeoutOrNull(timeoutMs) { shell.run(command) }
-                ?: ShellResult.failure("timeout after " + timeoutMs + "ms")
-        } catch (t: Throwable) {
-            ShellResult.failure(t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName)
-        }
+        val result = runPrivilegedCommand(shell, command, timeoutMs)
         return ShellRun(
             command = command,
             exitCode = result.exitCode,

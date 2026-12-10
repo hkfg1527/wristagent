@@ -108,9 +108,21 @@ internal fun MetaballLayer(
         if (!snapshot.active) return@Canvas
 
         val drew = runCatching {
-            // 与 WingLiquidMotion.surfaceAlpha(0.94..1.0) 精确对称接力：展开收拢都无缝融合不闪烁
+            // 延长水波纹/液体寿命：双翼落位或合拢期间只要断桥液滴或桥颈仍在运动，就持续保留至完全归位零连接
             val settledProgress = maxOf(leftProgress(), rightProgress()).coerceIn(0f, 1f)
-            val dissolve = 1f - smoothStep(0.94f, 1f, settledProgress)
+            val leftBead = leftBeadProgress()
+            val rightBead = rightBeadProgress()
+            val maxBead = maxOf(leftBead, rightBead).coerceIn(0f, 1f)
+            val beadInFlight = (leftBead > 0.005f && leftBead < 0.992f) ||
+                (rightBead > 0.005f && rightBead < 0.992f)
+            val isCollapsingNow = collapsing()
+            val wingDissolve = if (isCollapsingNow) 1f else 1f - smoothStep(0.94f, 1f, settledProgress)
+            val beadTailAlpha = if (!isCollapsingNow && beadInFlight) {
+                1f - smoothStep(0.84f, 0.995f, maxBead)
+            } else {
+                0f
+            }
+            val dissolve = maxOf(wingDissolve, beadTailAlpha)
             val liveWingColor = lerp(wingColor, settledWingColor, smoothStep(0.65f, 0.96f, settledProgress))
             shaderState.setFloatUniform("uOrb", snapshot.orb.x, snapshot.orb.y, snapshot.orb.radius)
             shaderState.setFloatUniform("uWingL", snapshot.leftWing.x, snapshot.leftWing.y, snapshot.leftWing.radius)

@@ -315,7 +315,7 @@ internal fun ConversationListScaffold(
             // 审批沉浸：整列正文退到 35% 并轻度模糊（只糊列表图层，点阵画布保持清晰）
             .graphicsLayer {
                 alpha = listAlpha
-                renderEffect = if (isApprovalFocus) listBlurEffect else null
+                renderEffect = if (isApprovalFocus || listAlpha < 0.85f) listBlurEffect else null
                 if (emptyStateLiftActive) translationY = -emptyStateLiftPx
             },
         horizontalAlignment = Alignment.Start,

@@ -44,9 +44,15 @@ class RootShell(
         }
     }
 
-    override suspend fun run(command: String): ShellResult = withContext(Dispatchers.IO) {
+    override suspend fun run(command: String, timeoutMs: Long): ShellResult = withContext(Dispatchers.IO) {
         lock.withLock { execute(command, timeoutMs) }
     }
+
+    /**
+     * 一参便捷形态：用构造期时限（探活与既有调用点）。
+     * 工具层必须走两参重载，才能把模型/设置给的时限真的递到 [execute]。
+     */
+    override suspend fun run(command: String): ShellResult = run(command, timeoutMs)
 
     /** 任何异常、超时、非零退出都返回 false，绝不抛。 */
     suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {

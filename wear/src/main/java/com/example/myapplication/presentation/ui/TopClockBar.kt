@@ -68,16 +68,19 @@ fun TopClockBar(
     // CurvedLayout 的 content 是 SubcomposeLayout 的非组合作用域，主题必须在外面读
     val arcStyle = MaterialTheme.typography.arcMedium
     Box(modifier = modifier) {
-        // 顶部柔和微遮罩（仅 28dp 高）：压住滚过时钟底下的正文干扰，不留大黑带、不做硬裁切
+        // 顶部柔和渐变遮罩（36dp 高）：时钟字形本身占 y 12..46px，28dp 时 0.55 处就已衰减到 0.42，
+        // 正文从时钟底下滚过时会和时刻叠字。这里把顶端做够实、边缘全透明渐出，
+        // 仍然**不是**一块硬切的黑带（主人明确否过那种样式）。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(36.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0f to Wear.Palette.Bg.copy(alpha = 0.88f),
-                        0.55f to Wear.Palette.Bg.copy(alpha = 0.42f),
+                        0f to Wear.Palette.Bg.copy(alpha = 0.94f),
+                        0.52f to Wear.Palette.Bg.copy(alpha = 0.72f),
+                        0.78f to Wear.Palette.Bg.copy(alpha = 0.25f),
                         1f to Color.Transparent
                     )
                 )

@@ -614,7 +614,8 @@ class AgentDispatcher(
                     val evaluatedRisk: RiskAssessment
                     val autoAllowNote: String?
                     when {
-                        toolRule == ToolPermissionRule.ALLOW -> {
+                        // 特权工具不给规则签字的机会（见 ToolApprovalPolicy）：兜底落到下面的强制审批
+                        allowRuleBeatsApproval(toolRule, forcedApproval) -> {
                             evaluatedRisk = risk
                             gate = ApprovalGate.Decision.AUTO_ALLOW
                             autoAllowNote = "权限规则直接放行"
@@ -1615,7 +1616,7 @@ class AgentDispatcher(
         }
 
         val gate = when {
-            toolRule == ToolPermissionRule.ALLOW -> ApprovalGate.Decision.AUTO_ALLOW
+            allowRuleBeatsApproval(toolRule, forcedApproval) -> ApprovalGate.Decision.AUTO_ALLOW
             shellCommand != null -> ShellPolicy.gate(
                 ShellPolicy.dangerOf(shellCommand),
                 ShellPolicy.isRemembered(shellCommand, preferences.rememberedShellCommandList())

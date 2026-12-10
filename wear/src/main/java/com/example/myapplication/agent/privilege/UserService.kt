@@ -12,20 +12,27 @@ class UserService : Service() {
 
     private val binder = object : IUserService.Stub() {
 
-        override fun runCommand(command: String): String {
-            val result = try {
-                ProcessExec.exec(listOf("sh", "-c", command), COMMAND_TIMEOUT_MS)
-            } catch (t: Throwable) {
-                ShellResult.failure(t.describe())
-            }
-            return UserServiceProtocol.format(result.exitCode, result.stdout, result.stderr)
-        }
+        /** 老协议：没带时限的调用按出厂 15s。 */
+        override fun runCommand(command: String): String = execute(command, COMMAND_TIMEOUT_MS)
+
+        /** 新协议：工具层给的时限原样落到这里的 [ProcessExec.exec]。 */
+        override fun runCommandWithTimeout(command: String, timeoutMs: Long): String =
+            execute(command, if (timeoutMs > 0L) timeoutMs else COMMAND_TIMEOUT_MS)
 
         override fun destroy() {
             try {
                 System.exit(0)
             } catch (_: Throwable) {
             }
+        }
+
+        private fun execute(command: String, timeoutMs: Long): String {
+            val result = try {
+                ProcessExec.exec(listOf("sh", "-c", command), timeoutMs)
+            } catch (t: Throwable) {
+                ShellResult.failure(t.describe())
+            }
+            return UserServiceProtocol.format(result.exitCode, result.stdout, result.stderr)
         }
     }
 

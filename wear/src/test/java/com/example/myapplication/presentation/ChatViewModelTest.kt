@@ -134,7 +134,9 @@ class ChatViewModelTest {
         sessionStore = store,
         // 显式测试调度器：与 runTest 同一个 scheduler，advanceUntilIdle/advanceTimeBy 能推进 ViewModel 内的协程
         scope = CoroutineScope(StandardTestDispatcher(testScheduler)),
-        uptimeMs = clock
+        uptimeMs = clock,
+        // 0 = 不设上限：这些用例手动驱动审批，虚拟时钟的 advanceUntilIdle 会立刻烧掉 90s 定时器
+        approvalWaitTimeoutMs = 0L
     )
 
     private fun finishedState(
