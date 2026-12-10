@@ -126,6 +126,7 @@ object ConsoleFields {
         ConsoleField("toolWeatherEnabled", ConsoleFieldType.BOOLEAN),
         ConsoleField("toolWebSearchEnabled", ConsoleFieldType.BOOLEAN),
     ConsoleField("toolClockEnabled", ConsoleFieldType.BOOLEAN),
+    ConsoleField("toolCalendarEnabled", ConsoleFieldType.BOOLEAN),
         ConsoleField("isMcpEnabled", ConsoleFieldType.BOOLEAN),
         ConsoleField("mcpEndpoint", ConsoleFieldType.STRING),
         ConsoleField("providerProfiles", ConsoleFieldType.STRING, structured = true),

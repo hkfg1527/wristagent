@@ -453,6 +453,11 @@ class AgentPreferences internal constructor(private val prefs: SharedPreferences
         get() = prefs.getBoolean("tool_clock_enabled", true)
         set(value) = prefs.edit().putBoolean("tool_clock_enabled", value).apply()
 
+    /** 日程工具（`create_calendar_event`）：交付方式是打开日历应用的新建界面，本应用不直写日历库。 */
+    var toolCalendarEnabled: Boolean
+        get() = prefs.getBoolean("tool_calendar_enabled", true)
+        set(value) = prefs.edit().putBoolean("tool_calendar_enabled", value).apply()
+
     /** Agent 自写工具账本：整块 JSON 落盘，define_tool 写入、每次拼工具清单时读回。 */
     var selfDefinedTools: String
         get() = prefs.getString(KEY_SELF_DEFINED_TOOLS, "") ?: ""

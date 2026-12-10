@@ -13,6 +13,14 @@
 
 ## [未发布]
 
+### 日程工具（转发给日历应用）、工具开关与本机实测（0.0.0.324）
+- **`create_calendar_event` 工具**：把手表上的新建日程交给日历应用 —— 打开它的新建界面并预填标题、起止、全天、地点、备注。
+  - 为什么不是直写 `Events`：本机实测框架 `com.android.calendar` 库 **0 行**（`content query calendars` → `No result found`），Google 日历手表版用私有 provider（非导出），直写要 `WRITE_CALENDAR` 且先得挑出一个可写日历 —— 这台表上挑不出来。调研结论写在 `.dsh-shots/wear-api-tools.md` §2.3。
+  - 真机确认响应方唯一：`cmd package query-activities -a android.intent.action.INSERT -t vnd.android.cursor.dir/event` → `com.google.android.calendar/...CalendarWearActivity`。
+  - 回执是 **`needs_user_confirmation` / `delivery=intent_ui` / `verified=false`**，不是 `success`：用户在日历里点保存之前什么都没落库，写成成功会让模型对用户说"日程已经建好了"。
+  - 纯函数 `CalendarPolicy` 负责校验：标题非空截 200、时间只收 `yyyy-MM-dd HH:mm`、时长 1~1440 分钟、显式结束晚于开始、提醒 0~10080、全天日程固定从本地零点起 24 小时（传入的时分与时长都不参与）。"开始≥结束"如果放过去，用户会在日历里看到一条 0 分钟条目而系统不报错 —— 只能在这里拦。
+- **开关 `toolCalendarEnabled`**（设置 → 工具 → 新建日程）：关掉后工具不进清单；与闹钟开关同口径，`SettingsSpec` / 控制台白名单 / 控制台网页三处同步。
+- **清单数字再修一处**：「工具」分区卡副标题的 `N/M active` 现在按真实开关行数算，本版 6 个开关显示 `4/6 active`（天气 + 联网搜索 + 闹钟与倒计时 + 新建日程）。
 ### 闹钟与倒计时工具、设置项开关与网页控制台同步（0.0.0.323）
 - **`set_alarm` / `start_timer` 两个 Agent 工具**：把时刻 / 时长交给系统时钟应用建闹钟与倒计时（`AlarmClock.ACTION_SET_ALARM` / `ACTION_SET_TIMER`），本应用不自己抱 `AlarmManager` —— 谁负责响就归谁，响铃界面、重复日、贪睡都由系统时钟处理。
   - 参数先在纯函数 `WearClockPolicy` 里校验成数字：`hour∈0..23`、`minute∈0..59`、ISO 星期 1..7 去重升序、标签截 40 字；时长既能给秒数，也能给人话（`90s` / `5m` / `5 分钟` / `1m30s` / `1h30m`），解析不了就回 `invalid_duration` 让模型换写法，**不猜一个接近值**。

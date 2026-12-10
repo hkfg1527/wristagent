@@ -13,6 +13,8 @@ import com.example.myapplication.agent.contract.AgentMemory
 import com.example.myapplication.agent.contract.MemoryFactBook
 import com.example.myapplication.agent.contract.SecurityMode
 import com.example.myapplication.agent.mcp.McpToolBinding
+import com.example.myapplication.agent.tools.CalendarIntents
+import com.example.myapplication.agent.tools.CalendarPolicy
 import com.example.myapplication.agent.tools.PlanResult
 import com.example.myapplication.agent.tools.WearClockIntents
 import com.example.myapplication.agent.tools.WearClockPolicy
@@ -327,6 +329,56 @@ class AgentToolRegistry(
             )
         }
 
+        // 日程：本机只有"转发给日历应用"这条路（框架日历库 0 行，直写无处可挂），
+        // 所以它不是"创建日程"，而是"打开日历新建界面并预填" —— 回执里说清这一点。
+        if (preferences?.toolCalendarEnabled ?: true) {
+            all.add(
+                ToolDefinition(
+                    name = CalendarPolicy.TOOL_CREATE_EVENT,
+                    description = "在手表上新建一条日程：打开日历应用的新建界面并预填标题、起止、全天、地点、备注；" +
+                        "用户在日历里点保存后才真正落库。时间格式固定 yyyy-MM-dd HH:mm（本地时区）。",
+                    parametersSchema = JSONObject().apply {
+                        put("type", "object")
+                        val props = JSONObject()
+                        props.put("title", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "日程标题，超过 200 字截断")
+                        })
+                        props.put("beginLocal", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "开始时间，格式 yyyy-MM-dd HH:mm（本地时区）")
+                        })
+                        props.put("durationMinutes", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "可选，默认 30；与 endLocal 二选一（endLocal 优先）")
+                        })
+                        props.put("endLocal", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "可选，结束时间 yyyy-MM-dd HH:mm")
+                        })
+                        props.put("allDay", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "可选，全天日程；开启后忽略时分与时长")
+                        })
+                        props.put("location", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "可选地点")
+                        })
+                        props.put("description", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "可选备注")
+                        })
+                        props.put("reminderMinutes", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "可选，提前多少分钟提醒；日历应用是否采纳取决于它自己，回执会说明")
+                        })
+                        put("properties", props)
+                        put("required", JSONArray(listOf("title", "beginLocal")))
+                    }
+                )
+            )
+        }
+
         // 长期记忆写入方：总开关关掉时连入口都不给（关掉的开关不能指望模型自觉），
         // 真被旧清单里残留的调用打到，executeRememberFact 还会再拒一次
         if (preferences?.memoryEnabled ?: AgentPreferences.DEFAULT_MEMORY_ENABLED) {
@@ -445,6 +497,7 @@ class AgentToolRegistry(
                 "web_search" -> executeWebSearch(args.optString("query", ""))
                 SearchToolGate.TOOL_PROVIDER_SEARCH -> executeProviderWebSearch(args.optString("query", ""))
                 WearClockPolicy.TOOL_SET_ALARM -> executeSetAlarm(args)
+                CalendarPolicy.TOOL_CREATE_EVENT -> executeCreateCalendarEvent(args)
                 WearClockPolicy.TOOL_START_TIMER -> executeStartTimer(args)
                 ShellPolicy.TOOL_REMEMBER_FACT -> executeRememberFact(args)
                 ShellPolicy.TOOL_RUN_SHELL -> executeRunShell(args)
@@ -1095,6 +1148,50 @@ class AgentToolRegistry(
                 put("summary", WearClockIntents.summaryOf(plan) + " · " + targetPackage)
             }
         }
+    }
+
+    /**
+     * create_calendar_event：校验成 [CalendarDraft] → 交给日历应用的新建界面。
+     *
+     * 回执是 `needs_user_confirmation` 而不是 `success`：本工具只打开界面并预填，
+     * 用户在日历里点保存之前什么都没落库。写成 success 会让模型对用户说"日程已经建好了"。
+     */
+    private fun executeCreateCalendarEvent(args: JSONObject): JSONObject {
+        val zone = java.util.TimeZone.getDefault().toZoneId()
+        val planned = CalendarPolicy.draftFrom(
+            title = args.optString("title", ""),
+            beginLocal = args.optString("beginLocal", ""),
+            durationMinutes = if (args.has("durationMinutes")) args.optInt("durationMinutes", -1) else null,
+            endLocal = if (args.has("endLocal")) args.optString("endLocal", "") else null,
+            allDay = args.optBoolean("allDay", false),
+            location = if (args.has("location")) args.optString("location", "") else null,
+            description = if (args.has("description")) args.optString("description", "") else null,
+            reminderMinutes = if (args.has("reminderMinutes")) args.optInt("reminderMinutes", -1) else null,
+            zone = zone,
+        )
+        val draft = when (planned) {
+            is PlanResult.Fail -> return errorJson(planned.code, planned.message)
+            is PlanResult.Ok -> planned.value
+        }
+        val result = dispatchClockIntent(
+            intent = CalendarIntents.insertIntent(draft),
+            unavailableCode = "calendar_app_unavailable",
+            unavailableMessage = "设备上没有能新建日程的日历应用",
+        ) { targetPackage ->
+            JSONObject().apply {
+                put("status", "needs_user_confirmation")
+                put("delivery", "intent_ui")
+                put("title", draft.title)
+                put("begin_ms", draft.beginMs)
+                put("end_ms", draft.endMs)
+                put("all_day", draft.allDay)
+                draft.location?.let { put("location", it) }
+                put("target_package", targetPackage)
+                put("verified", false)
+                put("summary", CalendarIntents.summaryOf(draft, targetPackage) + "（需在日历里确认保存）")
+            }
+        }
+        return result
     }
 
     /**

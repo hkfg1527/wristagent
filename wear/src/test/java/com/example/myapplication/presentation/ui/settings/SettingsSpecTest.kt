@@ -106,7 +106,8 @@ class SettingsSpecTest {
             SettingsKey.CONTEXT_TURNS, SettingsKey.STREAM, SettingsKey.AUTO_COMPRESS,
             SettingsKey.COMPRESS_THRESHOLD, SettingsKey.SESSION_RETENTION_DAYS,
             SettingsKey.TOOL_DEVICE_STATUS, SettingsKey.TOOL_VIBRATE, SettingsKey.TOOL_WEATHER,
-            SettingsKey.TOOL_WEB_SEARCH, SettingsKey.TOOL_CLOCK, SettingsKey.DIAG_EXPORT,
+            SettingsKey.TOOL_WEB_SEARCH, SettingsKey.TOOL_CLOCK, SettingsKey.TOOL_CALENDAR,
+            SettingsKey.DIAG_EXPORT,
             SettingsKey.ASR, SettingsKey.AUTO_SPEAK, SettingsKey.TTS_RATE, SettingsKey.TTS_VOLUME,
             SettingsKey.TTS_QUEUE, SettingsKey.TTS_INTERRUPT,
             SettingsKey.STYLE, SettingsKey.FONT_SCALE, SettingsKey.ACCENT_PRESET,
@@ -372,7 +373,7 @@ class SettingsSpecTest {
         assertEquals(SettingsSectionId.MEMORY, sections.sectionOfKey(SettingsKey.SYSTEM_PROMPT)?.id)
         assertEquals(SettingsSectionId.CONNECTION, sections.sectionOfKey(SettingsKey.API_KEY)?.id)
         assertEquals(SettingsKey.STYLE, sections.itemOf(SettingsKey.STYLE)?.key)
-        assertEquals(50, sections.allItems().size)
+        assertEquals(51, sections.allItems().size)
     }
 
     @Test

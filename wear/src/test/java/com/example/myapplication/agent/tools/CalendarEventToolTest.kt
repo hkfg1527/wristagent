@@ -1,0 +1,114 @@
+package com.example.myapplication.agent.tools
+
+import android.app.Application
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
+import android.provider.CalendarContract
+import androidx.test.core.app.ApplicationProvider
+import com.example.myapplication.agent.AgentPreferences
+import com.example.myapplication.agent.AgentToolRegistry
+import com.example.myapplication.agent.FakeSharedPreferences
+import com.example.myapplication.agent.ToolCall
+import com.example.myapplication.agent.ToolResult
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * create_calendar_event：本机没有可直写的日历库，交付方式只能是"打开日历新建界面并预填"。
+ *
+ * 关键断言是**回执不许说成功**：用户在日历里点保存之前什么都没落库，
+ * 写成 success 会让模型对用户说"已经建好了"。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class CalendarEventToolTest {
+
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun registry(prefs: FakeSharedPreferences = FakeSharedPreferences()) =
+        AgentToolRegistry(context, AgentPreferences(prefs))
+
+    private fun exec(registry: AgentToolRegistry, args: JSONObject): ToolResult =
+        runBlocking {
+            registry.executeTool(
+                ToolCall(id = "c1", name = CalendarPolicy.TOOL_CREATE_EVENT, arguments = args.toString()),
+            )
+        }
+
+    private fun stubCalendarApp(packageName: String) {
+        val info = ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply { this.packageName = packageName }
+        }
+        // 用生产代码自己拼的 intent 当探针：Robolectric 按 action/data/type 做 filterEquals 匹配，
+        // 少一个 type 就会匹配不上，于是测试会"证伪"一个其实存在的响应方。
+        val probe = CalendarIntents.insertIntent(
+            CalendarDraft("probe", 0L, 0L, false, null, null, null),
+        )
+        shadowOf(context.packageManager).addResolveInfoForIntent(probe, info)
+    }
+
+    private fun okArgs() = JSONObject().apply {
+        put("title", "评审")
+        put("beginLocal", "2026-12-12 09:30")
+        put("durationMinutes", 45)
+        put("location", "线上")
+    }
+
+    @Test
+    fun toolIsListedAndGoesAwayWhenTheToggleIsOff() {
+        val names = registry().getToolDefinitions().map { it.name }
+        assertTrue(CalendarPolicy.TOOL_CREATE_EVENT in names)
+
+        val prefs = FakeSharedPreferences()
+        AgentPreferences(prefs).toolCalendarEnabled = false
+        val off = registry(prefs).getToolDefinitions().map { it.name }
+        assertFalse("关掉开关后不许再把日程工具塞给模型", CalendarPolicy.TOOL_CREATE_EVENT in off)
+    }
+
+    @Test
+    fun invalidDraftFailsBeforeTouchingAnyApp() {
+        val bad = okArgs().apply { put("beginLocal", "明天九点") }
+        val result = exec(registry(), bad)
+        assertTrue(result.isError)
+        assertTrue(result.output.contains("invalid_event"))
+    }
+
+    @Test
+    fun noCalendarAppIsAnHonestError() {
+        val result = exec(registry(), okArgs())
+        assertTrue(result.isError)
+        assertTrue(result.output.contains("calendar_app_unavailable"))
+    }
+
+    @Test
+    fun successOpensTheUiAndNeverClaimsTheEventExists() {
+        stubCalendarApp("com.test.calendar")
+        var launched: Intent? = null
+        val registry = registry().apply { onLaunchIntent = { intent -> launched = intent; null } }
+        val result = exec(registry, okArgs())
+        assertFalse(result.output, result.isError)
+        val json = JSONObject(result.output)
+        assertEquals("needs_user_confirmation", json.optString("status"))
+        assertEquals("intent_ui", json.optString("delivery"))
+        assertEquals("com.test.calendar", json.optString("target_package"))
+        assertEquals(false, json.optBoolean("verified", true))
+        assertEquals("评审", json.optString("title"))
+        assertTrue(json.optString("summary").contains("确认保存"))
+
+        assertNotNull("必须真的派发过 intent", launched)
+        assertEquals(Intent.ACTION_INSERT, launched!!.action)
+        assertEquals("评审", launched!!.getStringExtra(CalendarContract.Events.TITLE))
+        assertEquals("线上", launched!!.getStringExtra(CalendarContract.Events.EVENT_LOCATION))
+        assertEquals(45L * 60_000L, launched!!.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, 0L) - launched!!.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, 0L))
+    }
+}

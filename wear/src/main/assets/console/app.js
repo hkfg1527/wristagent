@@ -18,7 +18,7 @@
     'baseUrl', 'apiKey', 'modelName', 'temperature', 'maxOutputTokens', 'customSystemPrompt',
     'securityMode', 'maxContextTurns', 'asrProvider', 'baiduApiKey', 'baiduSecretKey', 'asrEnabled',
     'toolDeviceStatusEnabled', 'toolVibrateEnabled', 'toolMatrixDensityEnabled', 'toolPowerModeEnabled',
-    'toolWeatherEnabled', 'toolWebSearchEnabled', 'toolClockEnabled', 'isMcpEnabled', 'mcpEndpoint', 'providerProfiles',
+    'toolWeatherEnabled', 'toolWebSearchEnabled', 'toolClockEnabled', 'toolCalendarEnabled', 'isMcpEnabled', 'mcpEndpoint', 'providerProfiles',
     'matrixSpacingDp', 'streamMode', 'animationsEnabled', 'subAgentEnabled',
     'compactMode', 'providerManagedSearchEnabled', 'autoSpeakReplies',
     'asrLiveTranscript', 'defaultThinkingEnabled', 'memoryEnabled', 'autoCompressContext',
@@ -1656,7 +1656,8 @@
           { id: 'toolPowerModeEnabled', type: 'switch', label: '电源模式', hint: '允许切换省电 / 性能模式', keys: ['toolPowerModeEnabled'], def: true, kw: 'power 电源模式' },
           { id: 'toolWeatherEnabled', type: 'switch', label: '天气查询', hint: '允许查询天气', keys: ['toolWeatherEnabled'], def: true, kw: 'weather 天气' },
           { id: 'toolWebSearchEnabled', type: 'switch', label: '联网搜索', hint: '允许联网检索网页', keys: ['toolWebSearchEnabled'], def: true, kw: 'web search 联网搜索' },
-          { id: 'toolClockEnabled', type: 'switch', label: '闹钟与倒计时', hint: '允许 Agent 把闹钟和倒计时交给系统时钟应用', keys: ['toolClockEnabled'], def: true, kw: 'alarm timer 闹钟 计时器 倒计时' }
+          { id: 'toolClockEnabled', type: 'switch', label: '闹钟与倒计时', hint: '允许 Agent 把闹钟和倒计时交给系统时钟应用', keys: ['toolClockEnabled'], def: true, kw: 'alarm timer 闹钟 计时器 倒计时' },
+          { id: 'toolCalendarEnabled', type: 'switch', label: '新建日程', hint: '打开手表日历的新建界面并预填内容', keys: ['toolCalendarEnabled'], def: true, kw: 'calendar event 日程 日历' }
         ]
       }, {
         title: 'Agent 调度与权限矩阵', rows: [

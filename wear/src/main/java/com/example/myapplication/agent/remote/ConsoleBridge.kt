@@ -92,6 +92,7 @@ class AgentPreferencesSettingsPort(
         "toolWeatherEnabled" to preferences.toolWeatherEnabled,
         "toolWebSearchEnabled" to preferences.toolWebSearchEnabled,
         "toolClockEnabled" to preferences.toolClockEnabled,
+        "toolCalendarEnabled" to preferences.toolCalendarEnabled,
         "isMcpEnabled" to preferences.isMcpEnabled,
         "mcpEndpoint" to preferences.mcpEndpoint,
         "providerProfiles" to webProviderProfiles(preferences),
@@ -182,6 +183,7 @@ class AgentPreferencesSettingsPort(
             "toolWeatherEnabled" -> preferences.toolWeatherEnabled = value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
             "toolWebSearchEnabled" -> preferences.toolWebSearchEnabled = value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
             "toolClockEnabled" -> preferences.toolClockEnabled = value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
+            "toolCalendarEnabled" -> preferences.toolCalendarEnabled = value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
             "isMcpEnabled" -> preferences.isMcpEnabled = value as? Boolean ?: return ConsoleWriteResult.READ_ONLY
             "mcpEndpoint" -> preferences.mcpEndpoint = value as? String ?: return ConsoleWriteResult.READ_ONLY
             "providerProfiles" -> if (!saveWebProviderProfiles(preferences, value)) {

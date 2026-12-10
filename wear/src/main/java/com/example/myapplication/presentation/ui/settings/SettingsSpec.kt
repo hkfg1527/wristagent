@@ -146,6 +146,7 @@ enum class SettingsKey {
     TOOL_WEATHER,
     TOOL_WEB_SEARCH,
     TOOL_CLOCK,
+    TOOL_CALENDAR,
     DIAG_EXPORT,
 
     ASR,
@@ -276,6 +277,8 @@ data class SettingsValues(
     val memoryEntryCount: Int = 0,
     /** 闹钟 / 倒计时工具开关（[SettingsKey.TOOL_CLOCK]）。 */
     val toolClock: Boolean = true,
+    /** 日程工具开关（[SettingsKey.TOOL_CALENDAR]）。 */
+    val toolCalendar: Boolean = true,
     /** 顶部时钟的时间制式（[SettingsKey.CLOCK_FORMAT]）。 */
     val clockFormat: ClockFormat = ClockFormat.H24,
     /** 会话自动清理的保留天数（[SettingsKey.SESSION_RETENTION_DAYS]），0 = 不清理。 */
@@ -637,6 +640,12 @@ fun buildSettingsSections(values: SettingsValues): List<SettingSection> = listOf
                 R.string.settings_row_tool_clock,
                 R.string.settings_summary_tool_clock,
                 control = SettingControl.Toggle(values.toolClock),
+            ),
+            SettingItem(
+                SettingsKey.TOOL_CALENDAR,
+                R.string.settings_row_tool_calendar,
+                R.string.settings_summary_tool_calendar,
+                control = SettingControl.Toggle(values.toolCalendar),
             ),
             SettingItem(
                 SettingsKey.DIAG_EXPORT,
