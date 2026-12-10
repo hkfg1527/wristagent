@@ -1,12 +1,19 @@
 package com.example.myapplication.presentation.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.CurvedAlignment
 import androidx.wear.compose.foundation.CurvedLayout
@@ -60,25 +67,41 @@ fun TopClockBar(
 ) {
     // CurvedLayout 的 content 是 SubcomposeLayout 的非组合作用域，主题必须在外面读
     val arcStyle = MaterialTheme.typography.arcMedium
-    CurvedLayout(
-        modifier = modifier,
-        anchor = CLOCK_ANCHOR_DEGREES,
-        radialAlignment = CurvedAlignment.Radial.Outer
-    ) {
-        curvedText(
-            text = timeText,
-            modifier = CurvedModifier.padding(
-                outer = Wear.Space.Xs,
-                inner = 0.dp,
-                before = 0.dp,
-                after = 0.dp
-            ),
-            maxSweepAngle = CLOCK_MAX_SWEEP_DEGREES,
-            // 默认角向（Normal）即为贴合顶缘的 ∩ 弧：两端下垂、中间最高，且字形正立
-            // 时钟比行标题暗一档：高对比次色读得清且不过分压暗列表顶部
-            color = Wear.Palette.TextSecondary,
-            fontSize = arcStyle.fontSize,
-            fontWeight = arcStyle.fontWeight
+    Box(modifier = modifier) {
+        // 顶部柔和微遮罩（仅 28dp 高）：压住滚过时钟底下的正文干扰，不留大黑带、不做硬裁切
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Wear.Palette.Bg.copy(alpha = 0.88f),
+                        0.55f to Wear.Palette.Bg.copy(alpha = 0.42f),
+                        1f to Color.Transparent
+                    )
+                )
         )
+        CurvedLayout(
+            modifier = Modifier.matchParentSize(),
+            anchor = CLOCK_ANCHOR_DEGREES,
+            radialAlignment = CurvedAlignment.Radial.Outer
+        ) {
+            curvedText(
+                text = timeText,
+                modifier = CurvedModifier.padding(
+                    outer = Wear.Space.Xs,
+                    inner = 0.dp,
+                    before = 0.dp,
+                    after = 0.dp
+                ),
+                maxSweepAngle = CLOCK_MAX_SWEEP_DEGREES,
+                // 默认角向（Normal）即为贴合顶缘的 ∩ 弧：两端下垂、中间最高，且字形正立
+                // 时钟比行标题暗一档：高对比次色读得清且不过分压暗列表顶部
+                color = Wear.Palette.TextSecondary,
+                fontSize = arcStyle.fontSize,
+                fontWeight = arcStyle.fontWeight
+            )
+        }
     }
 }

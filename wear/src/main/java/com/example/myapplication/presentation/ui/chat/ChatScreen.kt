@@ -64,7 +64,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.core.content.ContextCompat
 import com.example.myapplication.R
 import com.example.myapplication.agent.AgentPreferences
@@ -88,7 +89,6 @@ import com.example.myapplication.presentation.ui.RenderableConversationItem
 import com.example.myapplication.presentation.ui.CollapsedStripHeight
 import com.example.myapplication.presentation.ui.IdleBlockHeight
 import com.example.myapplication.presentation.ui.BottomInteractiveBlock
-import com.example.myapplication.presentation.ui.CurvedBottomHandleMath
 import com.example.myapplication.presentation.ui.M3eMotionRole
 import com.example.myapplication.presentation.ui.M3eMotionRouting
 import com.example.myapplication.presentation.ui.ConversationGrouping
@@ -198,12 +198,18 @@ fun ChatScreen(
     val emptyStateGuidance = EmptyStatePolicy.resolve(conversationItems, apiKeySet)
 
     // 用 ViewModel 保存的位置初始化：空态且未保存位置时锚定第 0 项（问候卡）避免被末尾入口顶出屏顶
-    val listState = rememberScalingLazyListState(
-        initialCenterItemIndex = EmptyStatePolicy.initialCenterItemIndex(
-            savedIndex = viewModel.savedCenterItemIndex,
-            guidance = emptyStateGuidance
-        ),
-        initialCenterItemScrollOffset = viewModel.savedCenterItemScrollOffset
+    val rawInitialIndex = EmptyStatePolicy.initialCenterItemIndex(
+        savedIndex = viewModel.savedCenterItemIndex,
+        guidance = emptyStateGuidance
+    )
+    val initialAnchorIndex = rawInitialIndex.coerceIn(0, (conversationItems.size - 1).coerceAtLeast(0))
+    val listState = rememberTransformingLazyColumnState(
+        initialAnchorItemIndex = initialAnchorIndex,
+        initialAnchorItemScrollOffset = if (rawInitialIndex == initialAnchorIndex) {
+            viewModel.savedCenterItemScrollOffset
+        } else {
+            0
+        }
     )
     val mainFocusRequester = remember { FocusRequester() }
 
@@ -539,10 +545,10 @@ fun ChatScreen(
         }
     }
 
-    // 持续把当前居中位置写回 ViewModel：切屏前就有最新值可恢复
+    // 持续把当前锚点位置写回 ViewModel：切屏前就有最新值可恢复
     LaunchedEffect(listState) {
         // 用 Long 把 (index, offset) 编成单值：滚动时每帧都会求值，Pair 分配是实打实的垃圾
-        snapshotFlow { (listState.centerItemIndex.toLong() shl 32) or (listState.centerItemScrollOffset.toLong() and 0xFFFFFFFFL) }
+        snapshotFlow { (listState.anchorItemIndex.toLong() shl 32) or (listState.anchorItemScrollOffset.toLong() and 0xFFFFFFFFL) }
             .collect { packed ->
                 viewModel.saveListPosition(
                     centerItemIndex = (packed shr 32).toInt(),
@@ -653,12 +659,7 @@ fun ChatScreen(
             collapse = approvalCollapse.value
         )
 
-        // 收起态：半透明弧线贴着圆屏底缘（Wear M3E 的曲面元素都是沿表盘边缘成弧）。
-        // 视觉由这里画，点击热区仍由下面 BottomInteractiveBlock 的 44dp 透明区域承担。
-        // 收展进度已提到 ChatScreen 顶部（镜头共用同一条时间线），这里只取弧条进度
-        val arcP = 1f - collapseProgress.value
-        // 注意：弧条与它的热区必须画在 BottomInteractiveBlock **之后**（见下方），
-        // 否则会被底栏容器（58dp 高）压在下面，点击事件全被容器吃掉 —— 这就是"点弧条没反应"的真因。
+        // 收起态由 BottomInteractiveBlock 唯一容器变形条承担（单轨微透明胶囊 + 点击恢复，彻底移除重影弧线）
 
         // ================= 4. 单体演变底栏控制器 =================
         // 文字输入弹窗是模态：打开时底栏整体退场，避免卡片与主键互相压叠。
@@ -730,37 +731,6 @@ fun ChatScreen(
             onOrbPressChange = { isOrbPressed = it },
             onCollapsedStripTap = { reportBottomBarEvent(BottomBarEvent.StripTap) },
             suppressLeftWing = state.draft.isOpen || dialogMorphActive,
-            )
-        }
-
-        // 弧条绘在底栏之后：保证它在最上层，热区能真正接到点击
-        if (arcP > 0.01f) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCurvedBottomHandle(arcP)
-            }
-            // 热区必须跟着弧走：点弧条本身、或从弧条上滑，都能恢复成主键。
-            // 之前热区留在旧按钮位置，用户点看得见的弧条没反应 —— 这是真 bug。
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(72.dp)
-                    // 单一手势处理器：clickable 与 detectVerticalDragGestures 叠在同一节点时，
-                    // 后者会吃掉抬手事件，导致"点弧条没反应"（用户实际遇到的 bug）。
-                    // 这里统一为"抬手即恢复"：轻点、上滑、下滑都算，符合直觉。
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    reportBottomBarEvent(BottomBarEvent.StripTap)
-                                    break
-                                }
-                            }
-                        }
-                    }
             )
         }
 
@@ -904,57 +874,15 @@ fun ChatScreen(
  * 而按 canScrollForward 判断会永远不成立。
  */
 private fun isContentEndVisible(
-    listState: androidx.wear.compose.foundation.lazy.ScalingLazyListState,
+    listState: TransformingLazyColumnState,
     itemCount: Int
 ): Boolean {
     if (itemCount <= 0) return true
     if (!listState.canScrollForward) return true
     val info = listState.layoutInfo
-    val last = info.visibleItemsInfo.lastOrNull() ?: return false
+    val last = info.visibleItems.lastOrNull() ?: return false
     if (last.index < itemCount - 1) return false
-    // 注意：Wear 的 ScalingLazyListItemInfo.offset 是**相对视口中线**的中心偏移（不是顶边），
-    // 所以条的底边在视口里的坐标 = 视口中心 + offset + size/2。
-    // 另外整段回复是"同一个 item"，光看"最后一条可见"永远为真（大卡片几乎总在屏上），
-    // 必须判断它的**底边是否已经进入屏幕**。
     val viewportHeightPx = info.viewportSize.height.toFloat()
-    val lastItemBottom = viewportHeightPx / 2f + last.offset + last.size / 2f
+    val lastItemBottom = last.offset.toFloat() + last.transformedHeight.toFloat()
     return lastItemBottom <= viewportHeightPx
-}
-
-/**
- * 收起态贴底把手：沿圆屏底缘画一段半透明圆弧。
- *
- * 为什么是弧：Wear 的界面元素都以表盘圆心为基准成弧（曲面文字/曲面列表同理），
- * 直角矩形小条贴在圆屏底部会啃进圆周、像贴纸；弧线与机身外缘同心，才像是长在表盘上。
- * Canvas 角度约定 0° = 3 点、90° = 6 点，因此 42° ~ 138° 正好覆盖底部约 96° 的一段。
- *
- * P-M3E M1：全部插值参数（张角 18°→48°、半径系数、alpha 软坡）收口到
- * [CurvedBottomHandleMath.drawSpec]（纯函数，CurvedBottomHandleMathTest 锁定）；
- * 旧的 ">0.55 才淡入"硬门已废除 —— 弧条与坍缩进度**连续插值**，
- * 主键收起与弧条成形是同一个形变的两个面，不再是两段割裂的动效。
- */
-private fun DrawScope.drawCurvedBottomHandle(progress: Float) {
-    // ★ 硬约束：这条弧**永远是一小段细线**，绝不参与"从球插值"。
-    // 之前让线宽 52dp→4.5dp、弧长 360°→48° 一起插值，中间态就是一块半屏粗弧（用户看到"两个巨大圆弧闪一下"）。
-    // 现在：线宽恒 5dp、弧长最大 48°、圆心固定在屏幕中心（只让半径长大），几何上不可能再糊住屏幕。
-    val spec = CurvedBottomHandleMath.drawSpec(progress)
-    if (spec.alpha <= 0.001f) return
-    val strokePx = 5.dp.toPx()
-    // 半径从主键附近（48dp ⇒ 弧顶 y≈144dp）长到贴底（84dp ⇒ y≈180dp）：
-    // 视觉上是"从按钮位置往下弯过去贴边"，全程停留在屏幕下半部。
-    val startRadius = 48.dp.toPx()
-    val endRadius = size.minDimension / 2f - 12.dp.toPx()
-    val radius = startRadius + (endRadius - startRadius) * spec.radiusMix
-    val centerX = size.width / 2f
-    val centerY = size.height / 2f
-
-    drawArc(
-        color = Wear.Palette.Orb.copy(alpha = spec.alpha),
-        startAngle = 90f - spec.sweepDegrees / 2f,
-        sweepAngle = spec.sweepDegrees,
-        useCenter = false,
-        topLeft = Offset(centerX - radius, centerY - radius),
-        size = Size(radius * 2f, radius * 2f),
-        style = Stroke(width = strokePx, cap = StrokeCap.Round)
-    )
 }

@@ -13,8 +13,19 @@ import java.util.Locale
  */
 class ReplySpeaker(private val context: Context) {
 
+    private data class PendingUtterance(
+        val text: String,
+        val speechRate: Float,
+        val volume: Float,
+        val queueMode: TtsQueueMode
+    )
+
+    @Volatile
     private var engine: TextToSpeech? = null
+    @Volatile
     private var ready = false
+    @Volatile
+    private var pendingUtterance: PendingUtterance? = null
     private var utteranceSeq = 0
 
     /**
@@ -34,24 +45,34 @@ class ReplySpeaker(private val context: Context) {
         try {
             val tts = ensureEngine()
             if (!ready) {
-                Log.i(TAG, "TTS 未就绪，跳过本次播报")
+                pendingUtterance = PendingUtterance(text, speechRate, volume, queueMode)
+                Log.i(TAG, "TTS 正在冷启动，暂存待就绪后播报")
                 return
             }
-            tts.setSpeechRate(speechRateFor(speechRate))
-            utteranceSeq++
-            // 音量走官方 per-utterance 参数（KEY_PARAM_VOLUME），不改引擎全局状态：
-            // 这样即使这一条被系统打断，下一条也不会继承上一条的音量。
-            val params = android.os.Bundle().apply {
-                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volumeFor(volume))
-            }
-            tts.speak(text, queueMode.queueConstant, params, "reply-" + utteranceSeq)
+            dispatchToEngine(tts, text, speechRate, volume, queueMode)
         } catch (t: Throwable) {
             Log.w(TAG, "播报失败，忽略：" + t.javaClass.simpleName)
         }
     }
 
+    private fun dispatchToEngine(
+        tts: TextToSpeech,
+        text: String,
+        speechRate: Float,
+        volume: Float,
+        queueMode: TtsQueueMode
+    ) {
+        tts.setSpeechRate(speechRateFor(speechRate))
+        utteranceSeq++
+        val params = android.os.Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volumeFor(volume))
+        }
+        tts.speak(text, queueMode.queueConstant, params, "reply-" + utteranceSeq)
+    }
+
     fun release() {
         try {
+            pendingUtterance = null
             engine?.stop()
             engine?.shutdown()
         } catch (_: Throwable) {
@@ -66,9 +87,24 @@ class ReplySpeaker(private val context: Context) {
         val created = TextToSpeech(context) { status ->
             ready = status == TextToSpeech.SUCCESS
             if (ready) {
+                val activeEngine = engine
                 // 语言包缺失不致命：合成时会退化为引擎默认语言，失败也只记日志
-                runCatching { engine?.language = Locale.getDefault() }
+                runCatching { activeEngine?.language = Locale.getDefault() }
+                val queued = pendingUtterance
+                pendingUtterance = null
+                if (queued != null && activeEngine != null) {
+                    runCatching {
+                        dispatchToEngine(
+                            activeEngine,
+                            queued.text,
+                            queued.speechRate,
+                            queued.volume,
+                            queued.queueMode
+                        )
+                    }
+                }
             } else {
+                pendingUtterance = null
                 Log.i(TAG, "本机没有可用的 TTS 引擎")
             }
         }

@@ -24,8 +24,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.foundation.lazy.ScalingLazyListState
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import com.example.myapplication.agent.contract.ConversationBlock
 import com.example.myapplication.presentation.DEFAULT_SESSION_PROMPT
 import com.example.myapplication.presentation.ui.RenderableConversationItem
@@ -131,7 +131,7 @@ class ModalTouchIsolationContractTest {
         composeRule.setContent {
             WearMaterialTheme {
                 CompositionLocalProvider(LocalAnimationsEnabled provides false) {
-                    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+                    val listState = rememberTransformingLazyColumnState(initialAnchorItemIndex = 0)
                     val focusRequester = remember { FocusRequester() }
                     val blurEffect = remember { BlurEffect(8f, 8f, TileMode.Clamp) }
                     Box(modifier = Modifier.size(240.dp)) {
@@ -148,7 +148,7 @@ class ModalTouchIsolationContractTest {
                                 connectionWarningVisible = false
                             ),
                             modifier = Modifier.testTag("conversation_feed")
-                        ) { _, item, _ ->
+                        ) { _, item, _, _ ->
                             val text = (item as RenderableConversationItem.AssistantTurn)
                                 .blocks.filterIsInstance<ConversationBlock.Text>()
                                 .first().content
@@ -174,13 +174,13 @@ class ModalTouchIsolationContractTest {
 
     @Test
     fun conversationListScaffold_blocksUserScrollWhenUserScrollEnabledFalse() {
-        lateinit var capturedState: ScalingLazyListState
+        lateinit var capturedState: TransformingLazyColumnState
         val items = (0 until 18).map { userPrompt(it) }
 
         composeRule.setContent {
             WearMaterialTheme {
                 CompositionLocalProvider(LocalAnimationsEnabled provides false) {
-                    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+                    val listState = rememberTransformingLazyColumnState(initialAnchorItemIndex = 0)
                     capturedState = listState
                     val focusRequester = remember { FocusRequester() }
                     val blurEffect = remember { BlurEffect(8f, 8f, TileMode.Clamp) }
@@ -195,7 +195,7 @@ class ModalTouchIsolationContractTest {
                             errorMessage = null,
                             userScrollEnabled = false,
                             modifier = Modifier.testTag("conversation_feed")
-                        ) { _, item, _ ->
+                        ) { _, item, _, _ ->
                             BasicText(text = (item as RenderableConversationItem.UserPrompt).block.content)
                         }
                     }
@@ -204,14 +204,14 @@ class ModalTouchIsolationContractTest {
         }
 
         composeRule.waitForIdle()
-        val initialIndex = capturedState.centerItemIndex
-        val initialOffset = capturedState.centerItemScrollOffset
+        val initialIndex = capturedState.anchorItemIndex
+        val initialOffset = capturedState.anchorItemScrollOffset
 
         composeRule.onNodeWithTag("conversation_feed").performTouchInput { swipeUp() }
         composeRule.waitForIdle()
 
-        assertEquals("userScrollEnabled=false 时纵向划动不得滚动列表索引", initialIndex, capturedState.centerItemIndex)
-        assertEquals("userScrollEnabled=false 时纵向划动不得改变滚动偏移", initialOffset, capturedState.centerItemScrollOffset)
+        assertEquals("userScrollEnabled=false 时纵向划动不得滚动列表索引", initialIndex, capturedState.anchorItemIndex)
+        assertEquals("userScrollEnabled=false 时纵向划动不得改变滚动偏移", initialOffset, capturedState.anchorItemScrollOffset)
     }
 
     @Test

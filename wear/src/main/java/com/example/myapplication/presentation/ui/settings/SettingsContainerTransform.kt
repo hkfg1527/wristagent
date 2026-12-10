@@ -219,6 +219,10 @@ internal fun <T> SettingsRouteHost(
         }
 
         if (animated && origin != null && (enteringSection || returningSections)) {
+            if (enteringSection) {
+                pillController.targetPillCenter = null
+                pillController.targetPillSize = null
+            }
             runningOrigin = origin
             forwardMorph = enteringSection
             pillController.activeSectionId = origin.sectionId
@@ -402,10 +406,12 @@ private fun SinglePillMorphOverlay(
 
     // 圆角从卡片的 14dp 连续长到胶囊半高：模具与真卡同形，不是"一个光秃秃的椭圆"
     val cornerPx = PillTakeoverGeometry.cornerRadiusPx(p, startCornerPx, currentH / 2f)
-    // 起始与返回边缘亮度严格对齐 silkyEdgeFade，杜绝明暗跳变
+    // 起点与终点底色连续插值到 SettingsHeaderRow 的 surfaceContainerHigh，收尾零色差跳变
     val edgeAlphaBlend = origin.startEdgeAlpha.coerceIn(0.3f, 1f) + (1f - origin.startEdgeAlpha.coerceIn(0.3f, 1f)) * p
     val containerAlpha = SettingsHeaderMorphMath.containerAlpha(p) * edgeAlphaBlend
-    val bgColor = origin.containerColor.copy(alpha = containerAlpha.coerceIn(0f, 1f))
+    val targetBg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val bgColor = androidx.compose.ui.graphics.lerp(origin.containerColor, targetBg, p)
+        .copy(alpha = containerAlpha.coerceIn(0f, 1f))
     // 边框顺滑交叉淡入淡出：p=0 完全融入原卡（0），中后段柔顺浮现至 target borderAlpha(1f)
     val borderRamp = ((p - 0.12f) / 0.78f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
     val borderColor = origin.accentColor.copy(
@@ -494,8 +500,8 @@ private fun SinglePillMorphOverlay(
             text = origin.title,
             style = style,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = edgeAlphaBlend),
-            // 允许两行：窄屏长标题（记忆与提示词）宁可折行也不要省略号
-            maxLines = 2,
+            // 前半程允许两行兜底，后半程收束为单行居中以与 SettingsHeaderRow 像素对齐
+            maxLines = if (p >= 0.65f) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { result ->
                 textWidthPx = result.size.width.toFloat()

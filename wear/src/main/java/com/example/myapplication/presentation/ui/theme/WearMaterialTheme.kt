@@ -130,9 +130,11 @@ fun monetSchemeOf(
     accent: Color,
     dynamicScheme: ColorScheme? = null,
 ): ColorScheme {
-    val fallbackPrimaryContainer = tonalAccentColor(accent, value = 0.34f, saturationFloor = 0.50f)
-    val fallbackSecondaryContainer = tonalAccentColor(accent, value = 0.29f, saturationFloor = 0.46f, hueShiftDeg = 16f)
-    val fallbackTertiaryContainer = tonalAccentColor(accent, value = 0.29f, saturationFloor = 0.48f, hueShiftDeg = 60f)
+    val fallbackPrimaryContainer = tonalAccentColor(accent, value = 0.32f, saturationFloor = 0.46f)
+    val fallbackSecondaryContainer = tonalAccentColor(accent, value = 0.30f, saturationFloor = 0.44f, hueShiftDeg = 16f)
+    val fallbackTertiaryContainer = tonalAccentColor(accent, value = 0.30f, saturationFloor = 0.44f, hueShiftDeg = 60f)
+    val fallbackSecondaryTint = tonalAccentColor(accent, value = 0.84f, saturationFloor = 0.36f, hueShiftDeg = 16f)
+    val fallbackTertiaryTint = tonalAccentColor(accent, value = 0.84f, saturationFloor = 0.38f, hueShiftDeg = 60f)
     val fallbackSurfaceLow = tonalAccentColor(accent, value = 0.15f, saturationFloor = 0.45f)
     val fallbackSurface = tonalAccentColor(accent, value = 0.21f, saturationFloor = 0.45f)
     val fallbackSurfaceHigh = tonalAccentColor(accent, value = 0.28f, saturationFloor = 0.45f)
@@ -184,20 +186,20 @@ fun monetSchemeOf(
         primaryDim = accentSurfaceOf(accent),
         primaryContainer = primaryContainer,
         onPrimaryContainer = accent,
-        secondary = if (activeDynamic != null && activeDynamic.secondary != Color.Unspecified) {
-            activeDynamic.secondary
-        } else {
-            tonalAccentColor(accent, value = 0.80f, saturationFloor = 0.30f, hueShiftDeg = 16f)
-        },
+        secondary = harmonizeDynamicSlot(
+            candidate = activeDynamic?.secondary ?: Color.Unspecified,
+            fallback = fallbackSecondaryTint
+        ),
         secondaryDim = fallbackSecondaryContainer,
         secondaryContainer = secondaryContainer,
-        tertiary = if (activeDynamic != null && activeDynamic.tertiary != Color.Unspecified) {
-            activeDynamic.tertiary
-        } else {
-            tonalAccentColor(accent, value = 0.80f, saturationFloor = 0.35f, hueShiftDeg = 60f)
-        },
+        onSecondaryContainer = fallbackSecondaryTint,
+        tertiary = harmonizeDynamicSlot(
+            candidate = activeDynamic?.tertiary ?: Color.Unspecified,
+            fallback = fallbackTertiaryTint
+        ),
         tertiaryDim = fallbackTertiaryContainer,
         tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = fallbackTertiaryTint,
         surfaceContainerLow = orderedLow,
         surfaceContainer = orderedMid,
         surfaceContainerHigh = orderedHigh,

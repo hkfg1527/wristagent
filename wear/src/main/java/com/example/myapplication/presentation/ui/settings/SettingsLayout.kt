@@ -138,20 +138,25 @@ fun SettingsScreenScaffold(
         // 事后用负偏移会被强行拉回；直接在进入时把首项前的顶部安全垫高给足，即可让第 1 张卡
         // 精确落在屏心且保持 canScrollBackward == false（下拉退出判定不受影响）。
         val effectivePadding = if (tightCardPadding) {
-            PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+            PaddingValues(horizontal = 8.dp, vertical = 4.dp)
         } else if (centerFirstItem) {
             val centeredTopDp = SettingsFirstItemCenter.sectionsTopPaddingDp(
                 screenHeightDp = configuration.screenHeightDp.toFloat(),
                 firstSectionHeightDp = SettingsLayout.RowMinHeight.value,
             ).dp
             PaddingValues(
-                start = contentPadding.calculateStartPadding(layoutDirection),
+                start = contentPadding.calculateStartPadding(layoutDirection) + 4.dp,
                 top = maxOf(contentPadding.calculateTopPadding(), centeredTopDp),
-                end = contentPadding.calculateEndPadding(layoutDirection),
+                end = contentPadding.calculateEndPadding(layoutDirection) + 6.dp,
                 bottom = contentPadding.calculateBottomPadding(),
             )
         } else {
-            contentPadding
+            PaddingValues(
+                start = contentPadding.calculateStartPadding(layoutDirection) + 4.dp,
+                top = contentPadding.calculateTopPadding(),
+                end = contentPadding.calculateEndPadding(layoutDirection) + 6.dp,
+                bottom = contentPadding.calculateBottomPadding(),
+            )
         }
         TransformingLazyColumn(
             state = state,
@@ -218,7 +223,12 @@ fun SettingsRowFrame(
     onScaleSampled: ((scale: Float, normDist: Float) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxWidth().silkyRow(index, motion, playEnter = playEnter)) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .silkyRow(index, motion, playEnter = playEnter)
+            .padding(horizontal = 4.dp)
+    ) {
         if (fit) {
             CircleFit(minScale = motion.edgeScaleMin, onScaleSampled = onScaleSampled) { content() }
         } else {

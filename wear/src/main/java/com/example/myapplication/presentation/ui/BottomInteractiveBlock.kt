@@ -73,6 +73,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.wear.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -124,10 +125,10 @@ internal val ApprovalTrackTouchHeight = Wear.Size.Touch
 /** 扁胶囊内拇指与胶囊边缘的留白：32dp 胶囊留 3dp 边距，拇指直径 26dp。 */
 private val ApprovalThumbInset = 3.dp
 
-/** 收起态小白条的视觉尺寸：56dp × 8dp、圆角 4dp，贴底同锚点。 */
-internal val CollapsedStripWidth = 56.dp
-internal val CollapsedStripHeight = 8.dp
-internal val CollapsedStripCorner = 4.dp
+/** 收起态微透明小条的视觉尺寸：48dp × 6dp、圆角 3dp，舒适贴近底部。 */
+internal val CollapsedStripWidth = 48.dp
+internal val CollapsedStripHeight = 6.dp
+internal val CollapsedStripCorner = 3.dp
 
 /**
  * 非审批态底栏块高度：常驻 58dp（主键 52dp + 上下余量）。
@@ -149,8 +150,8 @@ internal val MetaballCanvasHeight = IdleBlockHeight + 20.dp
  * 收紧视觉直径以确保展开后球翼间拥有清晰可见的净空隙。
  */
 internal object BottomBarVisualMetrics {
-    val OrbVisualDiameter: Dp = 42.dp
-    val WingVisualDiameter: Dp = 36.dp
+    val OrbVisualDiameter: Dp = 48.dp
+    val WingVisualDiameter: Dp = 34.dp
 
     val orbVisualRadiusDp: Float get() = OrbVisualDiameter.value / 2f
     val wingVisualRadiusDp: Float get() = WingVisualDiameter.value / 2f
@@ -535,12 +536,13 @@ fun BottomInteractiveBlock(
                             (wingLeftProgress.value > 0.02f || wingRightProgress.value > 0.02f)
                     },
                     animationsEnabled = animationsEnabled && !isBusy && collapseFracForMetaball > 0.8f,
-                    orbColor = Wear.Palette.Orb,
+                    orbColor = Wear.Palette.Orb.copy(alpha = if (isOrbPressed || mode == BottomBlockMode.RECORDING) 0.94f else 0.58f),
                     wingColor = MetaballLiquidTone.wingTone(
                         orb = Wear.Palette.Orb,
                         accent = Wear.Accent,
                         surfaceAlt = Wear.Palette.SurfaceAlt,
                     ),
+                    settledWingColor = Wear.Palette.SurfaceAlt,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(MetaballCanvasHeight),
@@ -643,16 +645,34 @@ fun BottomInteractiveBlock(
             val keyCorner = lerpDp(CollapsedStripCorner, BottomBarVisualMetrics.OrbVisualDiameter / 2, collapseFraction)
             // 组合期取色：Palette/Accent 是 @Composable 读取，不能进 drawBehind lambda
             val isRecordingMode = mode == BottomBlockMode.RECORDING
-            val orbIdleColor = Wear.Palette.Orb
+            val orbIdleColor = MaterialTheme.colorScheme.surfaceContainerHigh
             val orbRecordingColor = Wear.Palette.TextPrimary
-            val collapsedPillColor = androidx.wear.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
-            val collapsedBorderColor = androidx.wear.compose.material3.MaterialTheme.colorScheme.primary
+            val collapsedPillColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val orbIconTint = if (isRecordingMode) {
+                Wear.Palette.Danger
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+            val hitWidth = if (isCollapsed) 64.dp else touchWidth
+            val hitHeight = if (isCollapsed) 32.dp else touchHeight
             Box(
                 modifier = Modifier
-                    .size(touchWidth, touchHeight)
+                    .size(hitWidth, hitHeight)
                     .pointerInput(isSplitExpanded, isCollapsed) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            if (isCollapsed) {
+                                // 收起态微透明导航条：单触或上滑抬手立即展开主键，杜绝误起录音
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        onCollapsedStripTap()
+                                        break
+                                    }
+                                }
+                                return@awaitEachGesture
+                            }
                             isOrbPressed = true
                             val startX = down.position.x
                             val startY = down.position.y
@@ -740,18 +760,19 @@ fun BottomInteractiveBlock(
             ) {
                 Box(
                     modifier = Modifier
-                        // scale 在绘制阶段读：orbScaleAnim、受击微弹与底栏容器变形均零重组
+                        // scale 在绘制阶段读：orbScaleAnim、受击微弹、静息微放均零重组
                         .graphicsLayer {
+                            val wingOpenMax = max(wingLeftProgress.value, wingRightProgress.value).coerceIn(0f, 1f)
+                            val idleRestBoost = 1f + 0.05f * (1f - wingOpenMax) * collapseFraction
                             val impact = MetaballFieldMath.orbImpactScale(orbImpact.value)
-                            scaleX = orbScaleAnim.value * impact
-                            scaleY = orbScaleAnim.value * impact
-                            // 收起态时平稳下沉对齐贴底导航槽
-                            translationY = (1f - collapseProgressRaw) * 10.dp.toPx()
+                            scaleX = orbScaleAnim.value * impact * idleRestBoost
+                            scaleY = orbScaleAnim.value * impact * idleRestBoost
+                            // 静息不张翼时舒适下沉 6dp 避开中屏正文；收起小条再沉 6dp 安静贴底
+                            translationY = (1f - wingOpenMax) * 6.dp.toPx() + (1f - collapseProgressRaw) * 6.dp.toPx()
                         }
                         .size(keyWidth, keyHeight)
-                        .shadow(elevation = 8.dp * collapseFraction, shape = RoundedCornerShape(keyCorner))
                         .clip(RoundedCornerShape(keyCorner))
-                        // 统一容器变形：52dp 球面 ↔ 贴底胶囊导航栏连续过渡（底色/描边/半径同一时间线插值）
+                        // 极简 M3 容器变形：未唤醒待机=半透明柔圆；收起态=微微透明底栏条（绝无刺眼纯白与发光）
                         .drawBehind {
                             val progress = max(wingLeftProgress.value, wingRightProgress.value)
                             val solid = WingLiquidMotion.solidAlpha(progress)
@@ -760,87 +781,31 @@ fun BottomInteractiveBlock(
                             val corner = CornerRadius(cornerPx, cornerPx)
                             val orbBaseColor = if (isRecordingMode) orbRecordingColor else orbIdleColor
                             val blendedFill = lerp(collapsedPillColor, orbBaseColor, collapseFraction)
-                            val fillAlpha = (0.86f + 0.14f * collapseFraction) * solid
+                            val targetIdleAlpha = if (isRecordingMode || isOrbPressed) 0.94f else 0.56f
+                            val fillAlpha = (0.28f + (targetIdleAlpha - 0.28f) * collapseFraction) * solid
                             drawRoundRect(
                                 color = blendedFill.copy(alpha = fillAlpha),
                                 cornerRadius = corner
                             )
-                            // 旧的径向强调色（金）泛光已删：它在 OLED 上是一圈脏黄晕，
-                            // 且与液体层的白色镜面提亮互相打架。这里只保留纯色底 + 边框。
-                            val borderAlpha = ((1f - collapseFraction) * 0.65f) * solid
-                            if (borderAlpha > 0.01f) {
-                                drawRoundRect(
-                                    color = collapsedBorderColor.copy(alpha = borderAlpha),
-                                    cornerRadius = corner,
-                                    style = Stroke(width = 1.2.dp.toPx())
-                                )
-                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                // 图标随收起进度淡出并缩到 0.6：小条上不残留任何图形
+                // 图标随收起进度淡出并缩到 0.6：微透明小条上不残留任何图形
                 Box(
                     modifier = Modifier
-                        .alpha(collapseFraction)
+                        .alpha(collapseFraction * if (isRecordingMode || isOrbPressed) 1f else 0.88f)
                         .scale(0.6f + 0.4f * collapseFraction)
                 ) {
                     if (mode == BottomBlockMode.RECORDING) {
                         // 录音中保留起伏波形：动态反馈比静态图标更能说明"正在收音"
                         MinimalistSoundwaveIcon(
-                            tint = Wear.Palette.Danger,
+                            tint = orbIconTint,
                             isRecording = true,
                             modifier = Modifier.size(22.dp, 22.dp)
                         )
                     } else {
-                        // 待机主键：22dp 麦克风（旧值是 16×11.5dp 的输入框轮廓）
-                        MinimalistMicIcon(tint = Wear.Palette.Bg)
-                    }
-                }
-
-                // 边缘高光：1dp 细光贴着圆周走，只在右侧那一段亮、其余收成透明 ——
-                // 是"薄薄一层反光"，不是描边也不是一圈粗边框。强度唯一来源是 [OrbEdgeHighlight]：
-                // 静息 0.22 / 录音随呼吸脉动 / 按下 1.0 / 发送后 140ms 内衰减回静息。
-                if (collapseFraction > 0.01f) {
-                    // 呼吸只在录音时挂无限时间线：静息态不为"可能发生的动效"常开一条动画
-                    val pulseState: State<Float>? = if (mode == BottomBlockMode.RECORDING) {
-                        rememberInfiniteTransition(label = "orbEdgePulse").animateFloat(
-                            initialValue = 0.72f,
-                            targetValue = 1f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 900),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "orbEdgePulseValue"
-                        )
-                    } else {
-                        null
-                    }
-                    // 高光色要在组合里取一次：运行时投影是 @Composable 的，Canvas 的绘制 lambda 读不到。
-                    val edgeTone = OrbEdgeHighlight.toneOf(mode, isOrbPressed, Wear.Accent)
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        val level = OrbEdgeHighlight.intensityOf(
-                            mode = mode,
-                            isPressed = isOrbPressed,
-                            sendFlash = sendFlash.value,
-                            pulse = pulseState?.value ?: 1f
-                        ) * collapseFraction
-                        if (level <= 0.01f) return@Canvas
-                        val strokePx = OrbEdgeHighlight.StrokeWidthDp.dp.toPx()
-                        drawArc(
-                            brush = Brush.sweepGradient(
-                                0f to Color.Transparent,
-                                0.10f to edgeTone.copy(alpha = level),
-                                0.34f to Color.Transparent,
-                                1f to Color.Transparent,
-                                center = center
-                            ),
-                            startAngle = 0f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(strokePx / 2f, strokePx / 2f),
-                            size = Size(size.width - strokePx, size.height - strokePx),
-                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                        )
+                        // 待机主键：极简 Google 风格 22dp 麦克风，干净无光晕
+                        MinimalistMicIcon(tint = orbIconTint)
                     }
                 }
                 }

@@ -332,96 +332,111 @@ internal fun TextInputDialog(
                                 )
                                 .graphicsLayer { alpha = currentMorph().contentAlpha },
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            // 192dp 与 IME 压缩态下收紧间距，确保按钮与输入框同框不被裁出卡片
+                            // 192dp 与 IME 压缩态下将可滚动区域与底部主按钮区分离，确保发送键永远可见不被遮挡
                             verticalArrangement = Arrangement.spacedBy(if (isCompactLayout) 3.dp else Wear.Space.Xs)
                         ) {
-                            // 输入框吃掉按钮与缩略图之外的剩余高度；紧凑策略保证下限不挤压按钮
-                            BasicTextField(
-                                value = shownText,
-                                onValueChange = onChange,
-                                textStyle = Wear.TextBody,
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                keyboardActions = KeyboardActions(
-                                    onSend = { closeWithSnapshot(onSubmit) }
-                                ),
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(
-                                        min = layoutSpec.inputMinHeightDp.dp,
-                                        max = layoutSpec.inputMaxHeightDp.dp
-                                    )
-                                    .clip(RoundedCornerShape(Wear.Radius.Control))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .padding(horizontal = Wear.Space.Md, vertical = if (isCompactLayout || hasAttachments) 5.dp else 8.dp)
-                            )
-
-                            if (visionEnabled) {
-                                AttachedImageThumbnailStrip(
-                                    attachedImages = draft.attachedImages,
-                                    onRemoveImage = onRemoveImage,
-                                    itemHeightDp = layoutSpec.thumbnailStripHeightDp.dp
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(if (isCompactLayout) 3.dp else Wear.Space.Xs)
+                            ) {
+                                // 输入框保持可用最小高度；超窄屏 IME 弹出时可通过内部滚动访问附加项
+                                BasicTextField(
+                                    value = shownText,
+                                    onValueChange = onChange,
+                                    textStyle = Wear.TextBody,
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(
+                                        onSend = { closeWithSnapshot(onSubmit) }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(
+                                            min = layoutSpec.inputMinHeightDp.dp,
+                                            max = layoutSpec.inputMaxHeightDp.dp
+                                        )
+                                        .clip(RoundedCornerShape(Wear.Radius.Control))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .padding(horizontal = Wear.Space.Md, vertical = if (isCompactLayout || hasAttachments) 5.dp else 8.dp)
                                 )
+
+                                if (visionEnabled) {
+                                    AttachedImageThumbnailStrip(
+                                        attachedImages = draft.attachedImages,
+                                        onRemoveImage = onRemoveImage,
+                                        itemHeightDp = layoutSpec.thumbnailStripHeightDp.dp
+                                    )
+                                }
+
+                                val secondaryPadding = if (isCompactLayout) {
+                                    PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                } else {
+                                    ButtonDefaults.ContentPadding
+                                }
+
+                                if (hasSecondaryRow) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(Wear.Space.Xs),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (onVoiceInput != null) {
+                                            // 只有用户手指落到这颗按钮上才起麦：弹窗打开本身不触发录音
+                                            OutlinedButton(
+                                                onClick = onVoiceInput,
+                                                contentPadding = secondaryPadding,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(layoutSpec.actionButtonHeightDp.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.wearchat_dialog_mic),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (visionEnabled) {
+                                            FilledTonalButton(
+                                                onClick = onPickImage,
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                ),
+                                                contentPadding = secondaryPadding,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(layoutSpec.actionButtonHeightDp.dp)
+                                                    .testTag(MultimodalInputTestTags.ADD_IMAGE_BUTTON)
+                                            ) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    MinimalistAddImageIcon(
+                                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.ui_input_add_image),
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             val buttonContentPadding = if (isCompactLayout) {
                                 PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             } else {
                                 ButtonDefaults.ContentPadding
-                            }
-
-                            if (hasSecondaryRow) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(Wear.Space.Xs),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (onVoiceInput != null) {
-                                        // 只有用户手指落到这颗按钮上才起麦：弹窗打开本身不触发录音
-                                        OutlinedButton(
-                                            onClick = onVoiceInput,
-                                            contentPadding = buttonContentPadding,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(layoutSpec.actionButtonHeightDp.dp)
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.wearchat_dialog_mic),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    if (visionEnabled) {
-                                        FilledTonalButton(
-                                            onClick = onPickImage,
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            ),
-                                            contentPadding = buttonContentPadding,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(layoutSpec.actionButtonHeightDp.dp)
-                                                .testTag(MultimodalInputTestTags.ADD_IMAGE_BUTTON)
-                                        ) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                MinimalistAddImageIcon(
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                                )
-                                                Text(
-                                                    text = stringResource(R.string.ui_input_add_image),
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
                             }
 
                             Row(

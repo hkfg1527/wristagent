@@ -31,6 +31,15 @@ class MetaballLayerGuardTest {
         assertTrue("MetaballLayer 必须绘制在左右翼按钮下方（先于翼绘制）", metaballPos < leftWingPos)
     }
 
+    @Test
+    fun metaballShaderAndOrbStripAllSpecularGlowAndEdgeLight() {
+        val metaballCode = cleanCode("src/main/java/com/example/myapplication/presentation/ui/chat/MetaballLayer.kt")
+        val bottomBlockCode = cleanCode("src/main/java/com/example/myapplication/presentation/ui/BottomInteractiveBlock.kt")
+        assertFalse("AGSL 液态层严禁保留刺眼反光/光晕渲染", metaballCode.contains("specularMix") || metaballCode.contains("rimGlow"))
+        assertFalse("底栏主球不得绘制扫光高光环", bottomBlockCode.contains("OrbEdgeHighlight.intensityOf"))
+        assertFalse("底栏主球不得使用阴影光圈", bottomBlockCode.contains("8.dp * collapseFraction"))
+    }
+
     private fun cleanCode(path: String): String =
         readProjectFile(path)
             .replace(Regex("/\\*[\\s\\S]*?\\*/"), " ")

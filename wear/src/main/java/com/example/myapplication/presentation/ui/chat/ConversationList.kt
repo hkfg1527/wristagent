@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
@@ -27,11 +25,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.R
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
-import androidx.wear.compose.foundation.lazy.ScalingLazyListState
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import com.example.myapplication.agent.ApprovalVisualState
 import com.example.myapplication.agent.contract.ConversationBlock
 import com.example.myapplication.presentation.ChatBodyGeometry
@@ -46,11 +46,6 @@ import com.example.myapplication.presentation.ui.chat.CapsuleExpansion
 import com.example.myapplication.presentation.ui.chat.CapsuleKeys
 import com.example.myapplication.presentation.ui.components.Tone
 import com.example.myapplication.presentation.ui.components.WearBanner
-import com.example.myapplication.presentation.ui.scroll.CircleFit
-import com.example.myapplication.presentation.ui.scroll.SilkyMotions
-import com.example.myapplication.presentation.ui.scroll.reportEdgeDistance
-import com.example.myapplication.presentation.ui.scroll.silkyEdgeFade
-import com.example.myapplication.presentation.ui.scroll.trackScrollInputMode
 import com.example.myapplication.presentation.ui.theme.Wear
 
 /** 连续列表：同说话者相邻两条的相接缝。
@@ -74,7 +69,7 @@ internal fun itemKeyOf(item: RenderableConversationItem): String = when (item) {
 @Composable
 internal fun ConversationList(
     items: List<RenderableConversationItem>,
-    listState: ScalingLazyListState,
+    listState: TransformingLazyColumnState,
     focusRequester: FocusRequester,
     listAlpha: Float,
     isApprovalFocus: Boolean,
@@ -131,15 +126,16 @@ internal fun ConversationList(
         onOpenEmptyStateSettings = onOpenEmptyStateSettings,
         userScrollEnabled = userScrollEnabled,
         modifier = modifier,
-    ) { index, item, hasUserPrompt ->
+    ) { index, item, hasUserPrompt, surfaceTransformation ->
         when (item) {
             is RenderableConversationItem.UserPrompt -> {
-                // 用户指令：允许右对齐聊天气泡样式，随手势一体滚动
+                // 用户指令：右对齐聊天气泡，跟随官方 TransformingLazyColumn 变换滚动
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.CenterEnd
                 ) {
                     UserChatBubble(
+                        transformation = surfaceTransformation,
                         modifier = Modifier.widthIn(
                             max = userMaxWidth
                         )
@@ -185,6 +181,7 @@ internal fun ConversationList(
                 ) {
                     AgentSquareBlurBox(
                         modifier = Modifier.widthIn(max = cardMaxWidth),
+                        transformation = surfaceTransformation,
                         // 连续列表：上/下一条也是助手回复时，相接那一侧收口并贴紧
                         groupedWithPrevious = items.getOrNull(index - 1) is RenderableConversationItem.AssistantTurn,
                         groupedWithNext = items.getOrNull(index + 1) is RenderableConversationItem.AssistantTurn,
@@ -261,12 +258,13 @@ internal fun ConversationList(
 }
 
 /**
- * 对话滚动流骨架：负责 [ScalingLazyColumn] 滚动隔离（[userScrollEnabled]）、边缘淡出与空态槽位。
+ * 对话滚动流骨架：采用 Google Wear 官方 [TransformingLazyColumn] + [SurfaceTransformation]，
+ * 保证圆屏自然贴合与平滑滚动，杜绝自定义卡片缩放引起的重心晃动与左右裁切。
  */
 @Composable
 internal fun ConversationListScaffold(
     items: List<RenderableConversationItem>,
-    listState: ScalingLazyListState,
+    listState: TransformingLazyColumnState,
     focusRequester: FocusRequester,
     listAlpha: Float,
     isApprovalFocus: Boolean,
@@ -279,7 +277,12 @@ internal fun ConversationListScaffold(
     onOpenEmptyStateSettings: () -> Unit = {},
     userScrollEnabled: Boolean = true,
     modifier: Modifier = Modifier,
-    renderItem: @Composable (index: Int, item: RenderableConversationItem, hasUserPrompt: Boolean) -> Unit,
+    renderItem: @Composable (
+        index: Int,
+        item: RenderableConversationItem,
+        hasUserPrompt: Boolean,
+        transformation: SurfaceTransformation
+    ) -> Unit,
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
     val horizontalPaddingDp = ChatVisualMetrics.listHorizontalPaddingDp(screenWidthDp).dp
@@ -288,24 +291,23 @@ internal fun ConversationListScaffold(
     val emptyStateLiftPx = with(density) { EmptyStateLayout.listLiftDp(screenWidthDp).dp.toPx() }
     val emptyStateLiftActive =
         emptyStateGuidance != EmptyStateGuidance.Hidden && emptyStateLiftPx > 0f
+    val transformationSpec = rememberTransformationSpec()
 
-    ScalingLazyColumn(
+    TransformingLazyColumn(
         state = listState,
         userScrollEnabled = userScrollEnabled,
-        // 显式钉死连续衰减惯性，不吃库默认值（默认随时可能随版本改成吸附）
         flingBehavior = ScrollableDefaults.flingBehavior(),
-        // 关闭库默认固定 EdgeScaling，交由每行 CircleFit + CrownFlare 执行触摸/表冠双模曲线与表冠微展
-        scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 1f, edgeAlpha = 1f),
-        // autoCentering = null：自由滚动位置由用户接管，不再强行锚回第 0 项
-        autoCentering = null,
-        // 关掉库内建的 rotary：表冠由下方 Modifier.rotaryScrollable 显式接管，焦点请求器留在调用方手里
-        // （库内建那条走 requestFocusOnHierarchyActive，与"由调用方 requester 抢焦点"不能混用）；
-        // 系统拉伸越界同样关掉，越界手感统一走 graphicsLayer。
-        rotaryScrollableBehavior = null,
+        rotaryScrollableBehavior = if (userScrollEnabled) {
+            RotaryScrollableDefaults.behavior(listState)
+        } else {
+            null
+        },
         overscrollEffect = null,
-        // top 给顶部曲面时钟留足清晰空间（TopContentInset + Space.Sm），不做黑色透明矩形硬切
+        // 两侧保留安全余量 (+2dp) + 顶部给曲面时钟留足清晰空间，避免圆边左右裁切卡片
         contentPadding = PaddingValues(
+            start = horizontalPaddingDp + 2.dp,
             top = Wear.Size.TopContentInset + Wear.Space.Sm,
+            end = horizontalPaddingDp + 2.dp,
             bottom = Wear.Size.ListCenterReach
         ),
         modifier = modifier
@@ -315,31 +317,11 @@ internal fun ConversationListScaffold(
                 alpha = listAlpha
                 renderEffect = if (isApprovalFocus) listBlurEffect else null
                 if (emptyStateLiftActive) translationY = -emptyStateLiftPx
-            }
-            .trackScrollInputMode()
-            .padding(horizontal = horizontalPaddingDp)
-            // 官方 M3E 表冠：刻度→位移、松手惯性(RotaryFlingHandler + RotaryVelocityTracker)、
-            // 平台触感(RotaryHapticsType.ScrollTick)全部由 behavior 提供，不再自造增益与震动阈值。
-            // 展开后是 rotaryHandler(...).focusRequester(fr).focusTargetWithSemantics()，
-            // 焦点目标已经由它自己装好，后面不能再叠 focusable()（会多出一个收不到 rotary 的焦点节点）。
-            // 模态或审批遮罩在场时（userScrollEnabled=false）一并禁用表冠滚动。
-            .then(
-                if (userScrollEnabled) {
-                    Modifier.rotaryScrollable(
-                        behavior = RotaryScrollableDefaults.behavior(listState),
-                        focusRequester = focusRequester
-                    )
-                } else {
-                    Modifier
-                }
-            ),
+            },
         horizontalAlignment = Alignment.Start,
         // 连续列表：项间距收到 2dp，组间呼吸由每项自己的 bottom padding 补足（见下）
         verticalArrangement = Arrangement.spacedBy(GroupSeamDp)
     ) {
-        // 顶部不再保留大留白：正文允许与弧形时钟重叠，只由列表自身的边缘缩放淡出收敛
-        // 依次渲染对话结构流 (用户右对齐气泡 vs Assistant 纯正方形框，工具调用完整内嵌)
-        // 自适应对齐：同屏有用户消息时，回答靠左（对话感）；整屏只剩回答时，居中（独白感）
         val hasUserPrompt = items.any { it is RenderableConversationItem.UserPrompt }
 
         items(
@@ -348,24 +330,20 @@ internal fun ConversationListScaffold(
         ) { index ->
             val item = items[index]
             val itemKey = itemKeyOf(item)
-            // 组内相接 2dp；跨组补到常规 12dp。两条规则只在这里生效，别处不用知道分组细节。
             val continuesGroup = item is RenderableConversationItem.AssistantTurn &&
                 items.getOrNull(index + 1) is RenderableConversationItem.AssistantTurn
-            val edgeDistance = remember { mutableFloatStateOf(0f) }
+            val transformation = SurfaceTransformation(transformationSpec)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .reportEdgeDistance(edgeDistance)
-                    .silkyEdgeFade({ edgeDistance.floatValue }, SilkyMotions.M3e)
+                    .transformedHeight(this, transformationSpec)
             ) {
-                CircleFit(minScale = SilkyMotions.M3e.edgeScaleMin) {
-                    AnimatedMessageCard(
-                        key = itemKey,
-                        enterAnimated = itemKey in entrancePendingKeys,
-                        modifier = Modifier.padding(bottom = if (continuesGroup) 0.dp else GroupGapDp)
-                    ) {
-                        renderItem(index, item, hasUserPrompt)
-                    }
+                AnimatedMessageCard(
+                    key = itemKey,
+                    enterAnimated = itemKey in entrancePendingKeys,
+                    modifier = Modifier.padding(bottom = if (continuesGroup) 0.dp else GroupGapDp)
+                ) {
+                    renderItem(index, item, hasUserPrompt, transformation)
                 }
             }
         }

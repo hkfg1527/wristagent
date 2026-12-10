@@ -39,6 +39,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -431,6 +433,7 @@ fun SpringStreamingText(
 @Composable
 fun UserChatBubble(
     modifier: Modifier = Modifier,
+    transformation: SurfaceTransformation? = null,
     content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(
@@ -442,6 +445,13 @@ fun UserChatBubble(
     val container = lerp(Wear.AccentSurface, MaterialTheme.colorScheme.secondaryContainer, 0.35f)
     Box(
         modifier = modifier
+            .then(
+                if (transformation != null) {
+                    Modifier.graphicsLayer { with(transformation) { applyContainerTransformation() } }
+                } else {
+                    Modifier
+                }
+            )
             .clip(shape)
             .background(color = container, shape = shape)
             .padding(
@@ -470,6 +480,7 @@ fun AgentSquareBlurBox(
     shockwaveProgress: Float = -1f,
     gridSpacingDp: Float = 16f,
     verticalPaddingDp: Float? = null,
+    transformation: SurfaceTransformation? = null,
     content: @Composable () -> Unit
 ) {
     val seam = 4.dp
@@ -491,19 +502,35 @@ fun AgentSquareBlurBox(
         0.5f
     )
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = containerColor,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        border = approvalBorder,
-        contentPadding = PaddingValues(
-            horizontal = ChatVisualMetrics.AgentCardHorizontalPaddingDp.dp,
-            vertical = (verticalPaddingDp ?: ChatVisualMetrics.AgentCardVerticalPaddingDp).dp
-        )
-    ) {
-        content()
+    val cardColors = CardDefaults.cardColors(
+        containerColor = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    )
+    val contentPadding = PaddingValues(
+        horizontal = ChatVisualMetrics.AgentCardHorizontalPaddingDp.dp,
+        vertical = (verticalPaddingDp ?: ChatVisualMetrics.AgentCardVerticalPaddingDp).dp
+    )
+
+    if (transformation != null) {
+        Card(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            colors = cardColors,
+            border = approvalBorder,
+            contentPadding = contentPadding,
+            transformation = transformation
+        ) {
+            content()
+        }
+    } else {
+        Card(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            colors = cardColors,
+            border = approvalBorder,
+            contentPadding = contentPadding
+        ) {
+            content()
+        }
     }
 }

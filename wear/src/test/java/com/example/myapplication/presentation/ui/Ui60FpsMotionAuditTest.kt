@@ -134,8 +134,12 @@ class Ui60FpsMotionAuditTest {
             listSource.contains("BlendMode.DstIn"),
         )
         assertTrue(
-            "ConversationList 必须接入 CircleFit / CrownFlare 双模曲线，体现手与表冠的选中微展",
-            listSource.contains("CircleFit") || listSource.contains("listScaleForMode"),
+            "ConversationList 必须使用 Google 官方 TransformingLazyColumn + SurfaceTransformation 滚动，停止卡片诡异缩放",
+            listSource.contains("TransformingLazyColumn") && listSource.contains("SurfaceTransformation"),
+        )
+        assertFalse(
+            "ConversationList 应移除自定义的 CircleFit / silkyEdgeFade 缩放，交给官方 Wear M3 滚动",
+            listSource.contains("CircleFit") || listSource.contains("silkyEdgeFade"),
         )
         assertFalse(
             "ChatScreen 应彻底移除干扰手势的 ScrollFollow 阅读镜头自动追焦逻辑",

@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
@@ -348,11 +349,13 @@ internal fun ApprovalFloatingLayer(
                             onDrawBehind { drawRect(brush = halo) }
                         }
                 )
+                val safeApprovalWidth = (LocalConfiguration.current.screenWidthDp * 0.80f)
+                    .coerceIn(148f, ApprovalTextWidth.value).dp
                 // 分带列：撑满文案带，但自己**不滚动** —— 滚动只发生在下面的内容带里。
                 Column(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(ApprovalTextWidth)
+                        .width(safeApprovalWidth)
                         // 塌缩只作用于文案：缩到工具胶囊尺度并下移，动画走完才退出审批态
                         .graphicsLayer {
                             scaleX = 1f - (1f - ApprovalCollapseScale) * collapse

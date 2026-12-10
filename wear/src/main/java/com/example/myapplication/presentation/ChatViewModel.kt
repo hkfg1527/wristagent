@@ -370,8 +370,12 @@ class ChatViewModel(
 
     // ======================== 审批 ========================
 
-    /** 审批挂起：状态先落地（浮层立刻出现），续体最后挂上，顺序与引擎回调一致。 */
+    /** 审批挂起：先安全清理旧续体防并发覆盖泄漏，再挂入新续体并绑定取消清理。 */
     private suspend fun awaitApprovalDecision(toolName: String, risk: RiskAssessment): Boolean {
+        val stale = pendingContinuation
+        pendingContinuation = null
+        stale?.let { if (it.isActive) it.resume(false) }
+
         _uiState.update {
             it.copy(
                 pendingApproval = PendingApproval(
@@ -386,6 +390,18 @@ class ChatViewModel(
         }
         return suspendCancellableCoroutine { continuation ->
             pendingContinuation = continuation
+            continuation.invokeOnCancellation {
+                if (pendingContinuation === continuation) {
+                    pendingContinuation = null
+                    _uiState.update {
+                        it.copy(
+                            isApprovalCollapsing = false,
+                            bottomBlockMode = BottomBlockMode.IDLE,
+                            pendingApproval = null
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -395,8 +411,6 @@ class ChatViewModel(
         _uiState.update { it.copy(isApprovalCollapsing = true) }
         workScope.launch {
             delay(approvalCollapseMs)
-            // 先摘掉本轮的状态与续体，最后才交回结论：resume 会就地继续引擎，
-            // 引擎可能立刻挂上第二次审批，晚一步清状态会把新审批连同它的续体一起抹掉。
             val answered = pendingContinuation
             pendingContinuation = null
             _uiState.update {
@@ -406,7 +420,9 @@ class ChatViewModel(
                     pendingApproval = null
                 )
             }
-            answered?.resume(true)
+            if (answered != null && answered.isActive) {
+                answered.resume(true)
+            }
         }
     }
 

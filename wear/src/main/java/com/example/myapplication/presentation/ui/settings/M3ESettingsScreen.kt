@@ -682,12 +682,12 @@ private fun resolveMonetColors(role: MonetTonalRole): Triple<Color, Color, Color
     )
     MonetTonalRole.SECONDARY -> Triple(
         MaterialTheme.colorScheme.secondaryContainer,
-        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.onSecondaryContainer,
         MaterialTheme.colorScheme.secondary,
     )
     MonetTonalRole.TERTIARY -> Triple(
         MaterialTheme.colorScheme.tertiaryContainer,
-        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.onTertiaryContainer,
         MaterialTheme.colorScheme.tertiary,
     )
 }

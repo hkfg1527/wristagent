@@ -13,6 +13,13 @@
 
 ## [未发布]
 
+### UI 全面重修与官方 M3 化（0.0.0.319）
+- **主屏官方滚动与安全边距**：`ConversationList` 移除自定义 `CircleFit` 缩放，改用 Google Wear 官方 `TransformingLazyColumn` + `SurfaceTransformation` 平滑滚屏；`TopClockBar` 增设顶部 `28dp` 柔光微遮罩避免时间与滚动文字重叠；`SettingsLayout` 为列表与表冠微展补充水平安全留白，消除 192dp 圆屏左右边缘与滚条重叠裁切。
+- **极简半透明语音键与无光晕纯色融球**：撤掉主屏重复的 `drawCurvedBottomHandle` 弧条，保留单一容器变形条；未唤醒主球放大为 `48dp` 极简半透明圆键、位置微降避开中屏正文，收起态变形为 `48×6dp` 微透明小条（`alpha=0.28f`，无刺眼纯白与青框）；彻底移除 AGSL `specularMix` 高光与主键 `OrbEdgeHighlight` 扫光，让液态融球展开/收回采用对称纯色融合与 `0.94..1.0` 连续交接。
+- **设置转场与徽标对比修复**：`SettingsContainerTransform` 在正向进入时清空过期目标尺寸并连续插值 `surfaceContainer`→`surfaceContainerHigh` 底色与单行标题收敛，消除小标题飞入终帧宽条跳变；`WearMaterialTheme` 与 `M3ESettingsScreen` 补全 `onSecondaryContainer`/`onTertiaryContainer` 配对令牌与容器亮度均衡。
+- **模型与会话抽屉重做**：彻底删除旧版手写嵌套菜单逻辑，改以 Google Wear Material 3 `Card`、`FilledTonalButton`、`Button` 与官方 `RadioButton` 列表重写 `SessionDrawer`。
+- **交互与后台加固**：`TextInputDialog` 改用可滚内容区+底部固定发送/取消操作栏防止 IME 弹出遮挡发送键；`ApprovalOverlay` 按屏宽 80%（`148..190dp`）收紧文案宽度；`ChatViewModel.awaitApprovalDecision` 修复并发续体覆盖与取消态清理；`ReplySpeaker` 增加冷启动待播缓存与 `@Volatile` 线程可见性保障。
+
 ### 圆屏两端不再被裁切、取消即时收尾、落盘原子化（0.0.0.318）
 - **圆屏安全区**：新增 `CircularSafeArea`，按行自身矩形与内切圆的几何关系求 `scaleX` 上限。实机量到 172dp 行在 384px 圆屏上未收时 x=20..363，四角距圆心 180.3px，距可见圆边只剩 11.7px —— 两端看起来就是被表壳切平。收边后居中行 345px→324px，四角压到 0.90R 以内（左右各留 16dp），两端圆角终于读得出是圆的。表冠横向微展（×1.05）仍生效，只是不能再把行推出圆外。
 - **取消即时收尾**：`AgentDispatcher` 取消分支原来在收尾代码之前就 `return`，于是点了停止之后思考胶囊仍挂着「思考中 · Ns」继续走秒、正文仍带流式光标。现在取消与正常结束共用 `finalizeStreamingVisuals()`：胶囊翻成「思考完成 · Ns」、正文摘掉流式光标，已经上屏的半截内容保留（用户看见过的字不凭空消失），但不写入对话历史。
