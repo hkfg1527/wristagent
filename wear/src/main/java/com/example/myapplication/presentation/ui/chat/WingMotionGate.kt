@@ -1,6 +1,8 @@
 package com.example.myapplication.presentation.ui.chat
 
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * 两翼开合弹道的**唯一放行闸**（纯函数，JVM 可单测）。
@@ -37,5 +39,38 @@ object WingMotionGate {
         val settledOnTarget = abs(leftProgress - nextTarget) <= epsilon &&
             abs(rightProgress - nextTarget) <= epsilon
         return !settledOnTarget
+    }
+
+    /**
+     * 两条翼**快到目标**的判定阈值：0.06 是 1..0 行程的 6%（约 3dp 位移）。
+     *
+     * 取这个值的理由：弹簧的尾段（最后 6%）肉眼已是"停住了"，此时取消重启，
+     * 起点与终点几乎重合 —— 屏上看到的就是"尾帧又跳两三次"。
+     */
+    const val ReverseSettleSlop = 0.06f
+
+    /**
+     * 反向请求的"尾段拦截"判定（纯函数）。
+     *
+     * [shouldLaunch] 已经挡掉「同向重复」与「已停稳」，但**反向恒放行**：于是 p 已到 0.99
+     * （展开马上就停）时来的"收起"会把这条弹道 cancel 掉、再从 0.99 重起，只重演尾帧。
+     * 规则：反向请求若落在"已经快落定"的那一小段，就让当前弹道走完再改道（返回 true）；
+     * 半程反向是用户真的改主意，仍然立刻改道（返回 false）。
+     */
+    fun shouldDeferToInFlight(
+        nextTarget: Float,
+        inFlightTarget: Float?,
+        leftProgress: Float,
+        rightProgress: Float,
+        settleSlop: Float = ReverseSettleSlop,
+        epsilon: Float = ProgressEpsilon,
+    ): Boolean {
+        if (inFlightTarget == null) return false
+        // 同向重复交给 shouldLaunch，不走"等待"这条路
+        if (abs(inFlightTarget - nextTarget) <= epsilon) return false
+        val nearSide = min(leftProgress, rightProgress)
+        val farSide = max(leftProgress, rightProgress)
+        return abs(nearSide - inFlightTarget) <= settleSlop &&
+            abs(farSide - inFlightTarget) <= settleSlop
     }
 }

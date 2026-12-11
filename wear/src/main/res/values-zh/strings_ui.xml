@@ -26,6 +26,17 @@
     <string name="ui_drawer_delete_confirm">删除该会话？</string>
     <string name="ui_drawer_delete_session">删除会话</string>
     <string name="ui_drawer_close">关闭</string>
+    <!-- 抽屉瘦身：Agent 快捷搬进二级页，快捷行与取值档位的文案全部资源化（与设置页同义的复用 settings_* 键）。 -->
+    <string name="ui_drawer_quick">Agent 快捷</string>
+    <string name="ui_drawer_subagent">子代理协同</string>
+    <string name="ui_drawer_sandbox_level">执行权限</string>
+    <string name="ui_drawer_sandbox_read_only">只读</string>
+    <string name="ui_drawer_sandbox_workspace">工作区</string>
+    <string name="ui_drawer_sandbox_full">全权限</string>
+    <string name="ui_drawer_tool_approval">工具审批</string>
+    <string name="ui_drawer_approval_always">全确认</string>
+    <string name="ui_drawer_approval_risky">仅高风险</string>
+    <string name="ui_drawer_approval_never">自动放行</string>
 
     <!-- 底栏交互块。 -->
     <string name="ui_bottom_stop">停止</string>

@@ -128,6 +128,14 @@ private val BottomBarBottomInset = WingContainerTransformMath.BottomInsetDp
 /** 底栏在 ChatScreen 里的可保存状态键：输入弹窗期间它整块退场，重挂载时靠这个键还原两翼展开态。 */
 private const val BottomBlockStateKey = "chat_bottom_block"
 
+/**
+ * 抽屉关闭后继续抑制右翼的时长（ms）。
+ *
+ * 关闭走 ElasticDisplacement(0.75/350)，实体卡片落定约 400ms；同一时间段里残影的
+ * wingGlyphAlpha 从 0 回到 1（正好是最亮的一刻）。取 420ms 覆盖它，避免收尾时两份图标同框。
+ */
+private const val DrawerCloseTailMs = 420L
+
 /** 主屏交互隔离契约：任何全屏模态或审批沉浸在场时，禁用主列表用户滚动。 */
 internal object ChatModalIsolation {
     fun isConversationScrollEnabled(
@@ -669,6 +677,20 @@ fun ChatScreen(
         val bottomBlockStates = rememberSaveableStateHolder()
         var dialogSteadyOpen by remember { mutableStateOf(false) }
         var dialogMorphActive by remember { mutableStateOf(false) }
+        // 抽屉形变期间真右翼必须让位：SessionDrawer 从右翼矩形起形变，自己画了一份"右翼残影"
+        // （wingGlyphAlpha = 1 − position），底栏右翼同时在场就是两份图标同框。
+        // SessionDrawer 不上报 phase，所以按"打开即抑制 + 关闭后补一个弹簧尾巴"处理：
+        // 关闭走 ElasticDisplacement(0.75/350)，落定约 400ms，而那段正是残影从 0 回到满不透明的时候。
+        var drawerMorphActive by remember { mutableStateOf(false) }
+        LaunchedEffect(state.isSessionDrawerOpen) {
+            if (state.isSessionDrawerOpen) {
+                drawerMorphActive = true
+                return@LaunchedEffect
+            }
+            if (!drawerMorphActive) return@LaunchedEffect
+            delay(DrawerCloseTailMs)
+            drawerMorphActive = false
+        }
         if (!dialogSteadyOpen) bottomBlockStates.SaveableStateProvider(BottomBlockStateKey) {
             BottomInteractiveBlock(
             // 形态只认派生值：底栏不会再被某个写者单独改出"半套"状态
@@ -726,11 +748,12 @@ fun ChatScreen(
             approvalTone = ApprovalTone.accentOf(
                 state.pendingApproval?.risk?.aiRiskLevel ?: RiskLevel.MEDIUM
             ),
-            collapsed = bottomBarMode == BottomBarMode.Collapsed,
             collapseProgress = collapseProgress.value,
             onOrbPressChange = { isOrbPressed = it },
             onCollapsedStripTap = { reportBottomBarEvent(BottomBarEvent.StripTap) },
             suppressLeftWing = state.draft.isOpen || dialogMorphActive,
+            // 右翼与左翼同一条规矩：抽屉打开或形变中，这颗翼由浮层代管
+            suppressRightWing = state.isSessionDrawerOpen || drawerMorphActive,
             )
         }
 

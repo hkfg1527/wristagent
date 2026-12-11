@@ -95,12 +95,15 @@ object WingContainerTransformMath {
     }
 
     /**
-     * 容器圆角从翼圆 22dp 连续长到卡片 24dp（Wear.Radius.Card）。
+     * 容器圆角从翼圆半径连续长到 [endRadius]（默认卡片圆角 Wear.Radius.Card 24dp）。
+     *
+     * 左翼文字输入卡的落定圆角要吃官方 CornerLarge 26dp（见 MultimodalDialogShape），
+     * 由调用方显式传 [endRadius]；默认 24dp 保持既有翼形变语义不变。
      * 属尺寸通道：scaleSafe 必不过冲，但这里仍按 0..1 夹取保证纯函数自洽。
      */
-    fun arcRadiusDp(sizeProgress: Float): Dp {
+    fun arcRadiusDp(sizeProgress: Float, endRadius: Dp = Wear.Radius.Card): Dp {
         val p = sizeProgress.coerceIn(0f, 1f)
-        return StartArcRadiusDp + (Wear.Radius.Card - StartArcRadiusDp) * p
+        return StartArcRadiusDp + (endRadius - StartArcRadiusDp) * p
     }
 
     /**

@@ -11,8 +11,12 @@ import org.junit.Test
  * 这几条编译期都不报错 —— 抽屉退回 ScalingLazyColumn 或自绘描边胶囊没人会发现，
  * 直到下一张真机截图把它们当成设计稿。所以在这里扫真实源文件钉死：
  * 容器必须走 SettingsScreenScaffold + TransformingLazyColumn 同族骨架；
- * 自绘 ModelChip 必须退场，模型选中态必须由共享映射纯函数（selectedChoiceIndex）
- * 算出下标后交给 M3E 选项行的 selected 语义；列表行保持 48dp 下限（R3 红线）。
+ * 行必须复用设置页的行原语（不另立一套高度/形状）；
+ * 模型选中态必须由共享映射纯函数（selectedChoiceIndex）算出下标后交给设置页选项行的 selected 语义。
+ *
+ * 本轮变更原因：抽屉原来的"官方 FilledTonalButton + 官方 RadioButton"两套控件与设置页的行语言分叉
+ * （形状 24dp 对胶囊、选中态圆点对打勾、行高 42/36/44 对 56）。设计口径统一到设置页后，
+ * 这三条实现细节断言换成"必须落在设置行原语上"，守护的对象从"用了哪个官方组件"变成"只有一套行"。
  */
 class SessionDrawerM3EGuardTest {
 
@@ -35,7 +39,7 @@ class SessionDrawerM3EGuardTest {
     }
 
     @Test
-    fun modelChipsAreGoneAndSelectionIsSemantic() {
+    fun modelSelectionStaysSemanticAndShared() {
         val code = drawerCode()
         assertFalse("自绘描边 ModelChip 必须退场", code.contains("ModelChip"))
         assertTrue(
@@ -53,36 +57,36 @@ class SessionDrawerM3EGuardTest {
     }
 
     @Test
-    fun drawerRowsKeepThe48dpFloor() {
+    fun drawerRowsOnlyUseTheSettingsRowPrimitives() {
         val code = drawerCode()
-        assertTrue(
-            "会话行下限必须是 SettingsLayout.RowMinHeight（48dp，R3 红线），不许回到 44dp 行高",
-            code.contains("heightIn(min = SettingsLayout.RowMinHeight)"),
+        assertTrue("入口/会话/值循环行必须是设置页导航行", code.contains("SettingsNavRow("))
+        assertTrue("开关行必须是设置页开关行", code.contains("SettingsToggleRow("))
+        assertTrue("当前模型必须是设置页信息行", code.contains("SettingsInfoRow("))
+        assertFalse(
+            "行高只许由设置页行原语兜（56dp 来自 SettingsLayout/SettingsType），抽屉不得自己传 minHeightOverride",
+            code.contains("minHeightOverride"),
         )
+        assertFalse("自绘按钮卡必须退场", code.contains("FilledTonalButton("))
     }
 
     @Test
-    fun modelSwitcherUsesOfficialM3EButtonTriggerAndFlyOutList() {
+    fun modelSwitcherUsesOfficialM3EMotionAndTheSharedOptionRow() {
         val code = drawerCode()
         assertTrue(
             "抽屉必须接入 WearMaterialTheme 以获取官方 MotionScheme.expressive() 与莫奈动态色",
             code.contains("WearMaterialTheme"),
         )
         assertTrue(
-            "模型切换入口必须是官方 FilledTonalButton，显示当前模型且点按展开",
-            code.contains("FilledTonalButton("),
-        )
-        assertTrue(
-            "模型列表必须由折叠态门控按需生成（点按钮后全部模型才进入组合）",
-            code.contains("if (modelsExpanded"),
+            "模型列表必须由设置页选项行发射（选中打勾），不再用官方 RadioButton 的圆点",
+            code.contains("choiceRows(") && !code.contains("useRadioButton = true"),
         )
         assertTrue(
             "动态生成与下移让位必须使用 TransformingLazyColumn 官方 animateItem API",
             code.contains("animateItem("),
         )
-        assertTrue(
-            "模型单选行必须使用官方 Wear M3 RadioButton",
-            code.contains("useRadioButton = true"),
+        assertFalse(
+            "折叠态门控是旧的自绘触发条结构，模型候选现在直接列在同一页",
+            code.contains("modelsExpanded"),
         )
     }
 
@@ -90,7 +94,7 @@ class SessionDrawerM3EGuardTest {
     private fun drawerCode(): String =
         readProjectFile(DrawerPath)
             .replace(Regex("/\\*[\\s\\S]*?\\*/"), " ")
-            .replace(Regex("//[^\n]*"), " ")
+            .replace(Regex("//[^\\n]*"), " ")
 
     private companion object {
         const val DrawerPath =

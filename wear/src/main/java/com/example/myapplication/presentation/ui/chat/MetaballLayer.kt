@@ -56,6 +56,13 @@ half4 main(float2 fragCoord) {
     dField = smin(dField, dBeads, uSmoothK * 0.78);
 
     float alpha = smoothstep(1.0, -1.0, dField);
+    // 翼体只有 Compose 实心翼一个绘制者：翼盘内部一律不画，只保留盘外的液桥与液滴。
+    // 旧实现把翼盘也画一遍（白、近满不透明），收回时又被强制常亮 —— 就是"同时出现两套翼"。
+    // 翼盘仍参与 smin 融合场，所以颈部还是从主球拉到翼边的同一条液态连接。
+    float wingBody = smoothstep(1.0, -1.0, dWings);
+    float orbBody = smoothstep(1.0, -1.0, dOrb);
+    // 主球盘内的部分不裁：两翼刚起飞时翼盘与主球大面积重叠，裁掉会在球心咬出一个洞
+    alpha *= 1.0 - wingBody * (1.0 - orbBody);
     if (alpha <= 0.004) return half4(0.0);
 
     float wingWeight = smoothstep(-uSmoothK * 0.12, uSmoothK * 0.36, dOrb - dWings);
@@ -116,14 +123,18 @@ internal fun MetaballLayer(
             val beadInFlight = (leftBead > 0.005f && leftBead < 0.992f) ||
                 (rightBead > 0.005f && rightBead < 0.992f)
             val isCollapsingNow = collapsing()
-            val wingDissolve = if (isCollapsingNow) 1f else 1f - smoothStep(0.94f, 1f, settledProgress)
+            // 收回时不再把翼面强制常亮：那会让"正在淡入的实心翼"与"满不透明的液态翼"同框重复。
+            // 溶解曲线只认进度，展开与收回同一条（翼体本身已由实心翼独占绘制）。
+            val wingDissolve = 1f - smoothStep(0.94f, 1f, settledProgress)
             val beadTailAlpha = if (!isCollapsingNow && beadInFlight) {
                 1f - smoothStep(0.84f, 0.995f, maxBead)
             } else {
                 0f
             }
             val dissolve = maxOf(wingDissolve, beadTailAlpha)
-            val liveWingColor = lerp(wingColor, settledWingColor, smoothStep(0.65f, 0.96f, settledProgress))
+            // 色调交接收敛到 WingLiquidMotion.wingToneMix：实心翼用同一条曲线，
+            // 两处若各写一个 smoothstep，翼面中途就会与液桥"半白半灰"地撞色。
+            val liveWingColor = lerp(wingColor, settledWingColor, WingLiquidMotion.wingToneMix(settledProgress))
             shaderState.setFloatUniform("uOrb", snapshot.orb.x, snapshot.orb.y, snapshot.orb.radius)
             shaderState.setFloatUniform("uWingL", snapshot.leftWing.x, snapshot.leftWing.y, snapshot.leftWing.radius)
             shaderState.setFloatUniform("uWingR", snapshot.rightWing.x, snapshot.rightWing.y, snapshot.rightWing.radius)
@@ -176,6 +187,15 @@ internal object WingLiquidMotion {
 
     fun surfaceAlpha(progress: Float): Float = smoothstep(0.94f, 1f, progress)
 
+    /**
+     * 翼面配色从"飞行中的亮白"过渡到"落定后的深面"的混合比例（0 = 亮白，1 = 深面）。
+     *
+     * 实心翼（BottomInteractiveBlock.WingSurface）与液桥层（本文件的 liveWingColor）读**同一条**曲线：
+     * 旧实现里这条插值只属于 shader，实心翼另走一条 alpha 交叉淡化，两条曲线互相看不见，
+     * 于是任何一侧的阈值一改，翼面就与颈部撞色。
+     */
+    fun wingToneMix(progress: Float): Float = smoothstep(WING_TONE_SETTLE_START, WING_TONE_SETTLE_END, progress)
+
     fun iconAlpha(progress: Float): Float = smoothstep(0.62f, 0.80f, progress)
 
     /** 主球实心面：飞行中降到 0.14，落定与收起时回到 1。 */
@@ -190,6 +210,10 @@ internal object WingLiquidMotion {
         return t * t * (3f - 2f * t)
     }
 }
+
+/** 翼面色调交接区间：与旧 shader 一致（0.65 → 0.96），抽出来是为了让实心翼读同一条曲线。 */
+private const val WING_TONE_SETTLE_START = 0.65f
+private const val WING_TONE_SETTLE_END = 0.96f
 
 /** 文件级 smoothstep：绘制阶段算"液面溶解"用。 */
 private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {

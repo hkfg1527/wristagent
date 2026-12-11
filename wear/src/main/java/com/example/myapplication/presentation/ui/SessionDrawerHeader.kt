@@ -2,80 +2,83 @@ package com.example.myapplication.presentation.ui
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.presentation.ui.chat.WingMenuTransformMath
+import com.example.myapplication.presentation.ui.settings.SettingsType
 import com.example.myapplication.presentation.ui.theme.Wear
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.sqrt
 
 /**
- * 会话抽屉标题的排版判据（纯运算，不碰 Compose）。
+ * 抽屉标题栏的排版判据（纯运算，不碰 Compose）。
  *
- * 为什么要有这个：抽屉标题行固定让出 44dp 关闭键 + 8dp 间距 + 左右各 12dp，
- * 192dp 屏上留给标题的只有 116dp。`titleMedium`(16sp) 下「模型与会话管理」需要约 112dp
- * 的纯字宽，再加上字距与省略号就直接被截成「模型与会…」（Pixel Watch 2 实测）。
- * 240dp 屏有 164dp 可用，16sp 完好，所以只在窄屏降一档到 `titleSmall`(14sp)：
- * 7 个中文字降到约 98dp，17 字符英文降到约 109dp，都进得去。
+ * 字号只有一个来源：[SettingsType]（设置页窄屏 13.5sp / 宽屏 15.5sp）。旧实现把字号钉成
+ * 14/16sp 两档，又给子页单开 12sp 第三档 —— 同一个标题在两页上大小不同，且 192dp 真表上
+ * 左侧标题中心偏离屏心 31dp（居中的其实是"剩余宽度"，不是屏宽）。
+ *
+ * 居中靠结构而不是靠对齐方式：标题的可排版宽度恒等于「屏宽 − 左右各一颗 44dp 触控键」，
+ * 两颗键各自让出等宽的一道之后，"在剩余宽度里居中"与"在整屏宽度里居中"是同一件事，
+ * 标题也不会压到键的矩形上。192dp 上「模型与会话管理」7 个汉字 × 13.5sp ≈ 94.5dp，
+ * 进 104dp 的带里还余 9.5dp —— 不需要缩小字号也能整条显示。
  */
 object SessionDrawerHeader {
 
-    /**
-     * 低于这个宽度（dp）就降一档字号。
-     *
-     * 实测两档都不够用 16sp：
-     * - 192dp 真表：可用 116dp，「模型与会话管理」16sp 就截成「模型与会…」；
-     * - 240dp 模拟器：可用约 146dp，「Models & Sessions」16sp 实测约 148dp，同样截成「Models & Sessio…」
-     *   （`.dsh-shots/r3-emu-drawer3.png`）。
-     * 所以 250dp 以下统一 14sp：中文约 98dp、英文约 129dp，两档都进得去。
-     */
-    const val CompactScreenWidthDp = 250f
+    /** 标题行高度：与一颗 44dp 触控键同高，键与标题共用同一条垂直中心线。 */
+    val HeaderHeightDp: Dp = Wear.Size.Touch
 
-    /** 标题字号：窄屏 14sp，其余 16sp（= MaterialTheme titleMedium 的默认值）。 */
+    /**
+     * 标题左右留白：各让出一颗 44dp 触控键。
+     *
+     * 为什么正好是触控键宽：右侧永远有一颗关闭键，子页左侧还有返回键；把标题收窄到
+     * 「两颗键之间」之后，居中与不压键是同一条约束的两个结果，不必再为子页单独算一套内边距。
+     */
+    val TitleSideInsetDp: Dp = Wear.Size.Touch
+
+    /** 窄屏顶距：抽屉首行与圆屏上缘之间的呼吸（沿用旧紧凑档）。 */
+    val CompactTopPaddingDp: Dp = 6.dp
+
+    /** 宽屏顶距：旧舒适档。 */
+    val WideTopPaddingDp: Dp = 12.dp
+
+    /** 键中心到圆边必须留出的余量：贴边会让图标落在圆外。 */
+    private const val CircleMarginDp = 4f
+
+    private fun isCompact(screenWidthDp: Float): Boolean =
+        screenWidthDp > 0f && screenWidthDp < WingMenuTransformMath.CompactPageWidthThreshold
+
+    /** 标题行上方的留白：窄屏 6dp、其余 12dp。 */
+    fun topPaddingDp(screenWidthDp: Float): Dp =
+        if (isCompact(screenWidthDp)) CompactTopPaddingDp else WideTopPaddingDp
+
+    /** 标题字号：直接取设置页档位，抽屉不再持有自己的数字。 */
     fun titleFontSizeSp(screenWidthDp: Float): Float =
-        if (screenWidthDp > 0f && screenWidthDp < CompactScreenWidthDp) 14f else 16f
+        SettingsType.forWidth(screenWidthDp).titleSp
+
+    /** 标题行高：同上（窄屏 17sp / 宽屏 20sp）。 */
+    fun titleLineHeightSp(screenWidthDp: Float): Float =
+        SettingsType.forWidth(screenWidthDp).titleLineHeightSp
+
+    /** 标题可排版宽度 = 屏宽 − 左右各一颗 44dp 触控键。 */
+    fun titleAvailableWidthDp(screenWidthDp: Float): Float =
+        screenWidthDp - 2f * TitleSideInsetDp.value
 
     /**
-     * 子页标题的窄屏阈值。
+     * 44dp 触控键的水平内缩。
      *
-     * 为什么单独一档：子页头部比根级多一颗 44dp 返回键，192dp 真表排完
-     * 「返回 44 + 间距 + 标题 + 间距 + 关闭 44 + 左右内边距」后只给标题剩 64dp，
-     * 14sp 的「会话管理」在真机字体缩放下被截成「会话…」（Pixel Watch 2 实测）。
-     * 所以 210dp 以下：内边距收到 4dp、间距收到 6dp、字号降到 12sp，标题拿到 84dp 且左对齐紧跟返回键。
+     * 圆屏的右上角在圆外：键的热区可以贴住标题行，图标却必须留在圆内，否则真机上根本看不见
+     * （240dp 圆屏按 12dp 内缩算，图标中心离圆心 121.6dp > 半径 120dp）。这里按圆边几何反解：
+     * 键中心到圆心保留 [CircleMarginDp] 余量，再向上取整到整 dp。
+     * 结果：192dp → 13dp，240dp → 21dp。
      */
-    const val NarrowPageWidthDp = 210f
-
-    private fun isNarrow(screenWidthDp: Float): Boolean =
-        screenWidthDp > 0f && screenWidthDp < NarrowPageWidthDp
-
-    /** 子页标题字号：窄屏 12sp（4 个汉字约 48dp，84dp 里放得下），其余沿用根级档。 */
-    fun subPageTitleFontSizeSp(screenWidthDp: Float): Float =
-        if (isNarrow(screenWidthDp)) 12f else titleFontSizeSp(screenWidthDp)
-
-    /**
-     * 根级标题行左内边距：16dp。
-     *
-     * 根级没有返回键，之前沿用子页的 4dp，标题 x 只有 8px —— 384px 圆屏的黑边压在字形上
-     * （A1 真机证据：标题 bounds [8,33][276,79]，左侧被卡片压住）。16dp 下 x=32px，离开圆边。
-     */
-    val RootHorizontalPadding: Dp = 16.dp
-
-    /**
-     * 标题行左右内边距：根级 16dp；子页窄屏 4dp（给返回键+标题挤出空间），其余 12dp。
-     *
-     * @param showBack 是否渲染返回键：根级传 false 走 [RootHorizontalPadding]。
-     */
-    fun headerHorizontalPaddingDp(screenWidthDp: Float, showBack: Boolean = true): Dp =
-        if (!showBack) RootHorizontalPadding
-        else if (isNarrow(screenWidthDp)) 4.dp else Wear.Space.Md
-
-    /** 标题行子项间距：窄屏 6dp，其余 8dp。 */
-    fun headerItemSpacingDp(screenWidthDp: Float): Dp =
-        if (isNarrow(screenWidthDp)) 6.dp else Wear.Space.Sm
-
-    /**
-     * 子页标题的可排版宽度：屏宽 − 左右内边距 − 返回键 − 关闭键 − 两段间距。
-     *
-     * 192dp 下 = 192 − 8 − 44 − 44 − 12 = 84dp；「会话管理」12sp 约 48dp，留 36dp 余量。
-     */
-    fun subPageTitleMaxWidthDp(screenWidthDp: Float): Float =
-        screenWidthDp -
-            2f * headerHorizontalPaddingDp(screenWidthDp).value -
-            2f * Wear.Size.Touch.value -
-            2f * headerItemSpacingDp(screenWidthDp).value
+    fun keyInsetDp(screenWidthDp: Float): Dp {
+        if (screenWidthDp <= 0f) return Wear.Space.Sm
+        val radius = screenWidthDp / 2f
+        val keyRadius = Wear.Size.Touch.value / 2f
+        val headerCenterY = topPaddingDp(screenWidthDp).value + keyRadius
+        val dy = headerCenterY - radius
+        val limit = radius - CircleMarginDp
+        val maxDx = sqrt(max(0f, limit * limit - dy * dy))
+        val inset = radius - maxDx - keyRadius
+        return ceil(inset).coerceAtLeast(0f).dp
+    }
 }

@@ -11,6 +11,7 @@ import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,6 +58,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -78,12 +81,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.OutlinedButton
@@ -261,7 +266,7 @@ internal fun TextInputDialog(
                 Box(
                     modifier = Modifier.graphicsLayer {
                         val morph = currentMorph()
-                        val cornerRadius = WingContainerTransformMath.arcRadiusDp(sizeProgress.value)
+                        val cornerRadius = MultimodalDialogShape.cardCornerRadiusDp(sizeProgress.value)
                         shape = RoundedCornerShape(cornerRadius)
                         clip = true
                         scaleX = morph.scaleX
@@ -279,7 +284,7 @@ internal fun TextInputDialog(
                                 val morph = currentMorph()
                                 val surfaceAlpha = (sizeProgress.value / 0.18f).coerceIn(0f, 1f)
                                 drawRect(cardColor.copy(alpha = surfaceAlpha))
-                                val cornerPx = WingContainerTransformMath.arcRadiusDp(sizeProgress.value).toPx()
+                                val cornerPx = MultimodalDialogShape.cardCornerRadiusDp(sizeProgress.value).toPx()
                                 drawRoundRect(
                                     color = Wear.Palette.Border.copy(alpha = morph.borderAlpha),
                                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx, cornerPx),
@@ -359,7 +364,7 @@ internal fun TextInputDialog(
                                             min = layoutSpec.inputMinHeightDp.dp,
                                             max = layoutSpec.inputMaxHeightDp.dp
                                         )
-                                        .clip(RoundedCornerShape(Wear.Radius.Control))
+                                        .clip(RoundedCornerShape(MultimodalDialogShape.InputCornerRadiusDp))
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                         .padding(horizontal = Wear.Space.Md, vertical = if (isCompactLayout || hasAttachments) 5.dp else 8.dp)
                                 )
@@ -439,6 +444,11 @@ internal fun TextInputDialog(
                                 ButtonDefaults.ContentPadding
                             }
 
+                            // 两颗主按钮的配色只走 MultimodalDialogButtonColors（纯决策层，判据有单测钉住）
+                            val cancelPalette = MultimodalDialogButtonColors.cancel(MaterialTheme.colorScheme)
+                            val submitPalette = MultimodalDialogButtonColors.submit(MaterialTheme.colorScheme)
+                            val submitEnabled = draft.text.isNotBlank() || draft.attachedImages.isNotEmpty()
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(Wear.Space.Xs),
@@ -446,6 +456,19 @@ internal fun TextInputDialog(
                             ) {
                                 OutlinedButton(
                                     onClick = { closeWithSnapshot(onCancel) },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = cancelPalette.content,
+                                        disabledContentColor = cancelPalette.disabledContent,
+                                    ).copy(
+                                        containerColor = cancelPalette.container,
+                                        disabledContainerColor = cancelPalette.disabledContainer,
+                                    ),
+                                    border = ButtonDefaults.outlinedButtonBorder(
+                                        enabled = true,
+                                        borderColor = cancelPalette.border ?: Color.Transparent,
+                                        disabledBorderColor = cancelPalette.disabledBorder ?: Color.Transparent,
+                                        borderWidth = cancelPalette.borderWidthDp.dp,
+                                    ),
                                     contentPadding = buttonContentPadding,
                                     modifier = Modifier
                                         .weight(1f)
@@ -453,12 +476,27 @@ internal fun TextInputDialog(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.wearchat_dialog_cancel),
+                                        // 官方单槽按钮的内容行是 Arrangement.Start（1.7.1 字节码实证），文字默认靠左
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1
                                     )
                                 }
                                 Button(
                                     onClick = { closeWithSnapshot(onSubmit) },
-                                    enabled = draft.text.isNotBlank() || draft.attachedImages.isNotEmpty(),
+                                    enabled = submitEnabled,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = submitPalette.container,
+                                        contentColor = submitPalette.content,
+                                        disabledContainerColor = submitPalette.disabledContainer,
+                                        disabledContentColor = submitPalette.disabledContent,
+                                    ),
+                                    // 可用态是实心 primary，不描边；禁用态填充对卡面只有约 1.4:1，靠描边读出边界
+                                    border = if (submitEnabled) {
+                                        null
+                                    } else {
+                                        BorderStroke(submitPalette.borderWidthDp.dp, submitPalette.disabledBorder ?: Color.Transparent)
+                                    },
                                     contentPadding = buttonContentPadding,
                                     modifier = Modifier
                                         .weight(1f)
@@ -466,6 +504,8 @@ internal fun TextInputDialog(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.wearchat_dialog_send),
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1
                                     )
                                 }
@@ -647,9 +687,10 @@ internal object MultimodalDialogLayoutPolicy {
         }
 
         val remainingForInput = (availableCardHeightDp - nonInput).coerceAtLeast(0f)
-        val normalMin = WingDialogCardMetrics.MinInputRowHeightDp.value
-        val inputMin = remainingForInput.coerceIn(minUsableInput, if (isCompact) 36f else normalMin)
-        val inputMax = (if (isCompact) 64f else 120f).coerceAtLeast(inputMin)
+        // 输入框吃满卡内剩余高度：旧实现把下界锁在 36dp，于是「选图行」与「发送/取消行」之间
+        // 堆出 37.6dp 空白（192dp 卡实测）。留 0.01dp 浮点余量，避免 min + nonInput 溢出卡片。
+        val inputMin = (remainingForInput - 0.01f).coerceAtLeast(minUsableInput)
+        val inputMax = remainingForInput.coerceAtLeast(inputMin)
         return MultimodalDialogLayoutSpec(
             inputMinHeightDp = inputMin,
             inputMaxHeightDp = inputMax,
@@ -659,6 +700,107 @@ internal object MultimodalDialogLayoutPolicy {
             fitsWithoutClipping = nonInput + inputMin <= availableCardHeightDp + 0.01f,
         )
     }
+}
+
+/** WCAG 2.1 相对对比度（L1 + 0.05）/（L2 + 0.05），配色决策的可计算判据。 */
+internal fun colorContrastRatio(foreground: Color, background: Color): Float {
+    val a = foreground.luminance() + 0.05f
+    val b = background.luminance() + 0.05f
+    return if (a > b) a / b else b / a
+}
+
+/**
+ * 文字输入卡的圆角档（官方 1.7.1 阶梯 4 / 8 / 18 / 26 / 36，javap ShapeTokens 实证）。
+ *
+ * 卡片 26（官方 CornerLarge）、输入框 18（官方 CornerMedium）、缩略图 8（官方 CornerSmall）。
+ */
+internal object MultimodalDialogShape {
+
+    /** 卡片落定圆角（官方 CornerLarge）。 */
+    val CardCornerRadiusDp: Dp = 26.dp
+
+    /** 输入框圆角（官方 CornerMedium）。 */
+    val InputCornerRadiusDp: Dp = 18.dp
+
+    /** 附件缩略图圆角（官方 CornerSmall，保持不变）。 */
+    val ThumbnailCornerRadiusDp: Dp = 8.dp
+
+    /**
+     * 形变期卡片圆角：翼圆半径 17dp → [CardCornerRadiusDp]。
+     *
+     * 只走尺寸通道（scaleSafe 必不过冲），这里仍按 0..1 夹取保证纯函数自洽。
+     */
+    fun cardCornerRadiusDp(sizeProgress: Float): Dp =
+        WingContainerTransformMath.arcRadiusDp(sizeProgress, endRadius = CardCornerRadiusDp)
+}
+
+/**
+ * 一颗按钮的四个状态色 + 描边色（纯数据，JVM 可单测）。
+ *
+ * [disabledBorder] 只用于禁用态：填充色对卡面通常不足 1.5:1，没有描边就读不出按钮边界。
+ */
+internal data class MultimodalButtonPalette(
+    val container: Color,
+    val content: Color,
+    val disabledContainer: Color,
+    val disabledContent: Color,
+    val border: Color?,
+    val disabledBorder: Color?,
+    val borderWidthDp: Float,
+)
+
+/**
+ * 两颗主按钮（取消 / 发送）的配色决策：只吃官方色板角色，绝不硬编码颜色。
+ *
+ * 判据由 MultimodalDialogStyleTest 钉住（WCAG 2.1 相对对比度，四档强调色一起验）：
+ * 发送键禁用态「字对底 / 底对 primary / 描边对卡面」与取消键「描边对卡面」都 ≥ 3:1。
+ * 实测（monetSchemeOf 回退面，四档强调色）：禁用字对底 3.52~3.97:1、禁用底对 primary 4.31~6.60:1、
+ * 描边对卡面 3.38~3.81:1；改动前是官方缺省档，字对底 2.68~2.94:1、outline 描边 1.11~1.34:1。
+ */
+internal object MultimodalDialogButtonColors {
+
+    /** 禁用态填充：onSurface@12% 叠卡面（官方缺省档；对卡面只有约 1.4:1，所以必须配描边）。 */
+    const val DisabledFillAlpha = 0.12f
+
+    /** 禁用态文字：onSurface@50% 叠禁用底（官方缺省 38% 只有 2.68~2.94:1，过不了 3:1）。 */
+    const val DisabledContentAlpha = 0.5f
+
+    /** 禁用/次要档描边：onSurfaceVariant@65% 叠卡面；降到 0.6 时薄荷档只剩 3.10:1。 */
+    const val EdgeAlpha = 0.65f
+
+    /** 描边宽度。 */
+    const val BorderWidthDp = 1f
+
+    fun submit(scheme: ColorScheme): MultimodalButtonPalette {
+        val card = scheme.surfaceContainer
+        val disabledContainer = scheme.onSurface.copy(alpha = DisabledFillAlpha).compositeOver(card)
+        return MultimodalButtonPalette(
+            container = scheme.primary,
+            content = scheme.onPrimary,
+            disabledContainer = disabledContainer,
+            disabledContent = scheme.onSurface.copy(alpha = DisabledContentAlpha).compositeOver(disabledContainer),
+            border = null,
+            disabledBorder = edgeOver(scheme),
+            borderWidthDp = BorderWidthDp,
+        )
+    }
+
+    fun cancel(scheme: ColorScheme): MultimodalButtonPalette {
+        val edge = edgeOver(scheme)
+        return MultimodalButtonPalette(
+            container = scheme.surfaceContainer,
+            content = scheme.onSurface,
+            disabledContainer = scheme.surfaceContainer,
+            disabledContent = scheme.onSurfaceVariant,
+            border = edge,
+            disabledBorder = edge,
+            borderWidthDp = BorderWidthDp,
+        )
+    }
+
+    /** 描边色：次要文字角色按 [EdgeAlpha] 叠到卡面上，只由色板角色推导。 */
+    private fun edgeOver(scheme: ColorScheme): Color =
+        scheme.onSurfaceVariant.copy(alpha = EdgeAlpha).compositeOver(scheme.surfaceContainer)
 }
 
 /**

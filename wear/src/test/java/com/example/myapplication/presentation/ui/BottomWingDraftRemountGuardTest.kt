@@ -96,8 +96,11 @@ class BottomWingDraftRemountGuardTest {
             "卡片高必须来自 WingDialogCardMetrics.cardHeightDp（官方 10% 垂直边距比例）",
             dialog.contains("WingDialogCardMetrics.cardHeightDp")
         )
-        assertTrue(
-            "输入行最小行高必须走 48dp 硬约束令牌",
+        // 旧断言是「输入行最小行高必须走 48dp 硬约束令牌」。那条 48dp 封顶正是把 37.6dp 空白
+        // 堆在卡片中间的根因（192dp 卡实测），已随布局契约改为「输入框吃满卡内剩余高度」而移除；
+        // 新契约由 MultimodalDialogLayoutPolicyTest 钉住。这里改为守护它不许回来。
+        assertFalse(
+            "输入行高度不许再被 48dp 令牌封顶（否则卡片中间又会堆出空白）",
             dialog.contains("WingDialogCardMetrics.MinInputRowHeightDp")
         )
     }
