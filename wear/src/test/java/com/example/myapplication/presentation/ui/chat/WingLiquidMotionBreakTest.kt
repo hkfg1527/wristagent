@@ -16,7 +16,9 @@ import kotlin.math.sqrt
  *  - spatial 弹簧（0.70~0.80）会过冲；effects / standard 弹簧阻尼 = 1.0，完全无回弹；
  *  - 驱动"断开"的量就是两球距离（= 两翼进度 × 翼心偏移），一旦过冲，颈部就会反复形成 / 断开。
  * 所以这里用**生产规格本身**做 60fps 解析仿真（与 Compose SpringSpec 同解），钉死：
- * 距离序列单调不回升、不过冲；中途反向改道也不许越过落点；受击只许单峰。
+ * 距离序列单调不回升、不过冲；中途反向改道也不许越过落点。
+ * 主球"受击微弹"通道（orbImpact / impactScale）已整体删除：真机上它就是收尾那一"弹"，
+ * 新手规则由 MetaballLayerAlphaTest 与 Ui60FpsMotionAuditTest 的收尾断言钉住。
  */
 class WingLiquidMotionBreakTest {
 
@@ -106,32 +108,6 @@ class WingLiquidMotionBreakTest {
             WingLiquidMotion.clampedInitialVelocity(1f, 1f, 5f, stiffness),
             0f,
         )
-    }
-
-    @Test
-    fun theImpactSwellIsOneBumpWithoutRebound() {
-        var peak = 1f
-        var peakT = 0f
-        var t = 0f
-        while (t <= 1f) {
-            val scale = WingLiquidMotion.impactScale(t)
-            assertTrue("受击不许压到静息以下（那是回弹）：t=" + t + " scale=" + scale, scale >= 1f - 1e-4f)
-            if (scale > peak) {
-                peak = scale
-                peakT = t
-            }
-            t += 0.005f
-        }
-        assertTrue("受击仍要有一次可见的外扩（3%~8%）：峰值 " + peak, peak in 1.03f..1.08f)
-        var previous = peak
-        t = peakT
-        while (t <= 1f) {
-            val scale = WingLiquidMotion.impactScale(t)
-            assertTrue("峰值之后必须单调收稳，不许第二拍：t=" + t + " scale=" + scale, scale <= previous + 1e-4f)
-            previous = scale
-            t += 0.005f
-        }
-        assertEquals("受击结束必须回到静息", 1f, WingLiquidMotion.impactScale(1f), 0.01f)
     }
 
     private fun assertMonotonic(values: List<Float>, rising: Boolean, label: String) {

@@ -76,6 +76,9 @@ half4 main(float2 fragCoord) {
 @Composable
 internal fun MetaballLayer(
     orbBaseRadiusPx: Float,
+    // 主球半径的收起倍率（0..1）：收展动画是 Animatable，只在**绘制阶段**读它，
+    // 组合期读一次就等于整块每帧重组（真机"展开/收起有点小卡"的主因之一）。
+    orbRadiusScale: () -> Float = { 1f },
     wingBaseRadiusPx: Float,
     wingMaxOffsetPx: Float,
     leftProgress: () -> Float,
@@ -104,7 +107,7 @@ internal fun MetaballLayer(
         val snapshot = MetaballFieldMath.evaluate(
             centerX = size.width / 2f,
             centerY = size.height / 2f,
-            orbBaseRadiusPx = orbBaseRadiusPx,
+            orbBaseRadiusPx = orbBaseRadiusPx * orbRadiusScale(),
             wingBaseRadiusPx = wingBaseRadiusPx,
             wingMaxOffsetPx = wingMaxOffsetPx,
             leftProgress = leftProgress(),
@@ -127,13 +130,15 @@ internal fun MetaballLayer(
             val isCollapsingNow = collapsing()
             // 收回时不再把翼面强制常亮：那会让"正在淡入的实心翼"与"满不透明的液态翼"同框重复。
             // 溶解曲线只认进度，展开与收回同一条（翼体本身已由实心翼独占绘制）。
-            val wingDissolve = 1f - smoothStep(0.94f, 1f, settledProgress)
+            // 收尾不再靠几何硬收：收起末段整层亮度压到 0，让两翼与主球的交接点"变暗化掉"，
+            // 露出来的是画在本层之上、已经就位的实心主球盘与两颗实心翼盘（alpha 恒 1，不露空洞）。
+            val layerAlpha = MetaballLayerAlpha.layerAlpha(settledProgress, isCollapsingNow)
             val beadTailAlpha = if (!isCollapsingNow && beadInFlight) {
                 1f - smoothStep(0.84f, 0.995f, maxBead)
             } else {
                 0f
             }
-            val dissolve = maxOf(wingDissolve, beadTailAlpha)
+            val dissolve = maxOf(layerAlpha, beadTailAlpha)
             // 色调读**同一个通道**（effects 弹簧，阻尼 1.0）：实心翼与液桥若各算各的，
             // 翼面中途就会与颈部"半白半灰"地撞色。通道值在绘制阶段读，不触发重组。
             val liveWingColor = lerp(wingColor, settledWingColor, wingTone().coerceIn(0f, 1f))
@@ -148,6 +153,65 @@ internal fun MetaballLayer(
             drawRect(brush = ShaderBrush(shaderState), alpha = dissolve)
         }.onFailure { android.util.Log.w("Metaball", "shader draw failed", it) }
         if (drew.isFailure) return@Canvas
+    }
+}
+
+/**
+ * 熔球层的整体不透明度包络（纯函数，JVM 可单测）。
+ *
+ * 主人口径（2026-12-12 真机）：收起末段"两个球位置已经到位、但视觉上还连着"时，
+ * **把这一层整体亮度降下去**，让中间那两个交接点靠变暗化掉，然后直接回到本来 UI 的大小 ——
+ * 收尾不再靠几何形状硬收。所以层 alpha 连续收敛到 0，露出来的是**已经就位的实心主球盘与
+ * 两颗实心翼盘**（它们都画在本层之上、alpha 恒 1），不会露空洞。
+ *
+ * 两个端点的取值依据：
+ *  - 上端 [COLLAPSE_FADE_FULL_PROGRESS] = 0.16：p < 0.08 时液桥已被主球实心盘完全盖住
+ *    （颈部起点 = 翼心偏移 × p，已落在主球盘半径之内），再往下这一层只剩球外一圈微光；
+ *    所以在 0.16 处才开始变暗，既看不见"桥被抽走"，又能把整段收尾交给亮度而不是形状。
+ *  - 下端 [COLLAPSE_FADE_ZERO_PROGRESS] = 0.02：这是 [MetaballFieldMath.evaluate] 里 active 门
+ *    的硬关点（进度 ≤ 0.02 一帧全灭）。alpha 必须在它**之前**到 0，硬关那一帧才没有跳变。
+ *
+ * 展开方向保持既有曲线（0.94 → 1 淡出）：两翼完全到位后实心翼接管画面，液面层必须先退场。
+ */
+internal object MetaballLayerAlpha {
+
+    /** 收起末段：alpha 从这里开始下降（p 再大都是满亮度）。 */
+    const val COLLAPSE_FADE_FULL_PROGRESS = 0.16f
+
+    /** 收起末段：alpha 在这里精确归零（早于 active 门的 0.02）。 */
+    const val COLLAPSE_FADE_ZERO_PROGRESS = 0.02f
+
+    /** 展开方向：alpha 从这里开始下降（既有曲线，不改）。 */
+    const val EXPAND_FADE_FULL_PROGRESS = 0.94f
+
+    /** 展开方向：alpha 归零（既有曲线，不改）。 */
+    const val EXPAND_FADE_ZERO_PROGRESS = 1f
+
+    /**
+     * 收起末段的亮度包络：p ≥ [COLLAPSE_FADE_FULL_PROGRESS] 恒 1，到
+     * [COLLAPSE_FADE_ZERO_PROGRESS] 精确归零，两端之间单调变暗、无跳变。
+     *
+     * 曲线取 smoothstep²：一阶 smoothstep 在 p=0.08（液桥已被主球盘完全盖住的那条线）
+     * 还剩约 39% 亮度，观感是"一层灰光没收干净"（主人 2："收起结束得不够利索"）；
+     * 平方后同一位置约 15%，末端导数仍趋 0，两端都没有硬拐点。
+     */
+    fun collapseTailAlpha(progress: Float): Float {
+        val s = smoothStep(COLLAPSE_FADE_ZERO_PROGRESS, COLLAPSE_FADE_FULL_PROGRESS, progress)
+        return s * s
+    }
+
+    /** 展开方向的既有曲线（两翼落位淡出）：与旧 wingDissolve 完全一致。 */
+    fun expandHeadAlpha(progress: Float): Float =
+        1f - smoothStep(EXPAND_FADE_FULL_PROGRESS, EXPAND_FADE_ZERO_PROGRESS, progress)
+
+    /**
+     * 层整体 alpha。两个方向都先吃 [expandHeadAlpha]（两翼完全到位时液面层必须不可见），
+     * 收起方向再与 [collapseTailAlpha] 取较小值；展开方向逐点等于旧曲线。
+     */
+    fun layerAlpha(progress: Float, collapsing: Boolean): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val head = expandHeadAlpha(p)
+        return if (collapsing) minOf(head, collapseTailAlpha(p)) else head
     }
 }
 

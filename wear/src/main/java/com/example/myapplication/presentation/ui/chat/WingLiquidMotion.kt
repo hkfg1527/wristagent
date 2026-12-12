@@ -95,22 +95,8 @@ internal object WingLiquidMotion {
         return velocity.coerceIn(-critical, critical)
     }
 
-    /**
-     * 主球受击微弹：只保留第一拍外扩，负半周（轻压回弹）与后续涟漪全部夹掉。
-     *
-     * 旧实现是 e^(-4.2t)·sin(3πt)：外扩 → 轻压 → 再弹一下，真机上就是"收尾弹三下"。
-     */
-    fun impactScale(elapsedFraction: Float): Float {
-        // 第一拍外扩在 t = 1/3 处回到静息（sin(3πt) 的第一个过零点）；之后的两拍（轻压、再弹）全部丢弃。
-        if (elapsedFraction >= ImpactFirstLobeEnd) return 1f
-        return MetaballFieldMath.orbImpactScale(elapsedFraction).coerceAtLeast(1f)
-    }
-
     /** 与 [com.example.myapplication.presentation.ui.chat.WingMotionGate.ProgressEpsilon] 同量级的到位判定。 */
     private const val SettledEpsilon = 1e-3f
-
-    /** 受击曲线第一拍外扩的终点：sin(3πt) 的第一个过零点。 */
-    private const val ImpactFirstLobeEnd = 1f / 3f
 
     private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
         if (edge1 <= edge0) return if (x >= edge1) 1f else 0f

@@ -52,23 +52,6 @@ object MetaballFieldMath {
     fun wingScaleOf(progress: Float): Float =
         WING_SCALE_START + (1f - WING_SCALE_START) * progress.coerceIn(0f, 1f)
 
-    /**
-     * 两翼撞回主球时主球的受击微弹（M3E Expressive 回弹，阻尼比 0.62）。
-     *
-     * 输入是 0..1 的受击时间轴，输出以 1.0f 为中心的缩放倍率 —— 先外扩、再轻压、最后收稳：
-     * 阻尼正弦 e^(-4.2t)·sin(3πt)，第一拍峰值约 +5.5%，随后的负半周轻压约 -1.7%，终点回到 1.0。
-     * 只作用于 GPU 图层缩放，不参与布局（翼与主球都没有需要重排的文字）。
-     */
-    const val IMPACT_DAMPING_RATIO = 0.62f
-
-    fun orbImpactScale(elapsedFraction: Float): Float {
-        val t = elapsedFraction.coerceIn(0f, 1f)
-        if (t >= 1f) return 1f
-        val decay = kotlin.math.exp(-4.2f * t)
-        val wave = sin(3f * PI.toFloat() * t)
-        return (1f + 0.14f * decay * wave).coerceIn(0.90f, 1.10f)
-    }
-
     /** 多项式 smooth-min（Inigo Quilez 经典公式）：k<=0 时退化为普通 min。 */
     fun smoothMin(d1: Float, d2: Float, k: Float): Float {
         if (k <= 0f) return min(d1, d2)

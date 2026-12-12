@@ -113,10 +113,13 @@ class BottomWingDraftRemountGuardTest {
         return source.substring(start, end)
     }
 
-    /** 右翼代码段：会话抽屉资源名到主键坍缩求值之前，恰好只覆盖右翼。 */
+    /** 右翼代码段：会话抽屉资源名到主键形状求值之前，恰好只覆盖右翼。 */
     private fun rightWingSection(source: String): String {
         val start = source.indexOf("ui_bottom_open_sessions")
-        val end = source.indexOf("val collapseProgressRaw")
+        // 锚点随"收展进度改绘制期读取"从 val collapseProgressRaw（已删除的组合期连续量）
+        // 换成 val wingsMustRetract：仍在右翼之后、主键手势之前；它下面的 LaunchedEffect
+        // 本就会写 isSplitExpanded = false（收起判定），必须留在段外，段界才与旧锚点一致。
+        val end = source.indexOf("val wingsMustRetract")
         assertTrue("右翼代码段定位失败（会话资源名/主键坍缩求值缺失）", start >= 0 && end > start)
         return source.substring(start, end)
     }

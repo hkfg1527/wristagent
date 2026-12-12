@@ -10,7 +10,7 @@ import org.junit.Test
  * 冻结口径（HANDOFF-2026-12-09-TECH §二·T1）：
  * - 两翼以"平移为主、轻微放大"滑出：起点尺度 0.84~0.88，落点 1.0；
  * - 拉丝/融合必须清晰可辨：平滑系数至少覆盖主球半径，近距离时不出现"断开的两个球"；
- * - 两翼撞回主球时主球要有 M3E 弹性受击微弹（先外扩后回稳），而不是死板地停在 1.0。
+ * - 主球尺寸只跟按压/录音与几何量走：收起方向不许再有受击微弹（真机"快合拢时主球弹一下"）。
  */
 class MetaballLiquidMotionTest {
 
@@ -94,31 +94,6 @@ class MetaballLiquidMotionTest {
         assertTrue(
             "收回路径的平滑系数同样保持有效融合带宽 >= 0.75×主球半径（当前=${collapsing.smoothK}）",
             collapsing.smoothK in (orbRadiusPx * 0.75f)..(orbRadiusPx * 0.95f)
-        )
-    }
-
-    @Test
-    fun orbImpactPunchesOutThenSquashesBackToRest() {
-        assertEquals("受击起点必须是 1.0", 1f, MetaballFieldMath.orbImpactScale(0f), 0.002f)
-        assertEquals("受击结束必须收稳到 1.0", 1f, MetaballFieldMath.orbImpactScale(1f), 0.01f)
-
-        var peak = 1f
-        var trough = 1f
-        var t = 0f
-        while (t <= 0.5f) {
-            val s = MetaballFieldMath.orbImpactScale(t)
-            if (s > peak) peak = s
-            if (s < trough) trough = s
-            t += 0.005f
-        }
-        assertTrue("受击第一拍必须外扩 3%~8%（当前峰值=$peak）", peak in 1.03f..1.08f)
-        assertTrue(
-            "外扩后必须有可见的轻压回弹（当前谷值=$trough）",
-            trough < 1.0f && trough > 0.94f
-        )
-        assertTrue(
-            "阻尼比必须是 M3E 弹性档 0.62（当前=${MetaballFieldMath.IMPACT_DAMPING_RATIO}）",
-            MetaballFieldMath.IMPACT_DAMPING_RATIO in 0.58f..0.70f
         )
     }
 

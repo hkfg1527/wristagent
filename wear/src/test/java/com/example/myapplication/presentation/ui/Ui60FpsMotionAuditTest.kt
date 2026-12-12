@@ -208,7 +208,7 @@ class Ui60FpsMotionAuditTest {
     }
 
     @Test
-    fun settingsPillsMatchHeaderCornersAndMetaballReboundsInParallelWithBeadTail() {
+    fun settingsPillsMatchHeaderCornersAndRetractHasNoPostMergeOrbPulse() {
         val layoutSource = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/settings/SettingsLayout.kt")
         val metaballSource = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/chat/MetaballLayer.kt")
         val bottomSource = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/BottomInteractiveBlock.kt")
@@ -221,9 +221,32 @@ class Ui60FpsMotionAuditTest {
             "MetaballLayer 必须在水波纹/卫星液滴尚未归位时保持液态尾迹不早退",
             metaballSource.contains("beadInFlight") && metaballSource.contains("beadTailAlpha"),
         )
+        // 主人真机反馈："融球快结束的时候主球还会弹一下"。那一"弹"就是收起方向启动的
+        // orbImpact（560ms tween 脉冲）：合拢瞬间它还在改主球 scale，所以机制整体删除。
+        // 旧断言是反向的（"orbImpact 必须与两翼收回并行触发"），此处替换成新规则：
+        val bottomCode = cleanCode(bottomSource)
+        assertFalse(
+            "收起方向不许再有受击微弹：orbImpact 通道（560ms tween 脉冲，合拢之后仍会改主球尺寸）已删除，不许回来",
+            bottomCode.contains("orbImpact"),
+        )
+        assertFalse(
+            "收起方向不许有任何在合拢之后仍会改变主球尺寸的时间轴脉冲通道：impactScale 已删除",
+            bottomCode.contains("impactScale"),
+        )
+        assertFalse(
+            "合拢瞬间的触发阈值（it <= 0.36f）属于已删除的受击脉冲，不许回来",
+            bottomCode.contains("it <= 0.36f"),
+        )
         assertTrue(
-            "主球回弹 orbImpact 必须在两翼收回过渡进行中并行触发，而非等全部播完后单弹",
-            bottomSource.contains("it <= 0.36f"),
+            "主球 scale 复合必须只剩按压/录音回弹 orbScaleAnim × 几何量 idleRestBoost（连续量，不是时间脉冲）",
+            bottomCode.contains("scaleX = orbScaleAnim.value * idleRestBoost") &&
+                bottomCode.contains("scaleY = orbScaleAnim.value * idleRestBoost"),
         )
     }
+
+    /** 去注释：守护断言不许被实现注释里的字面量骗绿。 */
+    private fun cleanCode(source: String): String =
+        source
+            .replace(Regex("/\\*[\\s\\S]*?\\*/"), " ")
+            .replace(Regex("//[^\\n]*"), " ")
 }

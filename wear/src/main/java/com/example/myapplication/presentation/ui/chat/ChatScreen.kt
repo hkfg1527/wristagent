@@ -388,6 +388,11 @@ fun ChatScreen(
     // ★ 唯一收展进度：1 = 完整主键，0 = 贴边弧条。
     // 主球的形状（圆 ↔ 与屏幕同心的弧）全部由它插值 —— 一条时间线、一个连续形变。
     val collapseProgress = remember { Animatable(1f) }
+    // 收展进度只以**稳定 lambda** 下传：底栏在绘制/布局阶段调用它，组合期不读。
+    // 旧实现把 .value 在组合期读出来当 Float 传下去，这条动画的每一帧都会让
+    // ChatScreen → BottomInteractiveBlock → MetaballLayer/主球/热区整棵重组
+    // （真机"展开/收起有点小卡"的结构性根因，见 BottomBarCollapseProgressReadPhaseGuardTest）。
+    val collapseProgressFor: () -> Float = remember { { collapseProgress.value } }
     // 两翼是否仍在场（展开或飞行中）：整簇必须等它们先融合回主球，才允许收成贴边弧条。
     // 否则主球先缩没，两颗深色翼盘悬在半空再凭空消失 —— 真机上就是"白按钮收回去却剩两颗黑按钮"。
     var wingsBusy by remember { mutableStateOf(false) }
@@ -721,7 +726,7 @@ fun ChatScreen(
             approvalTone = ApprovalTone.accentOf(
                 state.pendingApproval?.risk?.aiRiskLevel ?: RiskLevel.MEDIUM
             ),
-            collapseProgress = collapseProgress.value,
+            collapseProgress = collapseProgressFor,
             collapseRequested = bottomBarMode == BottomBarMode.Collapsed,
             onOrbPressChange = { isOrbPressed = it },
             onUserCollapse = {
