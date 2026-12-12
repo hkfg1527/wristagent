@@ -23,7 +23,7 @@
   等于所有 `OutlinedButton` 的描边都看不见；WCAG 1.4.11 要求非文字 UI 元素 ≥3:1，M3 的 `outline` 正是组件边框槽位。
   现在 `outline = TextMuted(#7C8798)`（对 Surface 5.1:1 / SurfaceAlt 4.4:1 / Bg 5.7:1），发丝线只留在 `outlineVariant`。
   守卫：`PaletteAuditTest` 新增一条（映射值 + 三面 ≥3:1 的实数判定）。
-- 全量单测 1774 条 / 266 套件 / 0 失败；真机 Release 0.0.0.330/368 输入卡截图 `.dsh-shots/v329/v330_dialog.png`。
+- 全量单测 1775 条 / 266 套件 / 0 失败；真机 Release 0.0.0.330/368 输入卡截图 `.dsh-shots/v329/v330_dialog.png`。
 ### 收回结束不再闪、主球不再缩一下再变大（0.0.0.329）
 
 - **收回结束的那一下“闪”是主球被擦掉一半**：主球原来有两个绘制者——实心盘在飞行中降到不透明度 0.14、

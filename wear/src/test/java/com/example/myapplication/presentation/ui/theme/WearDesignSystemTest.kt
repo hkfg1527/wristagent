@@ -3,6 +3,8 @@ package com.example.myapplication.presentation.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Shapes
+import com.example.myapplication.readProjectFile
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -78,6 +80,27 @@ class WearShapesTierTest {
         "large" to 26f,
         "extraLarge" to 36f,
     )
+
+    @Test
+    fun everyRadiusTierIsActuallyUsed() {
+        // 死 token 会让人以为还有选择余地（PaletteAuditTest 对颜色已经是这条判据）。
+        // 圆角令牌同样：声明了却没人读的档位必须删掉，否则"该用哪一档"永远是个假问题。
+        val source = readProjectFile("src/main/java/com/example/myapplication/presentation/ui/theme/WearTokens.kt")
+        // Radius 块里没有任何花括号（只有 KDoc 与 `val X = N.dp`），所以第一个 '}' 就是它的收尾。
+        val radiusBlock = source.substringAfter("object Radius {").substringBefore("}")
+        val declared = Regex("val (\\w+) = \\d+\\.dp").findAll(radiusBlock).map { it.groupValues[1] }.toList()
+        assertTrue("Radius 档位解析失败（声明=$declared）", declared.size >= 2)
+        val root = listOf(File("src/main/java"), File("wear/src/main/java"))
+            .firstOrNull { it.exists() } ?: error("找不到主源码目录")
+        val sources = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && it.name != "WearTokens.kt" }
+            .map { it.readText() }
+            .toList()
+        val dead = declared.filter { name ->
+            sources.none { Regex("Radius\\." + Regex.escape(name) + "\\b").containsMatchIn(it) }
+        }
+        assertEquals("这些圆角档位没有任何页面在读（死 token 必须删）：", emptyList<String>(), dead)
+    }
 
     @Test
     fun everySlotSitsOnTheOfficialShapeTokensLadder() {
