@@ -130,4 +130,40 @@ class ConversationWindowTest {
             }
         }
     }
+
+    @Test
+    fun receiptsWithoutACallIdAreDroppedInsteadOfSentHeaderless() {
+        // 真实会出现的形状：回执写了一半，tool_call_id 丢了。
+        // 上游认不出它属于谁 → 整单 400，所以它和"发起方根本不在"的孤儿一样必须丢。
+        val history = listOf(
+            user("跑一个命令"),
+            assistantCalls("call_a"),
+            toolReceipt("call_a"),
+            ChatMessage(
+                role = AgentRole.TOOL,
+                content = "{\"status\":\"cancelled\"}",
+                toolCallId = null,
+                name = "run_shell"
+            )
+        )
+        val receiptIds = ConversationWindow.sanitizeForRequest(history)
+            .filter { it.role == AgentRole.TOOL }
+            .map { it.toolCallId }
+        assertEquals("没有 tool_call_id 的回执必须丢掉：实际=" + receiptIds, listOf("call_a"), receiptIds)
+    }
+
+    @Test
+    fun receiptsWithAnUnclaimedCallIdAreDroppedEvenWhenTheyFollowAToolGroup() {
+        // id 对不上任何发起方：虽然紧跟在 assistant(tool_calls) 后面，依然是没人认领的孤儿
+        val history = listOf(
+            user("跑两个命令"),
+            assistantCalls("call_a"),
+            toolReceipt("call_a"),
+            toolReceipt("call_ghost")
+        )
+        val receiptIds = ConversationWindow.sanitizeForRequest(history)
+            .filter { it.role == AgentRole.TOOL }
+            .map { it.toolCallId }
+        assertEquals("认领不上的回执必须丢掉：实际=" + receiptIds, listOf("call_a"), receiptIds)
+    }
 }

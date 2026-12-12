@@ -272,7 +272,7 @@ class ChatViewModel(
         gateway.stop()
         // 停止键必须立刻闭麦：正文停了、声音还在念上一段，用户会以为没停下来
         replySpeaker?.stop()
-        executionJob?.cancel()
+        cancelExecutionJob()
         pendingContinuation?.resume(false)
         pendingContinuation = null
         _uiState.update {
@@ -280,12 +280,32 @@ class ChatViewModel(
                 // 挂起项必须跟停止一起清：底栏强制展开、浮层文案与滑块风险都读它，
                 // 留着等于"按了停止，审批还在等一个永远不会来的结论"。
                 pendingApproval = null,
+                // 审批已经作废，塌缩闩锁跟着放开：留着会让之后每次放行/拒绝都在入口被挡掉
+                isApprovalCollapsing = false,
                 // 闩锁是字段唯一还需要显式放开的写入，形态本身一律派生
                 bottomBlockMode = BottomBlockMode.IDLE,
                 isExecuting = false,
-                isThinkingActive = false
+                isThinkingActive = false,
+                // 被停掉的一轮不是"任务完成"：只 cancel 不 join 时，这里不让上一轮的 true 冒充终态
+                isTaskCompleted = false
             )
         }
+    }
+
+    /**
+     * 取消在途执行，并且真的等它退出。
+     *
+     * 停止与切会话这两处以前只 `cancel()` 不 join（重发路径 [triggerAgent] 反而是 cancelAndJoin）：
+     * `cancel()` 只给 job 打标记，`send()` 收尾时的那次回调要等调度器把取消处理完才回来，
+     * 于是回调落在取消之后。回调先于 job 结束执行，所以光 join 拦不住它 —— 真正的闸是
+     * [onAgentStateUpdate] 里"这一轮已取消"的判断；这里补 cancelAndJoin 是让 `send()` 确实收尾，
+     * 停止/切会话之后不会有一个还没退出的旧请求往下走。
+     * 不能同步 join：这两个方法都在 UI 线程上被直接调用，阻塞会把界面卡死。
+     */
+    private fun cancelExecutionJob() {
+        val job = executionJob ?: return
+        job.cancel()
+        workScope.launch { job.cancelAndJoin() }
     }
 
     /** 硬件手势分派入口：STOP_TURN 立即触发 stopAgent() 中断在途请求与审批。 */
@@ -302,7 +322,11 @@ class ChatViewModel(
      * 终态（一轮结束 / 报错）强制落地，绝不能被节流窗口挡掉。
      */
     private fun onAgentStateUpdate(newState: AgentExecutionState, updatedTitle: String, epoch: Long) {
-        if (epoch != executionEpoch) return
+        // 取消之后一律不落地。cancel() 只是给 job 打标记，send() 收尾时的那次回调要等调度器
+        // 把取消处理完才回来 —— 它晚于取消到达，join 也拦不住（回调在 job 结束之前执行）。
+        // 所以取消的那一刻就让这一轮的 epoch 作废，旧轮回调在入口被丢弃：
+        // 停止后的正文、标题、完成标记不再被旧一轮改写。
+        if (epoch != executionEpoch || epoch == cancelledEpoch) return
         val emitNow = throttle.accept(
             newText = StreamingTail.of(newState.conversationBlocks),
             nowMs = uptimeMs(),
@@ -338,15 +362,12 @@ class ChatViewModel(
         }
 
         if (newState.isFinished) {
-            val wasCancelled = (epoch == cancelledEpoch)
-            if (!wasCancelled) {
-                speakReplyIfEnabled(newState.conversationBlocks)
-            }
+            speakReplyIfEnabled(newState.conversationBlocks)
             _uiState.update {
                 it.copy(
                     isExecuting = false,
                     isThinkingActive = false,
-                    isTaskCompleted = !wasCancelled
+                    isTaskCompleted = true
                 )
             }
         } else if (!newState.isThinking && !newState.isExecutingTool) {
@@ -443,10 +464,15 @@ class ChatViewModel(
     /** 放行：先播塌缩动画，动画走完才把结论交回 Agent。 */
     fun approvePending() {
         if (pendingContinuation == null || _uiState.value.isApprovalCollapsing) return
+        // 钉住这一次点击对应的那一份续体。塌缩动画（[approvalCollapseMs]）走完前，这期间审批可能
+        // 已经超时（按拒绝交回）、被停止，或者引擎已经就地发起了下一条审批；收尾时若还去读字段，
+        // 这个"放行"就会悄悄交给下一条工具调用 —— 主人没点过的那条命令被自动批准。
+        val approved = pendingContinuation
         _uiState.update { it.copy(isApprovalCollapsing = true) }
         workScope.launch {
             delay(approvalCollapseMs)
-            val answered = pendingContinuation
+            // 已经不是当时那一条了：这次放行随超时/取消一起作废，不交回任何结论、不写任何状态
+            if (pendingContinuation !== approved) return@launch
             pendingContinuation = null
             _uiState.update {
                 it.copy(
@@ -455,8 +481,8 @@ class ChatViewModel(
                     pendingApproval = null
                 )
             }
-            if (answered != null && answered.isActive) {
-                answered.resume(true)
+            if (approved != null && approved.isActive) {
+                approved.resume(true)
             }
         }
     }
@@ -504,12 +530,14 @@ class ChatViewModel(
         if (st.isExecuting || st.pendingApproval != null || executionJob?.isActive == true) {
             executionEpoch += 1
             gateway.stop()
-            executionJob?.cancel()
+            cancelExecutionJob()
             pendingContinuation?.resume(false)
             pendingContinuation = null
             _uiState.update {
                 it.copy(
                     pendingApproval = null,
+                    // 同上：审批作废时塌缩闩锁必须一起放开
+                    isApprovalCollapsing = false,
                     bottomBlockMode = BottomBlockMode.IDLE,
                     isExecuting = false,
                     isThinkingActive = false

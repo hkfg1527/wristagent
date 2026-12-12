@@ -22,6 +22,14 @@ class ShizukuShell(
     private val context: Context,
     private val bindTimeoutMs: Long = BIND_TIMEOUT_MS,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    /**
+     * 就绪探测的留缝：默认真的问 Shizuku 框架（binder 在跑 + 已授权）。
+     * 注入后即可在没有 Shizuku 运行时的纯 JVM 上验证"时限确实随命令过 binder"。
+     * 与 [DirectShell] 的 exec、[RootShell] 的 opener 是同一种留缝方式，不是新抽象。
+     */
+    private val readyProbe: () -> Boolean = { shizukuReady() },
+    /** 用户服务的留缝：默认走 Shizuku.bindUserService 绑定 [UserService]；注入后直接给 [IUserService]。 */
+    private val userServiceOverride: (suspend () -> IUserService?)? = null,
 ) : PrivilegedShell {
 
     @Volatile
@@ -61,7 +69,7 @@ class ShizukuShell(
 
     /** binder 就绪且已授权才为 true；Shizuku 未运行或抛异常一律 false。 */
     fun isReady(): Boolean = try {
-        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        readyProbe()
     } catch (t: Throwable) {
         false
     }
@@ -89,6 +97,7 @@ class ShizukuShell(
     }
 
     private suspend fun service(): IUserService? {
+        userServiceOverride?.let { return it() }
         cachedService?.let { return it }
         return withTimeoutOrNull(bindTimeoutMs) { bind() }
     }
@@ -165,3 +174,7 @@ class ShizukuShell(
         const val SERVICE_VERSION = 2
     }
 }
+
+/** 生产就绪判据：Shizuku binder 在跑且本应用已获授权。 */
+private fun shizukuReady(): Boolean =
+    Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED

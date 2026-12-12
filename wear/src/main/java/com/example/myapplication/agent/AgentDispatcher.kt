@@ -2406,7 +2406,13 @@ internal fun buildSubAgentRequestBody(
     put("top_p", preferences.samplingTopP)
     put("stream", false)
     requestReasoningEffort(preferences)?.let { put("reasoning_effort", it) }
-    put("messages", JSONArray().apply { history.forEach { put(it.forPayload(preferences.toolResultMaxChars).toJson()) } })
+    // 子代理是第二个请求体出口：孤儿回执（发起方不在 / id 对不上）同样必须挡在这里。
+    // 只清洗、不裁剪窗口 —— 子代理历史无上限是另一个行为问题，等产品结论。
+    put("messages", JSONArray().apply {
+        ConversationWindow.sanitizeForRequest(history).forEach {
+            put(it.forPayload(preferences.toolResultMaxChars).toJson())
+        }
+    })
     if (toolDefinitions.isNotEmpty()) {
         put("tools", JSONArray().apply { toolDefinitions.forEach { put(it.toJson()) } })
         put("tool_choice", "auto")

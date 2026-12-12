@@ -43,8 +43,11 @@ internal object ConversationWindow {
                 var j = i + 1
                 while (j < history.size && history[j].role == AgentRole.TOOL) {
                     val toolMsg = history[j]
-                    sanitized.add(toolMsg)
-                    requiredToolCallIds.removeAll { it.first == toolMsg.toolCallId }
+                    // **只留发起方认领得上的回执**。以前这里无条件 add：id 对不上（含 null）的回执
+                    // 会原样留下，带着一个前文没有对应 tool_calls 的 tool_call_id 发出去 ——
+                    // 上游整单 400（tool must be a response to a preceding tool_calls）。
+                    val claimed = requiredToolCallIds.removeAll { it.first == toolMsg.toolCallId }
+                    if (claimed) sanitized.add(toolMsg)
                     j++
                 }
                 for ((missingId, missingName) in requiredToolCallIds) {

@@ -445,6 +445,59 @@ class ChatViewModelTest {
         job2.join()
     }
 
+    @Test
+    fun `审批超时后迟到的放行不许把放行交给下一条审批`() = runTest {
+        val gateway = FakeAgentGateway()
+        // 150ms 时限：第一条在塌缩动画（220ms）中途超时；第二条的时限要到 300ms，
+        // 晚于塌缩结束，于是"迟到的放行被偷给下一条"与"第二条自己也超时"能分开
+        val vm = viewModel(gateway, approvalTimeoutMs = 150L)
+        var first: Boolean? = null
+        var second: Boolean? = null
+
+        // 引擎侧：第一条超时按拒绝交回来后，同一轮工具链里就地再要一条审批
+        val engine = launch {
+            first = gateway.requestApproval("adjust_matrix_density", matrixDensityRisk)
+            second = gateway.requestApproval("set_system_power_mode", matrixDensityRisk)
+        }
+        runCurrent()
+        assertEquals("adjust_matrix_density", vm.uiState.value.pendingApproval?.toolName)
+
+        // 主人点了放行：塌缩动画 220ms 走完才把结论交回
+        vm.approvePending()
+        assertEquals(true, vm.uiState.value.isApprovalCollapsing)
+
+        // 塌缩还没走完，150ms 的审批时限先到：第一条按拒绝交回，提示条亮起
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals("超时必须按拒绝交回第一条", false, first)
+        assertTrue("超时必须给主人一条错误提示", vm.uiState.value.notice?.isError == true)
+        assertEquals(
+            "超时拒绝后引擎就地发起第二条",
+            "set_system_power_mode",
+            vm.uiState.value.pendingApproval?.toolName
+        )
+        assertNull("第二条还没人应答", second)
+
+        // 让那条"迟到的放行"落地（塌缩 220ms 到点）：它属于已经超时作废的那一次点击
+        advanceTimeBy(40)
+        runCurrent()
+
+        assertEquals("迟到的放行不许把放行交给下一条审批", null, second)
+        assertEquals(
+            "迟到的收尾不许把第二条审批从屏幕上抹掉",
+            "set_system_power_mode",
+            vm.uiState.value.pendingApproval?.toolName
+        )
+        assertEquals(BottomBlockMode.ACTION_ALLOW, vm.uiState.value.bottomBlockMode)
+        assertTrue("迟到的收尾不许覆盖/清掉超时提示", vm.uiState.value.notice?.isError == true)
+
+        // 收尾：第二条按拒绝交回，别把引擎协程留在挂起态
+        vm.rejectPending()
+        runCurrent()
+        assertEquals(false, second)
+        engine.join()
+    }
+
     // ============ 3. 会话 ============
 
     @Test
@@ -778,6 +831,62 @@ class ChatViewModelTest {
         advanceUntilIdle()
         assertEquals(2, gateway.calls)
         assertEquals("最终停留在第二轮完成态", false, vm.uiState.value.isExecuting)
+    }
+
+    @Test
+    fun `停止后取消才迟到的收尾回调不许改写已停止的状态`() = runTest {
+        val lateAnswer = ConversationBlock.Text("late-answer", "迟到的答案")
+        val gateway = object : FakeAgentGateway() {
+            override suspend fun send(
+                prompt: String,
+                existingBlocks: List<ConversationBlock>,
+                onStateUpdate: (AgentExecutionState) -> Unit
+            ) {
+                onStateUpdate(
+                    AgentExecutionState(
+                        prompt = prompt,
+                        conversationBlocks = existingBlocks + ConversationBlock.Text(
+                            id = "user-" + prompt,
+                            content = "查电量",
+                            isUser = true
+                        ),
+                        isThinking = true
+                    )
+                )
+                try {
+                    // 一直挂到被取消：模拟引擎里真实的长时间请求
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    // 收尾回调：停止之后才回来，正文与终态都在这里
+                    onStateUpdate(
+                        AgentExecutionState(
+                            prompt = prompt,
+                            conversationBlocks = existingBlocks + lateAnswer,
+                            isFinished = true
+                        )
+                    )
+                }
+            }
+        }
+        val vm = viewModel(gateway)
+        vm.triggerAgent("查电量")
+        testScheduler.runCurrent()
+        val running = vm.uiState.value
+        assertEquals(true, running.isExecuting)
+
+        vm.stopAgent()
+        // 取消必须真的收尾：advanceUntilIdle 能正常结束就说明没被 join 死锁
+        advanceUntilIdle()
+
+        val stopped = vm.uiState.value
+        assertEquals("取消后迟到的回调不许改写正文", running.blocks, stopped.blocks)
+        assertEquals(
+            "取消后迟到的回调不许把旧一轮正文写回会话",
+            running.activeSession.conversationBlocks,
+            stopped.activeSession.conversationBlocks
+        )
+        assertEquals("停止后必须仍在非执行态", false, stopped.isExecuting)
+        assertEquals("被停掉的这一轮不许标记成任务完成", false, stopped.isTaskCompleted)
     }
 
     @Test
