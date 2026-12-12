@@ -104,6 +104,38 @@ private object ScrollInputModeRegistry {
 }
 
 /**
+ * 判定这一串指针事件到底算「点击」还是「真的在滑」。
+ *
+ * 为什么要这道闸：触摸与表冠是两套不同的收边曲线（触摸边缘 0.84、表冠边缘 0.74），
+ * 切换靠 `crownWeight` 做弹簧插值。过去只要手指按下就切 TOUCH，于是**点一下列表项**
+ * 也会把整套行缩放从表冠曲线弹到触摸曲线，屏幕上看到的是所有行原地抖一下再弹回。
+ * 点击本身不产生位移，不该被判成滑动；只有累计位移超过 `touchSlop` 才切。
+ */
+internal class ScrollInputModeArbiter(private val touchSlopPx: Float) {
+    private var accumulatedDragPx = 0f
+
+    /**
+     * @param pressed 这一帧是否还有手指按着
+     * @param dragDistancePx 这一帧所有按着的手指点位相对上一帧的位移之和（像素）
+     * @return 需要切换到的输入模式；`null` 表示保持现状
+     */
+    fun onPointerEvent(pressed: Boolean, dragDistancePx: Float): ScrollInputMode? {
+        if (!pressed) {
+            accumulatedDragPx = 0f
+            return null
+        }
+        accumulatedDragPx += dragDistancePx
+        return if (accumulatedDragPx > touchSlopPx) ScrollInputMode.TOUCH else null
+    }
+
+    /** 表冠一转就是表冠模式，同时清掉未完成的拖拽累计。 */
+    fun onRotary(): ScrollInputMode {
+        accumulatedDragPx = 0f
+        return ScrollInputMode.CROWN
+    }
+}
+
+/**
  * 把表冠接到 [TransformingLazyColumnState] 上，并追踪当前输入模式（触摸回 [ScrollInputMode.TOUCH]，旋转切 [ScrollInputMode.CROWN]）。
  *
  * `snapBehavior` 让表冠和触摸用同一套吸附逻辑，否则两种输入会打架（表冠滚半格、触摸吸附整格）。
@@ -123,20 +155,38 @@ fun Modifier.trackScrollInputMode(): Modifier {
         }
     }
     return this
-        .pointerInput(modeState) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.any { it.pressed }) {
-                        modeState.value = ScrollInputMode.TOUCH
-                    }
-                }
-            }
-        }
+        .trackPointerScrollIntent(modeState)
         .onPreRotaryScrollEvent {
             modeState.value = ScrollInputMode.CROWN
             false
         }
+}
+
+/**
+ * 追踪手指：只有位移真的超过 touchSlop 才算滑动。
+ *
+ * 走 PointerEventPass.Initial 是必须的——它比子节点的滚动手势先拿到事件，
+ * 这时 position - previousPosition 还没被消费，位移是真的。
+ */
+private fun Modifier.trackPointerScrollIntent(
+    modeState: MutableState<ScrollInputMode>,
+): Modifier = pointerInput(modeState) {
+    val arbiter = ScrollInputModeArbiter(viewConfiguration.touchSlop)
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            var dragPx = 0f
+            var pressed = false
+            for (change in event.changes) {
+                if (change.pressed) {
+                    pressed = true
+                    dragPx += (change.position - change.previousPosition).getDistance()
+                }
+            }
+            arbiter.onPointerEvent(pressed = pressed, dragDistancePx = dragPx)
+                ?.let { modeState.value = it }
+        }
+    }
 }
 
 @Composable
@@ -153,16 +203,7 @@ fun Modifier.silkyRotary(state: TransformingLazyColumnState): Modifier {
         }
     }
     return this
-        .pointerInput(modeState) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.any { it.pressed }) {
-                        modeState.value = ScrollInputMode.TOUCH
-                    }
-                }
-            }
-        }
+        .trackPointerScrollIntent(modeState)
         .onPreRotaryScrollEvent {
             modeState.value = ScrollInputMode.CROWN
             false
