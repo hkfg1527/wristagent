@@ -980,6 +980,10 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
 - **熔球收尾**（去受击微弹 + 液桥末段亮度化掉 + 组合期读改绘制期读）：只有结构证据
   （MetaballLayerAlphaTest 5 条、BottomBarCollapseProgressReadPhaseGuardTest 2 条、全量绿），
   **动画观感必须人眼看**；真机观感结论待主人确认。
+- **底栏三段式让位接线**：装机后连续拖动列表想拍"变淡 0.55"，两次尝试都**没有触发**（`s9_faded.png` 主键仍是纯白）。
+  原因不是接线错，而是这台表的会话里只有一张错误卡、列表滚不动 —— `isScrollInProgress` 根本没翻真，
+  状态机收不到 Scroll。代码层已由 `BottomBarPresenceWiringGuardTest` 8 条 + `BottomBarPresenceTest` 14 条钉住。
+  **真机未验**：淡出观感、3 秒收起、点小白条展开。需要一次真实对话把列表撑长才有得看。
 
 
 
