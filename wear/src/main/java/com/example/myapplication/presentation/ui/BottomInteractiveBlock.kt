@@ -872,7 +872,14 @@ fun BottomInteractiveBlock(
                         }
                         for (degrees in floatArrayOf(startDeg, endDeg)) {
                             val c = onCircle(midRadius, degrees)
-                            band.addOval(Rect(c.x - cap, c.y - cap, c.x + cap, c.y + cap))
+                            // 方向必须显式指定：addOval 默认是 CounterClockwise，而上面那条弧带在
+                            // NonZero 填充下是顺时针 —— 方向相反时重叠区绕数相加为 0，圆头与弧带
+                            // 交界处就被挖出一道透镜形的黑洞。真机 0.0.0.326 上收起态那条小白条
+                            // 两端各一格纯黑三角就是这么来的（不是发光特效残留）。
+                            band.addOval(
+                                Rect(c.x - cap, c.y - cap, c.x + cap, c.y + cap),
+                                androidx.compose.ui.graphics.Path.Direction.Clockwise
+                            )
                         }
                         drawPath(path = band, color = orbBaseColor.copy(alpha = solid))
                     },
