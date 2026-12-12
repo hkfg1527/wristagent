@@ -81,6 +81,8 @@ import com.example.myapplication.presentation.ui.settings.motionSpec
 import com.example.myapplication.presentation.ui.settings.selectedChoiceIndex
 import com.example.myapplication.presentation.ui.settings.vibrateTick
 import com.example.myapplication.presentation.ui.theme.Wear
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -123,6 +125,7 @@ fun SessionDrawer(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val screenMetrics = rememberScreenMetrics()
     val animationsEnabled = LocalAnimationsEnabled.current
 
     val positionProgress = remember { Animatable(0f) }
@@ -173,7 +176,8 @@ fun SessionDrawer(
     var quickPageOpen by remember(isOpen) { mutableStateOf(false) }
 
     val dragOffsetX = remember { Animatable(0f) }
-    var cardWidthPx by remember { mutableFloatStateOf(384f) }
+    // 初值取窗口实测宽度（px）：旧实现写死 384f，那是 192dp×2.0 的结果，换个密度就错
+    var cardWidthPx by remember { mutableFloatStateOf(screenMetrics.widthDp * density.density) }
     val dismissThresholdPx = with(density) { DrawerGestureMath.DismissThresholdDp.toPx() }
 
     LaunchedEffect(isOpen) {
@@ -255,8 +259,10 @@ fun SessionDrawer(
             ) {
                 val containerWidthDp = maxWidth
                 val containerHeightDp = maxHeight
-                val wingStartRect = remember(containerWidthDp, containerHeightDp) {
-                    WingContainerTransformMath.rightWingStartRectDp(containerWidthDp, containerHeightDp)
+                // 形变起点是**底栏右翼**：它的坐标属于屏幕（ScreenMetrics），不属于这个容器。
+                // 以前用容器 maxWidth/maxHeight 现算，容器一旦不是满屏（浮层/内嵌）起点就和底栏错位。
+                val wingStartRect = remember(screenMetrics) {
+                    WingContainerTransformMath.rightWingStartRectDp(screenMetrics)
                 }
                 val fallbackEndRect = remember(containerWidthDp, containerHeightDp) {
                     Rect(0f, 0f, containerWidthDp.value, containerHeightDp.value)
@@ -274,7 +280,8 @@ fun SessionDrawer(
                         .fillMaxSize()
                         .onGloballyPositioned { coords ->
                             val bounds = coords.boundsInRoot()
-                            cardWidthPx = coords.size.width.toFloat().coerceAtLeast(180f)
+                            cardWidthPx = coords.size.width.toFloat()
+                                .coerceAtLeast(ScreenMetrics.DrawerCardMinWidthPx)
                             measuredEndRect.value = Rect(
                                 bounds.left / density.density,
                                 bounds.top / density.density,

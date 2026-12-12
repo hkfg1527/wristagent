@@ -26,12 +26,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.WeakHashMap
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.items
@@ -217,9 +217,9 @@ fun CircleFit(
     onScaleSampled: ((scale: Float, normDist: Float) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val cfg = LocalConfiguration.current
     val density = LocalDensity.current
-    val screenH = with(density) { cfg.screenHeightDp.dp.toPx() }
+    // 屏高只从唯一真源来（原来这里读 LocalConfiguration.screenHeightDp）
+    val screenH = with(density) { rememberScreenMetrics().heightDp.dp.toPx() }
     val view = LocalView.current
     val modeState = remember(view) { ScrollInputModeRegistry.stateFor(view) }
     val mode = modeState.value

@@ -1,5 +1,6 @@
 package com.example.myapplication.presentation.ui
 
+import com.example.myapplication.presentation.ui.theme.Wear
 import com.example.myapplication.readProjectFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -97,9 +98,16 @@ class IconButtonAccessibilityGuardTest {
 
     @Test
     fun theTouchTokenStillExplainsWhyFortyFourIsDeliberate() {
+        // 值断言而不是源码字符串断言：令牌来源改成 ScreenMetrics.TouchTargetDp 之后，
+        // "源码里有没有 val Touch = 44.dp" 这种写法会假红；而 44dp 这个**值**才是真正要守的东西。
+        assertEquals(
+            "Wear.Size.Touch 必须保持 44dp（抬到 48dp 会把引导页页脚撑出圆屏）",
+            44f,
+            Wear.Size.Touch.value,
+            0f,
+        )
         val code = readProjectFile(TokensPath)
-        assertTrue("Wear.Size.Touch 必须保持 44dp（抬到 48dp 会把引导页页脚撑出圆屏）", code.contains("val Touch = 44.dp"))
-        val kdoc = code.substringBefore("val Touch = 44.dp").takeLast(1200)
+        val kdoc = code.substringBefore("val Touch =").takeLast(1200)
         assertTrue("KDoc 必须写明 48dp 才是无障碍建议值，否则下一个人会当成漏改", kdoc.contains("48dp"))
         assertTrue("KDoc 必须写明页脚到圆周只剩 2.10dp 余量", kdoc.contains("2.10dp"))
     }

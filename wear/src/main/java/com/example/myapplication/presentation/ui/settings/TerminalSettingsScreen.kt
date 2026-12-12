@@ -56,6 +56,7 @@ import com.example.myapplication.BuildConfig
 import com.example.myapplication.R
 import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.presentation.RotaryBus
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.settings.stylekit.TerminalPalette
 import com.example.myapplication.presentation.ui.settings.stylekit.TerminalText
 import kotlinx.coroutines.flow.collectLatest
@@ -138,7 +139,8 @@ fun TerminalSettingsScreen(
             .fillMaxSize()
             .background(TerminalPalette.Background),
     ) {
-        val screenPx = constraints.maxWidth.toFloat()
+        // 终端整块按**屏幕**宽度分行：屏幕宽只从唯一真源来（以前用本容器的 maxWidth）
+        val screenPx = with(density) { rememberScreenMetrics().widthDp.dp.toPx() }
         val lines = TerminalGrid.linesFor(
             screenSizePx = screenPx,
             linePx = linePx,

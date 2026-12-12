@@ -75,7 +75,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,6 +88,8 @@ import androidx.annotation.StringRes
 import com.example.myapplication.agent.contract.RiskLevel
 import com.example.myapplication.R
 import com.example.myapplication.presentation.ui.chat.MetaballFieldMath
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.chat.WingMotionGate
 import com.example.myapplication.presentation.ui.chat.MetaballLayer
 import com.example.myapplication.presentation.ui.chat.MetaballLiquidTone
@@ -124,17 +125,17 @@ enum class BottomBlockMode {
 }
 
 /** 审批扁胶囊的视觉高度：44dp 主键收成 32dp 的扁横条，可点热区仍取 [ApprovalTrackTouchHeight]。 */
-internal val ApprovalCapsuleHeight = 32.dp
+internal val ApprovalCapsuleHeight = ScreenMetrics.ApprovalCapsuleHeightDp.dp
 
 /** 审批滑轨的触控热区高度：视觉只有 [ApprovalCapsuleHeight]，热区保持 44dp 令牌不缩水。 */
-internal val ApprovalTrackTouchHeight = Wear.Size.Touch
+internal val ApprovalTrackTouchHeight = ScreenMetrics.ApprovalTrackTouchHeightDp.dp
 
 /** 扁胶囊内拇指与胶囊边缘的留白：32dp 胶囊留 3dp 边距，拇指直径 26dp。 */
 private val ApprovalThumbInset = 3.dp
 
 /** 收起态贴边弧条的视觉尺寸：总长 48dp、厚 6dp；圆头由描边自带（半径 = 半厚）。 */
-internal val CollapsedStripWidth = 48.dp
-internal val CollapsedStripHeight = 6.dp
+internal val CollapsedStripWidth = ScreenMetrics.CollapsedStripLengthDp.dp
+internal val CollapsedStripHeight = ScreenMetrics.CollapsedStripThicknessDp.dp
 
 /**
  * 非审批态底栏块高度：常驻 58dp（主键 52dp + 上下余量）。
@@ -142,7 +143,7 @@ internal val CollapsedStripHeight = 6.dp
  * 提成常量是因为镜头也要用它 —— 按钮"占住屏幕底部多高"是镜头判断可读区的输入，
  * 两侧各写一个 58.dp 就会出现"按钮改了、镜头还在按旧高度对齐"。
  */
-internal val IdleBlockHeight = 58.dp
+internal val IdleBlockHeight = ScreenMetrics.BottomBarBlockHeightDp.dp
 
 /**
  * 纵向基线全部搬到 [BottomBarBaseline]（唯一真源）。
@@ -157,7 +158,7 @@ internal val IdleBlockHeight = 58.dp
  * 熔球画布高度：底栏 58dp 上下各出血 10dp。
  * 旧实现画布 == 容器高度，液态桥上下隆起会被裁平，只剩一条贴边的细缝。
  */
-internal val MetaballCanvasHeight = IdleBlockHeight + 20.dp
+internal val MetaballCanvasHeight = ScreenMetrics.BottomBarBlockHeightDp.dp + ScreenMetrics.MetaballCanvasBleedDp.dp * 2
 
 /**
  * 底栏主球与两翼的视觉尺寸度量（与触控热区解耦，纯函数可单测）。
@@ -165,8 +166,8 @@ internal val MetaballCanvasHeight = IdleBlockHeight + 20.dp
  * 收紧视觉直径以确保展开后球翼间拥有清晰可见的净空隙。
  */
 internal object BottomBarVisualMetrics {
-    val OrbVisualDiameter: Dp = 48.dp
-    val WingVisualDiameter: Dp = 34.dp
+    val OrbVisualDiameter: Dp = ScreenMetrics.OrbVisualDiameterDp.dp
+    val WingVisualDiameter: Dp = ScreenMetrics.WingVisualDiameterDp.dp
 
     val orbVisualRadiusDp: Float get() = OrbVisualDiameter.value / 2f
     val wingVisualRadiusDp: Float get() = WingVisualDiameter.value / 2f
@@ -181,14 +182,14 @@ internal object BottomBarVisualMetrics {
  * 32dp 胶囊居中于 44dp 热区后占 170dp..202dp，弦长 2√(120²−82²)≈175dp；
  * 于是正文底边最高可到 164dp，磨砂审批卡片（中心 96dp）拿到 26dp..166dp 的 y 区间。
  */
-internal val ApprovalBlockHeight = Wear.Size.BottomBarReserve - Wear.Space.Md
+internal val ApprovalBlockHeight = ScreenMetrics.ApprovalBlockHeightDp.dp
 
 /**
  * 「记住并放行」条带高度：正好吃掉审批块里滑轨热区之下那段空档（64 − 44 = 20dp）。
  *
  * 不新增高度、不向上借位：审批文案底边与滑轨热区都不动，184dp 宽的圆屏上也不需要第二列按钮。
  */
-internal val ApprovalRememberBandHeight = ApprovalBlockHeight - ApprovalTrackTouchHeight
+internal val ApprovalRememberBandHeight = ScreenMetrics.ApprovalBlockHeightDp.dp - ScreenMetrics.ApprovalTrackTouchHeightDp.dp
 
 /**
  * 单体形态演变底栏控制器 (左右滑动弹性弹射两翼 · 点击弹性收回 · 绝无 Emoji)
@@ -463,23 +464,22 @@ fun BottomInteractiveBlock(
     )
 
     val density = LocalDensity.current
-    val windowSize = LocalWindowInfo.current.containerSize
-    val screenHeightDp = with(density) { windowSize.height.toDp().value }
-    // 栏心（屏幕坐标，dp）：底距与栏高取 WingContainerTransformMath / IdleBlockHeight 钉死的令牌值
-    val blockCenterYDp = BottomBarBaseline.blockCenterYDp(
-        screenHeightDp = screenHeightDp,
-        bottomInsetDp = WingContainerTransformMath.BottomInsetDp.value,
-        blockHeightDp = IdleBlockHeight.value,
-    )
+    // 屏幕尺寸只从这里来（唯一真源）。px 只在圆弦计算里用，dp↔px 仍由 LocalDensity 换算。
+    val screenMetrics = rememberScreenMetrics()
+    val screenHeightDp = screenMetrics.heightDp
+    val screenWidthPx = with(density) { screenMetrics.widthDp.dp.toPx() }
+    val screenHeightPx = with(density) { screenMetrics.heightDp.dp.toPx() }
+    // 栏心（屏幕坐标，dp）：底距 18 + 栏高 58 都收在 ScreenMetrics 里
+    val blockCenterYDp = BottomBarBaseline.blockCenterYDp(screenMetrics)
     var blockTopPx by remember { mutableFloatStateOf(0f) }
     var blockSizePx by remember { mutableStateOf(IntSize.Zero) }
 
     // 审批滑块是整行唯一控件，宽度直接取满该 y 处的圆弦长：行顶贴齐底栏顶边，圆心取屏幕正中，
     // R = min(w,h)/2，弦长一半 = sqrt(R² - farEdge²)，于是滑块四角到圆心必然 ≤ R。
     // 480px/2.0 密度下弦长约 185dp。
-    val approvalCapsuleWidth = remember(blockTopPx, windowSize, density) {
-        val radiusPx = min(windowSize.width, windowSize.height) / 2f
-        val centerY = windowSize.height / 2f
+    val approvalCapsuleWidth = remember(blockTopPx, screenWidthPx, screenHeightPx, density) {
+        val radiusPx = min(screenWidthPx, screenHeightPx) / 2f
+        val centerY = screenHeightPx / 2f
         val rowHeightPx = with(density) { Wear.Size.Touch.toPx() }
         if (blockTopPx <= 0f || radiusPx <= 0f) {
             Wear.Size.Orb
@@ -494,9 +494,9 @@ fun BottomInteractiveBlock(
         }
     }
 
-    val approvalRememberWidth = remember(blockTopPx, windowSize, density) {
-        val radiusPx = min(windowSize.width, windowSize.height) / 2f
-        val centerY = windowSize.height / 2f
+    val approvalRememberWidth = remember(blockTopPx, screenWidthPx, screenHeightPx, density) {
+        val radiusPx = min(screenWidthPx, screenHeightPx) / 2f
+        val centerY = screenHeightPx / 2f
         val bottomY = blockTopPx + with(density) { ApprovalBlockHeight.toPx() }
         if (blockTopPx <= 0f || radiusPx <= 0f) {
             Wear.Size.Orb
@@ -514,7 +514,7 @@ fun BottomInteractiveBlock(
     // 胶囊形变：待机 52dp 圆 -> 思考 88dp -> 审批态拉长到弦安全宽度
     val targetWidth = when (mode) {
         BottomBlockMode.ACTION_ALLOW -> approvalCapsuleWidth
-        BottomBlockMode.THINKING_STOP -> 88.dp
+        BottomBlockMode.THINKING_STOP -> ScreenMetrics.ThinkingStopCapsuleWidthDp.dp
         else -> Wear.Size.Orb
     }
 
@@ -776,7 +776,7 @@ fun BottomInteractiveBlock(
                 .coerceAtLeast(BottomBarVisualMetrics.OrbVisualDiameter)
             // 主球 ↔ 贴边弧条：一条与屏幕同心的弧形胶囊，形状只认这条线性时间线（总长锁死）。
             val stripArc = BottomBarBaseline.stripArc(
-                screenHeightDp = screenHeightDp,
+                metrics = screenMetrics,
                 blockCenterYDp = blockCenterYDp,
                 morph = collapseProgressRaw,
                 orbDiameterDp = orbVisualTargetWidth.value,

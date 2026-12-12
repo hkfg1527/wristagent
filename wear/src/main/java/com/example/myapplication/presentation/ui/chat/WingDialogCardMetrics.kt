@@ -3,6 +3,7 @@ package com.example.myapplication.presentation.ui.chat
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
 
 /**
  * TextInputDialog 卡片的官方比例几何（JVM 可单测）。
@@ -19,11 +20,15 @@ import androidx.compose.ui.unit.dp
  */
 object WingDialogCardMetrics {
 
-    /** 水平边距占屏宽百分比（1.7.1 javap：PaddingDefaults.horizontalContentPaddingPercentage）。 */
-    const val HorizontalMarginPercent = 5.2f
+    /**
+     * 水平边距占屏宽百分比（1.7.1 javap：PaddingDefaults.horizontalContentPaddingPercentage）。
+     *
+     * 数值本体收在 [ScreenMetrics]（容器变形与输入卡必须同一份比例），这里只做 dp 系包装。
+     */
+    const val HorizontalMarginPercent = ScreenMetrics.DialogHorizontalMarginPercent
 
     /** 垂直边距占屏高百分比（1.7.1 javap：PaddingDefaults.verticalContentPaddingPercentage）。 */
-    const val VerticalMarginPercent = 10.0f
+    const val VerticalMarginPercent = ScreenMetrics.DialogVerticalMarginPercent
 
     /** 单侧水平边距：屏宽 × 5.2%。 */
     fun horizontalMarginDp(screenWidth: Dp): Dp = screenWidth * (HorizontalMarginPercent / 100f)

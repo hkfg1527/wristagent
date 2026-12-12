@@ -35,7 +35,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
@@ -52,13 +51,15 @@ import com.example.myapplication.agent.contract.RiskLevel
 import com.example.myapplication.presentation.ApprovalTone
 import com.example.myapplication.presentation.ui.ApprovalBlockHeight
 import com.example.myapplication.presentation.ui.ApprovalTextRes
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.ToolVisualMeta
 import com.example.myapplication.presentation.ui.theme.Wear
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 
-/** 审批文案宽度：240dp 圆屏上固定 190dp，两侧各留 25dp，正文不会碰到圆周。 */
-private val ApprovalTextWidth = 190.dp
+/** 审批文案宽度上限：240dp 圆屏上 190dp，两侧各留 25dp，正文不会碰到圆周。 */
+private val ApprovalTextWidth = ScreenMetrics.ApprovalTextWidthMaxDp.dp
 
 /**
  * 内容带底边距屏幕底的总预留：底距 12 + 审批底栏块 64 + 间隙 12 = 88dp（见 [ApprovalBandMetrics]）。
@@ -144,8 +145,8 @@ private fun riskBarsLit(level: RiskLevel): Int = when (level) {
  * 审批块高不写死，由调用点传入 [ApprovalBlockHeight]（= BottomBarReserve 76 − Space.Md 12）。
  */
 internal object ApprovalBandMetrics {
-    /** 底栏底距。ChatScreen.BottomBarBottomInset 是 private，只能在这里取同值。 */
-    const val BAR_BOTTOM_INSET_DP = 12f
+    /** 底栏底距（真源：[ScreenMetrics.ApprovalBarBottomInsetDp]）。 */
+    const val BAR_BOTTOM_INSET_DP = ScreenMetrics.ApprovalBarBottomInsetDp
 
     /**
      * 内容带与滑轨带之间的硬间隙，也是内容带底边到审批块顶边的距离。
@@ -153,7 +154,7 @@ internal object ApprovalBandMetrics {
      * 底栏块顶边同时就是滑轨 44dp 触控热区的顶边，32dp 的粉色胶囊在热区里上下各缩 6dp，
      * 所以文字最后一个可绘制像素到胶囊的真实间距是 12 + 6 = 18dp。
      */
-    const val CONTENT_TO_TRACK_GAP_DP = 12f
+    const val CONTENT_TO_TRACK_GAP_DP = ScreenMetrics.ApprovalContentToTrackGapDp
 
     /**
      * 固定头顶部的圆屏安全留白 8dp（= [Wear.Space.Sm]）。
@@ -162,19 +163,19 @@ internal object ApprovalBandMetrics {
      * y=5dp 处弦长只有 68dp、y=13dp 处 107dp，而「高风险操作」18sp 五个字宽 90dp。
      * 不留这 8dp，标题顶到 y≈5dp，两个字的上半截会被圆周直接切掉 —— 和"被滚动裁掉"是同一类毛病。
      */
-    const val HEADER_TOP_PAD_DP = 8f
+    const val HEADER_TOP_PAD_DP = ScreenMetrics.ApprovalHeaderTopPadDp
 
     /** 固定头里标题那一行的高：titleMedium 18/24sp 的行高，即 24dp（WearMaterialTheme 的显式覆写）。 */
-    const val HEADER_TITLE_LINE_DP = 24f
+    const val HEADER_TITLE_LINE_DP = ScreenMetrics.ApprovalHeaderTitleLineDp
 
     /** 标题与危险条之间的一段：[Wear.Space.Sm] 8dp。 */
-    const val HEADER_TITLE_TO_BARS_DP = 8f
+    const val HEADER_TITLE_TO_BARS_DP = ScreenMetrics.ApprovalHeaderTitleToBarsDp
 
     /** 危险条本身的高：3 段 32×8dp 里的 8dp。 */
-    const val HEADER_BARS_DP = 8f
+    const val HEADER_BARS_DP = ScreenMetrics.ApprovalBarsDp
 
     /** 文案块间距 10dp：块二/三/四之间用它，固定头到内容带也用同一条。 */
-    const val BLOCK_GAP_DP = 10f
+    const val BLOCK_GAP_DP = ScreenMetrics.ApprovalBlockGapDp
 
     /**
      * 固定头总高 = 圆屏留白 8 + 标题行 24 + 标题到条 8 + 条 8 + 到内容带的间距 10 = 58dp。
@@ -349,8 +350,9 @@ internal fun ApprovalFloatingLayer(
                             onDrawBehind { drawRect(brush = halo) }
                         }
                 )
-                val safeApprovalWidth = (LocalConfiguration.current.screenWidthDp * 0.80f)
-                    .coerceIn(148f, ApprovalTextWidth.value).dp
+                // 文案宽：屏宽 × 0.80，夹在 [148, 190] —— 全部由唯一真源算（ApprovalTextWidth 是同值上限）
+                val safeApprovalWidth = rememberScreenMetrics().approvalTextWidthDp
+                    .coerceAtMost(ApprovalTextWidth.value).dp
                 // 分带列：撑满文案带，但自己**不滚动** —— 滚动只发生在下面的内容带里。
                 Column(
                     modifier = Modifier

@@ -1,5 +1,7 @@
 package com.example.myapplication.presentation.ui
 
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
+
 /**
  * 聊天页的几何常量与纯运算：气泡与主键图形的尺寸都从这里取，
  * 让"气泡不许贴圆周""主键图形不小于圆的 40%"这类约束可以被单测钉死，而不是靠截图目测。
@@ -26,8 +28,8 @@ object ChatVisualMetrics {
     /** 主键图形盒（dp）：52dp 圆的 42%（旧值 16×11.5dp ≈ 31%）。 */
     const val OrbGlyphDp = 22f
 
-    /** 主键圆形直径（dp）：与 Wear.Size.Orb 同值。 */
-    const val OrbDiameterDp = 52f
+    /** 主键圆形直径（dp）：唯一出处是 [ScreenMetrics.OrbDiameterDp]（Wear.Size.Orb 也指向那里）。 */
+    const val OrbDiameterDp = ScreenMetrics.OrbDiameterDp
 
     /** 气泡到屏幕左右边缘的余量（dp）。 */
     fun sideGutterDp(

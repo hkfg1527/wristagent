@@ -66,7 +66,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +97,7 @@ import com.example.myapplication.presentation.TextInputState
 import com.example.myapplication.presentation.ui.M3eMotionRole
 import com.example.myapplication.presentation.ui.M3eMotionRouting
 import com.example.myapplication.presentation.ui.MinimalistKeyboardIcon
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
 import com.example.myapplication.presentation.ui.theme.Wear
 import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
@@ -202,9 +202,10 @@ internal fun TextInputDialog(
     }
 
     val density = LocalDensity.current
-    val windowPx = LocalWindowInfo.current.containerSize
-    val screenWidthDp = (windowPx.width / density.density).dp
-    val screenHeightDp = (windowPx.height / density.density).dp
+    // 屏幕尺寸只从唯一真源来（以前这里自己读 LocalWindowInfo.containerSize）
+    val screenMetrics = rememberScreenMetrics()
+    val screenWidthDp = screenMetrics.widthDp.dp
+    val screenHeightDp = screenMetrics.heightDp.dp
     val wingStartRect = WingContainerTransformMath.wingStartRectDp(screenWidthDp, screenHeightDp)
     // 预计算最终卡片 rect：首帧无需等 onGloballyPositioned 就能定位，消除首帧中心卡片闪跳；
     // 若弹出 IME 压缩父约束，再由 onGloballyPositioned 实测覆盖。

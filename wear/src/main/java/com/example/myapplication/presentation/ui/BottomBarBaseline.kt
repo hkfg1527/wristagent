@@ -1,5 +1,6 @@
 package com.example.myapplication.presentation.ui
 
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
 import com.example.myapplication.presentation.ui.theme.Wear
 
 /**
@@ -40,6 +41,9 @@ internal object BottomBarBaseline {
     fun blockCenterYDp(screenHeightDp: Float, bottomInsetDp: Float, blockHeightDp: Float): Float =
         screenHeightDp - bottomInsetDp - blockHeightDp / 2f
 
+    /** 栏心 y（dp）：直接用唯一真源算（底距 18 + 栏高 58 都在 ScreenMetrics 里）。 */
+    fun blockCenterYDp(metrics: ScreenMetrics): Float = metrics.bottomBarCenterYDp
+
     /** 收展进度（线性）→ 形变系数（平方）：主键在收起的前半段就迅速让位。 */
     fun collapseFractionOf(collapseProgress: Float): Float = collapseProgress.coerceIn(0f, 1f).let { it * it }
 
@@ -66,6 +70,24 @@ internal object BottomBarBaseline {
      *
      * 弧形胶囊 = 圆头描边的圆弧，所以"圆 → 弧"是同一族形状里的连续形变，不存在中途换绘制者。
      */
+    fun stripArc(
+        metrics: ScreenMetrics,
+        blockCenterYDp: Float,
+        morph: Float,
+        orbDiameterDp: Float,
+        stripLengthDp: Float = ScreenMetrics.CollapsedStripLengthDp,
+        stripThicknessDp: Float = ScreenMetrics.CollapsedStripThicknessDp,
+        edgeGapDp: Float = StripEdgeGapDp,
+    ): StripArc = stripArc(
+        screenHeightDp = metrics.safeHeightDp,
+        blockCenterYDp = blockCenterYDp,
+        morph = morph,
+        orbDiameterDp = orbDiameterDp,
+        stripLengthDp = stripLengthDp,
+        stripThicknessDp = stripThicknessDp,
+        edgeGapDp = edgeGapDp,
+    )
+
     fun stripArc(
         screenHeightDp: Float,
         blockCenterYDp: Float,

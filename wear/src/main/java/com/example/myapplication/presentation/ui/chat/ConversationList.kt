@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,6 +41,7 @@ import com.example.myapplication.presentation.ui.SpringColoredToolPill
 import com.example.myapplication.presentation.ui.SpringStreamingText
 import com.example.myapplication.presentation.ui.ThoughtPill
 import com.example.myapplication.presentation.ui.UserChatBubble
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.chat.CapsuleExpansion
 import com.example.myapplication.presentation.ui.chat.CapsuleKeys
 import com.example.myapplication.presentation.ui.components.Tone
@@ -106,7 +106,7 @@ internal fun ConversationList(
     modifier: Modifier = Modifier
 ) {
     val body = ChatBodyGeometry.of(compactMode)
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val screenWidthDp = rememberScreenMetrics().widthDp
     val cardMaxWidth = ChatVisualMetrics.agentCardMaxWidthDp(screenWidthDp).dp
     val listContentWidthDp = ChatVisualMetrics.listContentWidthDp(screenWidthDp)
     val userMaxWidth = ChatVisualMetrics.userBubbleWidthDp(listContentWidthDp).dp
@@ -284,7 +284,7 @@ internal fun ConversationListScaffold(
         transformation: SurfaceTransformation
     ) -> Unit,
 ) {
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val screenWidthDp = rememberScreenMetrics().widthDp
     val horizontalPaddingDp = ChatVisualMetrics.listHorizontalPaddingDp(screenWidthDp).dp
     // 空态紧凑屏整列上提：问候卡底边必须让开主球顶部（EmptyStateLayout 已按实测几何定档）
     val density = LocalDensity.current

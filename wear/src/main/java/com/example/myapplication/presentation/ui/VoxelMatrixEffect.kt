@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.agent.ApprovalVisualState
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
 import com.example.myapplication.presentation.ui.theme.Wear
 import kotlin.math.abs
 import kotlin.math.cos
@@ -435,7 +436,7 @@ fun UnifiedMatrixCanvas(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val stepPx = with(density) { gridSpacingDp.dp.toPx() }.coerceAtLeast(10f)
-        val micOriginOffsetPx = with(density) { 34.dp.toPx() }
+        val micOriginOffsetPx = with(density) { ScreenMetrics.MatrixMicOriginOffsetDp.dp.toPx() }
         val bounded = constraints.hasBoundedWidth && constraints.hasBoundedHeight
         val boxWidthPx = if (bounded) constraints.maxWidth.toFloat() else 0f
         val boxHeightPx = if (bounded) constraints.maxHeight.toFloat() else 0f

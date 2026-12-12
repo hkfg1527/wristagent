@@ -5,7 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.presentation.ui.BottomBarVisualMetrics
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
 import com.example.myapplication.presentation.ui.theme.Wear
 import kotlin.math.hypot
 import kotlin.math.min
@@ -27,27 +27,26 @@ object WingContainerTransformMath {
      * 静态翼面（34dp）紧接着出现，真机上就是"先闪一下大一圈的旧圆，再突然缩小"。
      * 容器形变的起点必须是**看得见的那颗圆**，不是可点区域的方框。
      */
-    val WingSizeDp: Dp = BottomBarVisualMetrics.WingVisualDiameter
+    val WingSizeDp: Dp = ScreenMetrics.WingVisualDiameterDp.dp
 
     /** 触控命中区直径（44dp）：只用于圆屏裁切校验，不参与形变几何。 */
-    val WingTouchSizeDp: Dp = Wear.Size.Touch
+    val WingTouchSizeDp: Dp = ScreenMetrics.WingTouchDiameterDp.dp
 
     /** 翼中心相对屏中线的水平偏移：x = W/2 − 49dp（与 52dp 主键留 1dp 缝，192dp 屏下过冲零裁切）。 */
-    val WingCenterOffsetXDp: Dp = 49.dp
+    val WingCenterOffsetXDp: Dp = ScreenMetrics.WingCenterOffsetDp.dp
 
     /** 底栏常驻高度（IdleBlockHeight）：翼竖直居中于栏内。 */
-    val BarHeightDp: Dp = 58.dp
+    val BarHeightDp: Dp = ScreenMetrics.BottomBarBlockHeightDp.dp
 
     /** 底栏底距（ChatScreen.BottomBarBottomInset）：抬到 18dp 避开 192dp 圆屏底部窄弦裁切。 */
-    val BottomInsetDp: Dp = 18.dp
+    val BottomInsetDp: Dp = ScreenMetrics.BottomBarBottomInsetDp.dp
 
     fun wingFitsInsideRoundScreen(
-        screenWidth: Dp,
-        screenHeight: Dp,
+        metrics: ScreenMetrics,
         overshootMultiplier: Float = 1.05f,
     ): Boolean {
-        val w = screenWidth.value
-        val h = screenHeight.value
+        val w = metrics.widthDp
+        val h = metrics.heightDp
         val radius = min(w, h) / 2f
         if (radius <= 0f) return false
         val dx = WingCenterOffsetXDp.value * overshootMultiplier
@@ -56,6 +55,15 @@ object WingContainerTransformMath {
         val wingRadius = WingTouchSizeDp.value / 2f
         return hypot(dx, dy) + wingRadius <= radius
     }
+
+    fun wingFitsInsideRoundScreen(
+        screenWidth: Dp,
+        screenHeight: Dp,
+        overshootMultiplier: Float = 1.05f,
+    ): Boolean = wingFitsInsideRoundScreen(
+        ScreenMetrics.of(screenWidth.value, screenHeight.value),
+        overshootMultiplier,
+    )
 
     /** 图标反缩放倍率：抵消容器缩小，让 15×11dp 键盘图标在退场全过程保持原始尺寸不糊缩。 */
     fun iconCounterScale(containerScale: Float): Float = 1f / containerScale.coerceAtLeast(0.20f)
@@ -69,9 +77,15 @@ object WingContainerTransformMath {
     /**
      * 左翼的屏幕 rect（dp 系）：240dp 屏 = Rect(48,177,92,221)。
      */
-    fun wingStartRectDp(w: Dp, h: Dp): Rect {
-        val centerX = w / 2f - WingCenterOffsetXDp
-        val centerY = h - BottomInsetDp - BarHeightDp / 2f
+    fun wingStartRectDp(metrics: ScreenMetrics, forRightWing: Boolean = false): Rect {
+        val screenWidthDp = metrics.widthDp.dp
+        val screenHeightDp = metrics.heightDp.dp
+        val centerX = if (forRightWing) {
+            screenWidthDp / 2f + WingCenterOffsetXDp
+        } else {
+            screenWidthDp / 2f - WingCenterOffsetXDp
+        }
+        val centerY = screenHeightDp - BottomInsetDp - BarHeightDp / 2f
         val half = WingSizeDp / 2f
         return Rect(
             (centerX - half).value,
@@ -81,18 +95,15 @@ object WingContainerTransformMath {
         )
     }
 
+    fun wingStartRectDp(w: Dp, h: Dp): Rect =
+        wingStartRectDp(ScreenMetrics.of(w.value, h.value), forRightWing = false)
+
     /** 右翼的屏幕 rect（dp 系，左右翼对称镜像，供 SessionDrawer 悬浮 M3E 卡片容器变形起点使用）。 */
-    fun rightWingStartRectDp(w: Dp, h: Dp): Rect {
-        val centerX = w / 2f + WingCenterOffsetXDp
-        val centerY = h - BottomInsetDp - BarHeightDp / 2f
-        val half = WingSizeDp / 2f
-        return Rect(
-            (centerX - half).value,
-            (centerY - half).value,
-            (centerX + half).value,
-            (centerY + half).value
-        )
-    }
+    fun rightWingStartRectDp(metrics: ScreenMetrics): Rect =
+        wingStartRectDp(metrics, forRightWing = true)
+
+    fun rightWingStartRectDp(w: Dp, h: Dp): Rect =
+        rightWingStartRectDp(ScreenMetrics.of(w.value, h.value))
 
     /**
      * 容器圆角从翼圆半径连续长到 [endRadius]（默认卡片圆角 Wear.Radius.Card 24dp）。
@@ -291,27 +302,26 @@ object WingMenuTransformMath {
     fun progressTarget(page: WingMenuPage): Float =
         if (page == WingMenuPage.Root) 0f else 1f
 
-    /** 窄屏阈值：192dp 真表（Pixel Watch 2）在此之下，240dp 模拟器在上。 */
-    const val CompactPageWidthThreshold = 210f
+    /** 窄屏阈值（真源：[ScreenMetrics.CompactWidthThresholdDp]）：192dp 真表在此之下，240dp 模拟器在上。 */
+    const val CompactPageWidthThreshold = ScreenMetrics.CompactWidthThresholdDp
 
     /**
-     * 窄屏（<210dp）是否改用紧凑档：真机 384px/192dp 上「标题 + hero + 主按钮 + 两颗大条目」
+     * 窄屏（小于 210dp）是否改用紧凑档：真机 384px/192dp 上「标题 + hero + 主按钮 + 两颗大条目」
      * 必须在**不滚动**的前提下全部进弧内，否则第二颗条目与「立即压缩」会被圆屏切掉（真机实测）。
      */
-    fun heroIsCompact(screenWidthDp: Float): Boolean =
-        screenWidthDp > 0f && screenWidthDp < CompactPageWidthThreshold
+    fun heroIsCompact(screenWidthDp: Float): Boolean = ScreenMetrics.ofWidth(screenWidthDp).isCompact
 
     /** 紧凑档 hero 的高度上限；宽屏保持原来的三行版。 */
     fun heroMaxHeightDp(screenWidthDp: Float): Dp =
-        if (heroIsCompact(screenWidthDp)) 84.dp else 104.dp
+        ScreenMetrics.ofWidth(screenWidthDp).heroMaxHeightDp.dp
 
     /** hero 主文案允许的行数：紧凑档单行省略，宽屏两行。 */
     fun heroPrimaryMaxLines(screenWidthDp: Float): Int =
-        if (heroIsCompact(screenWidthDp)) 1 else 2
+        ScreenMetrics.ofWidth(screenWidthDp).heroPrimaryMaxLines
 
     /** 根级大条目是否显示次行：紧凑档只留标题（把高度让给"不滚动看全"）。 */
     fun rootEntryShowsSubtitle(screenWidthDp: Float): Boolean =
-        !heroIsCompact(screenWidthDp)
+        ScreenMetrics.ofWidth(screenWidthDp).rootEntryShowsSubtitle
 
     /** 两端插值并夹取到 0..1：几何通道绝不过冲。 */
     private fun lerpDp(from: Dp, to: Dp, progress: Float): Dp {

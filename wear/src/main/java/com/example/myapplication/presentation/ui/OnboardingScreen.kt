@@ -1,6 +1,5 @@
 package com.example.myapplication.presentation.ui
 
-import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -41,7 +40,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.MaterialTheme
 import com.example.myapplication.agent.AgentPreferences
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
 import com.example.myapplication.presentation.ui.settings.motionSpec
 import com.example.myapplication.presentation.ui.theme.Wear
@@ -167,14 +167,14 @@ internal data class OnboardingLayoutRow(
  * 引导页响应式双屏几何：所有尺寸按屏幕最小直径计算，192dp(384px) 与 233dp/240dp(480px) 均零裁切。
  */
 internal object OnboardingGeometry {
-    /** 紧凑手表直径（dp）：384px @2x。 */
-    const val CompactCircleDiameterDp = 192f
+    /** 紧凑手表直径（dp）：384px @2x（真源：[ScreenMetrics.CompactDiameterDp]）。 */
+    const val CompactCircleDiameterDp = ScreenMetrics.CompactDiameterDp
 
-    /** 默认参考直径（dp）：466px @2x，保持已有大屏比例基准。 */
-    const val CircleDiameterDp = 233f
+    /** 默认参考直径（dp）：466px @2x，保持已有大屏比例基准（真源：[ScreenMetrics.ReferenceDiameterDp]）。 */
+    const val CircleDiameterDp = ScreenMetrics.ReferenceDiameterDp
 
-    /** 模拟器参考直径（dp）：480px @2x。 */
-    const val EmulatedCircleDiameterDp = 240f
+    /** 模拟器参考直径（dp）：480px @2x（真源：[ScreenMetrics.WideDiameterDp]）。 */
+    const val EmulatedCircleDiameterDp = ScreenMetrics.WideDiameterDp
 
     const val EntryShiftDp = 4f
     val GapDp: Float = Wear.Space.Xs.value
@@ -214,9 +214,10 @@ internal object OnboardingGeometry {
      * - 中间尺寸线性插值，凸圆弦约束自然全部满足。
      */
     fun layoutFor(circleDiameterDp: Float): OnboardingLayoutSpec {
-        val safeDiameter = circleDiameterDp.coerceAtLeast(CompactCircleDiameterDp)
-        val t = ((safeDiameter - CompactCircleDiameterDp) /
-            (CircleDiameterDp - CompactCircleDiameterDp)).coerceIn(0f, 1f)
+        // 直径夹取与 0..1 插值位置都由唯一真源给出（ScreenMetrics.onboardingProgress）
+        val metrics = ScreenMetrics.of(circleDiameterDp, circleDiameterDp)
+        val safeDiameter = metrics.circleDiameterDp
+        val t = metrics.onboardingProgress
 
         val illustrationDp = lerp(56f, 96f, t)
         val frameRadiusDp = lerp(24f, 40f, t)
@@ -305,17 +306,14 @@ internal object OnboardingGeometry {
 /**
  * 引导页：开场点阵汇聚 -> 底座/表针/进度弧形变 -> 真实本机初始化（配置延后至设置）-> 五页手势教学。
  */
-@SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
 fun OnboardingScreen(
     modifier: Modifier = Modifier,
     preferences: AgentPreferences,
     onFinish: () -> Unit
 ) {
-    val configuration = LocalConfiguration.current
-    val screenDiameterDp = minOf(configuration.screenWidthDp, configuration.screenHeightDp)
-        .toFloat()
-        .coerceAtLeast(OnboardingGeometry.CompactCircleDiameterDp)
+    // 圆屏直径只从唯一真源来：短边、且不低于最窄真实圆屏（192dp）
+    val screenDiameterDp = rememberScreenMetrics().circleDiameterDp
     val layout = remember(screenDiameterDp) { OnboardingGeometry.layoutFor(screenDiameterDp) }
 
     val animationsEnabled = LocalAnimationsEnabled.current

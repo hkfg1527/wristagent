@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -56,6 +55,8 @@ import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.scroll.SilkyMotion
 import kotlin.math.roundToInt
 
@@ -188,10 +189,11 @@ internal fun <T> SettingsRouteHost(
 ) {
     val animated = LocalAnimationsEnabled.current
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
-    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
-    val topFallbackYPx = with(density) { 46.dp.toPx() }
+    // 容器变形的屏幕参数与落顶回退位，全部来自唯一真源
+    val screenMetrics = rememberScreenMetrics()
+    val screenWidthPx = with(density) { screenMetrics.widthDp.dp.toPx() }
+    val screenHeightPx = with(density) { screenMetrics.heightDp.dp.toPx() }
+    val topFallbackYPx = with(density) { ScreenMetrics.SettingsHeaderFallbackTopDp.dp.toPx() }
 
     val progress = remember { Animatable(1f) }
     var previousTarget by remember { mutableStateOf(target) }
@@ -394,7 +396,8 @@ private fun SinglePillMorphOverlay(
         } else {
             maxWrappedPx * 0.55f
         }
-    val endHeightDp = targetPillSize?.height?.takeIf { it > 0f }?.let { with(density) { it.toDp().value } } ?: 36f
+    val endHeightDp = targetPillSize?.height?.takeIf { it > 0f }?.let { with(density) { it.toDp().value } }
+        ?: ScreenMetrics.SettingsPillHeightDp
     // 保留 M3E 弹簧位置与宽度的轻回弹（α/圆角/文字淡出走 clamped p，位置与宽走 unclamped progress）
     val currentW = PillHeaderMorphMath.expressiveWidthPx(start.width, wrappedWidthPx, progress)
     val currentH = with(density) {

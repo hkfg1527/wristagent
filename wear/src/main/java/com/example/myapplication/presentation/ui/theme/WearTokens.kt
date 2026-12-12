@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.MaterialTheme
 import com.example.myapplication.presentation.ui.settings.AppearanceBootstrap
@@ -161,10 +162,10 @@ object Wear {
          *
          * 所以改这个值不是"补上 4dp 的无障碍欠账"，而是重排引导页几何：先改圆屏预算，再改这里。
          */
-        val Touch = 44.dp
+        val Touch = ScreenMetrics.TouchTargetDp.dp
         val ChipHeight = 32.dp
         val BadgeHeight = 20.dp
-        val Orb = 52.dp
+        val Orb = ScreenMetrics.OrbDiameterDp.dp
         val TopContentInset = 34.dp
         /** 底栏保留区：主键 52dp + 底距 12dp + 12dp 余量，尽量把高度让给正文 */
         val BottomBarReserve = 76.dp

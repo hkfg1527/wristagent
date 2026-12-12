@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -43,6 +42,7 @@ import androidx.wear.compose.material3.SplitSwitchButton
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import com.example.myapplication.R
+import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.scroll.CircleFit
 import com.example.myapplication.presentation.ui.scroll.SilkyMotion
 import com.example.myapplication.presentation.ui.scroll.SilkyMotions
@@ -125,7 +125,7 @@ fun SettingsScreenScaffold(
     content: TransformingLazyColumnScope.(SilkyMotion) -> Unit,
 ) {
     val effective = rememberSilkyMotion(motion)
-    val configuration = LocalConfiguration.current
+    val screenMetrics = rememberScreenMetrics()
     ScreenScaffold(
         scrollState = state,
         // 官方边键：贴圆下缘的月牙形按钮，列表能往上滚时自己出来
@@ -143,7 +143,7 @@ fun SettingsScreenScaffold(
             PaddingValues(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 16.dp)
         } else if (centerFirstItem) {
             val centeredTopDp = SettingsFirstItemCenter.sectionsTopPaddingDp(
-                screenHeightDp = configuration.screenHeightDp.toFloat(),
+                screenHeightDp = screenMetrics.heightDp,
                 firstSectionHeightDp = SettingsLayout.RowMinHeight.value,
             ).dp
             PaddingValues(
