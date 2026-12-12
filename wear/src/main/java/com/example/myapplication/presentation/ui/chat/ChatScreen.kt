@@ -123,6 +123,14 @@ private const val CameraPauseAfterUserScrollMs = 1200L
 private const val BottomBarPresenceIdlePollMs = 250L
 
 /**
+ * 变淡 / 回亮的过渡时长。
+ *
+ * 直接从 1.0 切到 0.55 是一帧跳变，看起来是"闪一下"而不是"变淡"；
+ * 280ms 足够看出渐变，又短到不会和后续的收起动画撞在一起。
+ */
+private const val BottomBarPresenceFadeMs = 280
+
+/**
  * 让位状态机的滚动续投节拍（毫秒）。
  *
  * 触摸拖动期间 isScrollInProgress 只翻转一次，投递必须按节拍续，否则一次长按拖动累计恒为 0；
@@ -468,8 +476,18 @@ fun ChatScreen(
     // 整簇变淡的唯一出口：稳定 lambda，绘制期才读。
     // 收起态一律不淡 —— 只管 presence 自己收起的会漏掉旧闸（轮末自动收）收起的那一半场景：
     // 那时 presence 还是 Expanded 且累计刚过 300ms，贴边小白条会被画成半透明，看着像没画上去。
+    //
+    // 组合期只读「目标值」：它只在阈值翻转时变，不是逐帧值。
+    val presenceTargetAlpha = if (barModeNow == BottomBarMode.Collapsed) 1f else presence.value.alpha
+    // 变淡必须有过渡：直接把 1.0 与 0.55 来回切是一帧跳变，屏幕上就是"啪"地闪一下。
+    // 主人 2026-12-12 的口径是「慢慢变淡」，所以这里挂一条短过渡，绘制期读动画后的值。
+    val presenceAlphaAnim = animateFloatAsState(
+        targetValue = presenceTargetAlpha,
+        animationSpec = tween(durationMillis = if (animationsEnabled) BottomBarPresenceFadeMs else 0),
+        label = "presenceFade",
+    )
     val presenceAlphaFor: () -> Float = remember {
-        { if (barModeNow == BottomBarMode.Collapsed) 1f else presence.value.alpha }
+        { presenceAlphaAnim.value }
     }
 
     // 形态切换：收起态 → 贴边小白条；展开态（轻触 / 到底 / 新回合 / 强制态）→ 完整主键。

@@ -153,9 +153,19 @@ object BottomBarPresence {
         // 乱序时间戳：宁可少清一次，也不许算出负间隔把累计搞坏。
         if (atMs <= last) return state
         return if (atMs - last > policy.idleResetMs) {
-            // 停顿超过 2s = 这一轮滚动结束，进度作废、回到常亮。
+            // 停顿超过 2s = 这一轮滚动结束。分成两种情况：
+            //  · 已经变过淡（累计越过 fadeAfterMs）：用户滚过、看得到变淡，之后一直没碰 —— 按主人
+            //    2026-12-12 的口径收成小白条。只靠"累计滚满 3 秒"太难触发，实际几乎撞不到。
+            //  · 没变过淡（只蹭了一下）：用户根本看不出变化，不该突然把底栏收走，只恢复常亮。
             // 已收起的小白条不受影响：它是被"收起"这个既定结论钉住的，不靠清零来展开（展开只认显式事件）。
-            state.copy(scrolledMs = 0L, alpha = FULL_ALPHA, lastScrollAtMs = atMs)
+            // 用户接管过时 scrolledMs 恒为 0，上面那条早退已经拦住了，不会走到这里。
+            val shouldCollapse = state.scrolledMs >= policy.fadeAfterMs
+            state.copy(
+                presence = if (shouldCollapse) BarPresence.Collapsed else state.presence,
+                alpha = FULL_ALPHA,
+                scrolledMs = 0L,
+                lastScrollAtMs = atMs,
+            )
         } else {
             // 只是换格间隙：观测点前移、累计原样保留。停顿本身绝不进累计，否则手指一停就自己攒满 3 秒。
             state.copy(lastScrollAtMs = atMs)

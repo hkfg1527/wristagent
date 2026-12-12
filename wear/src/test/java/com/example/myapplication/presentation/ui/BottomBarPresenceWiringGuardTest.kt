@@ -74,6 +74,23 @@ class BottomBarPresenceWiringGuardTest {
     }
 
     @Test
+    fun theFadeIsAnimatedInsteadOfASingleFrameJump() {
+        assertTrue(
+            "变淡必须走动画过渡：直接把 1.0 与 0.55 来回切是一帧跳变，屏幕上像闪一下，" +
+                "主人 2026-12-12 明确要「慢慢变淡」",
+            chat.contains("animateFloatAsState(") && chat.contains("label = \"presenceFade\""),
+        )
+        assertTrue(
+            "过渡时长必须是一个命名常量（便于调参），且被动画规格真正用上",
+            chat.contains("BottomBarPresenceFadeMs") && chat.contains("durationMillis = if (animationsEnabled) BottomBarPresenceFadeMs"),
+        )
+        assertTrue(
+            "绘制期读的必须是动画后的值，不是 reducer 的目标值",
+            chat.contains("presenceAlphaAnim.value"),
+        )
+    }
+
+    @Test
     fun theDeadUserCollapseEntryIsGoneFromTheGate() {
         val gate = cleanCode(BaselinePath)
         assertFalse(
@@ -146,18 +163,20 @@ class BottomBarPresenceWiringGuardTest {
             chat.contains("presenceAlpha = presence.value.alpha"),
         )
         assertEquals(
-            "presence.value.alpha 全文只许出现一次（就是那个 lambda 体内）",
+            "presence.value.alpha 全文只许出现一次（算目标值的那一行）",
             1,
             occurrences(chat, "presence.value.alpha"),
         )
-        val reader = enclosingBody(chat, "presence.value.alpha", "remember")
+        val targetLine = chat.lines().first { it.contains("presence.value.alpha") }
         assertTrue(
-            "presence.value.alpha 只许活在 remember 出来的稳定 lambda 里",
-            reader.contains("presence.value.alpha") && reader.contains("else"),
+            "目标值那一行必须同时照顾两条收起理由：状态机收起与轮末闸收起 —— " +
+                "贴边小白条不许被画成半透明，看着像没画上去（实得：$targetLine）",
+            targetLine.contains("barModeNow == BottomBarMode.Collapsed") && targetLine.contains("1f"),
         )
+        val reader = enclosingBody(chat, "presenceAlphaAnim.value", "remember")
         assertTrue(
-            "收起态一律不淡：两条收起理由（状态机 / 轮末闸）都要照顾到，贴边小白条不许被画成半透明",
-            reader.contains("barModeNow == BottomBarMode.Collapsed") && reader.contains("1f"),
+            "下传的稳定读取器只许读动画后的值（绘制期读，组合期不读）",
+            reader.contains("presenceAlphaAnim.value"),
         )
     }
 
