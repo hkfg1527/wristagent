@@ -122,6 +122,14 @@ private const val CameraPauseAfterUserScrollMs = 1200L
 /** 让位状态机的空闲探测间隔：250ms 足以判出 2000ms 的停顿，又不让主线程一直醒着。 */
 private const val BottomBarPresenceIdlePollMs = 250L
 
+/**
+ * 让位状态机的滚动续投节拍（毫秒）。
+ *
+ * 触摸拖动期间 isScrollInProgress 只翻转一次，投递必须按节拍续，否则一次长按拖动累计恒为 0；
+ * 80ms 约等于 12Hz，既够平滑地累加"滚了多久"，又不会让主线程每帧醒一次。
+ */
+private const val BottomBarPresenceScrollTickMs = 80L
+
 /** 审批态对话列表的残留不透明度：退到 35%，仍能辨认"这些内容还没走"。 */
 private const val ApprovalListAlpha = 0.35f
 
@@ -540,9 +548,7 @@ fun ChatScreen(
             .collect {
                 userScrolledAway = true
                 val now = SystemClock.uptimeMillis()
-                // 让位状态机的滚动输入：拖拽与表冠共用这一个收集器（同一把 scroll 互斥锁），
-                // 不另起第二个来源 —— 同一次滚动被算两遍时间差，累计翻倍，"3 秒收起"会提前一半发生。
-                dispatchPresence(PresenceEvent.Scroll(now))
+                // 旧闸（轮末自动收）只关心"用户滚过一次"，一次手势投一次即可。
                 val outcome = BottomBarCollapseGate.onUserScroll(
                     mode = barModeNow,
                     state = collapseGate,
@@ -553,6 +559,16 @@ fun ChatScreen(
                 )
                 collapseGate = outcome.state
                 applyBarMode(outcome.mode)
+                // 让位状态机要的是"滚了多久"，不是"滚过几次"。
+                // isScrollInProgress 在按住拖动期间只翻转一次（按下那一帧），若这里只投一次 Scroll，
+                // 一次长按拖动累计恒为 0ms —— 变淡与 3 秒收起在手指上永远不触发（表冠一格一个事件，不受影响）。
+                // 所以滚动进行中按 80ms 节拍续投；松手/惯性结束后循环自己退出。
+                // 拖拽与表冠仍然共用这一个来源（同一把 scroll 互斥锁），不另起第二个：
+                // 同一次滚动被算两遍时间差，累计会翻倍，"3 秒收起"提前一半发生。
+                while (listState.isScrollInProgress) {
+                    dispatchPresence(PresenceEvent.Scroll(SystemClock.uptimeMillis()))
+                    delay(BottomBarPresenceScrollTickMs)
+                }
             }
     }
 

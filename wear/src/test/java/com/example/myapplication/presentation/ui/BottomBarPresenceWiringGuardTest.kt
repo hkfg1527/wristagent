@@ -73,6 +73,17 @@ class BottomBarPresenceWiringGuardTest {
         )
     }
 
+    @Test
+    fun touchScrollingKeepsTickingInsteadOfCountingOnlyTheGestureStart() {
+        val scrollBody = enclosingBody(chat, "PresenceEvent.Scroll(", "LaunchedEffect(")
+        assertTrue(
+            "手指拖动期间 listState.isScrollInProgress 只翻转一次（按下那一帧），若只在翻转时投一次 Scroll，" +
+                "一次长按拖动累计恒为 0ms —— 变淡与 3 秒收起在手指上永远不触发（表冠一格一个事件，不受影响）。" +
+                "必须在滚动进行中按节拍续投。",
+            scrollBody.contains("delay(") && scrollBody.contains("while"),
+        )
+    }
+
     // ================= 2. AutoCollapse 本轮不接线 =================
 
     @Test
