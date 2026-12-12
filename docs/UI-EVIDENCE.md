@@ -962,6 +962,24 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
   左翼 `desc=打开键盘` 在 [50,246][138,334]（删除 420ms 藏翼尾巴后的效果）。
 - 系统设置：根页滚一格到「系统设置」，点开进设置页（`settings-from-drawer.png`）。
 - 0.0.0.321~324 的截图与数字记在 `docs/SESSION-2026-12-11.md` 第一~四段（本轮未搬进本台账）。
+## 0.0.0.327 · 点击不切滚动曲线 / 按钮配色单一色源 / 熔球收尾改亮度（Pixel Watch 2 / 384×384 / 192dp）
+
+装机：Release 0.0.0.327 / versionCode 365（install -r → Success）。截图在 .dsh-shots/v327/。
+
+- **设置根页行语言（A4 验收）**：s5_settings.png（根页首屏）与 s6_settings_scrolled.png（滚一格后）。
+  两屏里所有条目都是同一枚整宽胶囊（RoundedCornerShape(percent = 50)），没有再出现 18dp/小圆角混排；
+  非中心行的变暗是 SilkyScroll 的「中心行最亮」曲线，文字仍可读。中心行（生成 T=1 · HIGH / 上下文 96 turns）
+  底色比邻行亮一档 —— 这是设计口径，不是 disabled 态。
+- **主键静息尺寸**：s4_idle_327.png 白域 100×100px、圆心 (191.5, 289.5)，与 0.0.0.326 实测一致
+  （48dp × 1.05 静息微放）。idleRestBoost 是**静息口径**、不是收尾脉冲，本轮未动它 —— 动它就得重新定量法。
+- **两条黑三角（贴边弧条两端透镜形缺口）**：0.0.0.327 已包含 f2cf9b7 的路径绕向修复
+  （addOval 显式 Path.Direction.Clockwise，配合 StripCapWindingGuardTest 源码守卫）。
+  **本台账未取得复验截图**：小白条只在「一轮对话正常结束」后出现，而本轮模型服务
+  192.168.137.1:8899 连不上（s4_idle_327.png 中央错误卡「请求失败 · Failed to connect to /」），
+  BottomBarCollapseGate 一直停在 Expanded。**未验证，不宣称修好**；等服务恢复后补拍。
+- **熔球收尾**（去受击微弹 + 液桥末段亮度化掉 + 组合期读改绘制期读）：只有结构证据
+  （MetaballLayerAlphaTest 5 条、BottomBarCollapseProgressReadPhaseGuardTest 2 条、全量绿），
+  **动画观感必须人眼看**；真机观感结论待主人确认。
 
 
 

@@ -79,8 +79,13 @@ import com.example.myapplication.presentation.deriveBottomBlockMode
 import com.example.myapplication.presentation.ExternalPrompt
 import com.example.myapplication.presentation.ModelCycle
 import com.example.myapplication.presentation.SESSION_SAVE_FAILED_HINT
+import com.example.myapplication.presentation.ui.BarPresence
 import com.example.myapplication.presentation.ui.BottomBarCollapseGate
 import com.example.myapplication.presentation.ui.BottomBarMode
+import com.example.myapplication.presentation.ui.BottomBarPresence
+import com.example.myapplication.presentation.ui.PresenceEvent
+import com.example.myapplication.presentation.ui.PresencePolicy
+import com.example.myapplication.presentation.ui.PresenceState
 import com.example.myapplication.presentation.ui.ApprovalBlockHeight
 import com.example.myapplication.presentation.ui.RenderableConversationItem
 import com.example.myapplication.presentation.ui.CollapsedStripHeight
@@ -103,6 +108,7 @@ import com.example.myapplication.voice.AsrProviderId
 import com.example.myapplication.voice.VoiceInputManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -112,6 +118,9 @@ import kotlin.math.abs
 
 /** 用户主动滚动（拖拽/表冠）后，镜头暂停这么久再继续跟随，避免和手指抢。 */
 private const val CameraPauseAfterUserScrollMs = 1200L
+
+/** 让位状态机的空闲探测间隔：250ms 足以判出 2000ms 的停顿，又不让主线程一直醒着。 */
+private const val BottomBarPresenceIdlePollMs = 250L
 
 /** 审批态对话列表的残留不透明度：退到 35%，仍能辨认"这些内容还没走"。 */
 private const val ApprovalListAlpha = 0.35f
@@ -427,20 +436,96 @@ fun ChatScreen(
         if (bottomBarMode != next) viewModel.setBottomBarMode(next)
     }
 
+    // 协程/绘制期读的"当前形态"：两条收起理由（旧闸与本状态机）都会改它，
+    // 变淡判定与滚动判定读的都是这个最新值，不是组合期捕获的旧值。
+    val barModeNow by rememberUpdatedState(bottomBarMode)
+
+    // ================= 底栏三段式让位（纯状态机接线）=================
+    // 主人口径：常亮 → 滚约 0.3s 轻微变淡 → 累计滚约 3s 收成小白条；点一下小白条就展开，本轮不再自动收。
+    // 阈值、累计、接管全部在 BottomBarPresence（纯函数、毫秒级单测覆盖），这里只负责把六个真实输入接上：
+    //   Scroll ← 用户滚动收集器 / Idle ← 空闲探测 / TurnStart ← 新一轮
+    //   ReachedBottom ← 内容结尾可见 / Forced ← 强制态 / TapStrip ← 轻触收起态小白条。
+    // AutoCollapse（新对话后压根没滚也自动收起）是下一轮的扩展点，本轮不接线。
+    //
+    // presence 只以 MutableState 持有、**组合期一次都不读**：每投一格 Scroll 都会改写它，
+    // 组合期读一次就等于整棵 ChatScreen 每次滚动重组一遍（和 collapseProgress 同一条规矩）。
+    // 变淡走绘制期读取器下传，形态切换走 snapshotFlow（在组合外读快照）。
+    // 节奏参数只有这一份（0.3s 变淡 / 3s 收起 / 2s 清零）：宿主读它来决定空闲探测何时到点，
+    // 阈值本身仍由 reducer 判定，界面不自己比大小。
+    val presencePolicy = remember { PresencePolicy() }
+    val presence = remember { mutableStateOf(PresenceState()) }
+    fun dispatchPresence(event: PresenceEvent) {
+        presence.value = BottomBarPresence.reduce(presence.value, event, presencePolicy)
+    }
+    // 整簇变淡的唯一出口：稳定 lambda，绘制期才读。
+    // 收起态一律不淡 —— 只管 presence 自己收起的会漏掉旧闸（轮末自动收）收起的那一半场景：
+    // 那时 presence 还是 Expanded 且累计刚过 300ms，贴边小白条会被画成半透明，看着像没画上去。
+    val presenceAlphaFor: () -> Float = remember {
+        { if (barModeNow == BottomBarMode.Collapsed) 1f else presence.value.alpha }
+    }
+
+    // 形态切换：收起态 → 贴边小白条；展开态（轻触 / 到底 / 新回合 / 强制态）→ 完整主键。
+    // 这是叠加在旧闸之上的第二条收起理由：旧闸（轮末自动收）全部保留，两条都写同一个唯一入口。
+    // drop(1)：首帧的 Expanded 只是初值、不是一次形态变化 —— 拿它去 apply 会把切屏前存进
+    // ViewModel 的收起态顶回展开（从设置页回来会弹一下）。
+    LaunchedEffect(presence) {
+        snapshotFlow { presence.value.presence }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { next ->
+                when (next) {
+                    BarPresence.Collapsed -> applyBarMode(BottomBarMode.Collapsed)
+                    BarPresence.Expanded -> applyBarMode(BottomBarMode.Expanded)
+                }
+            }
+    }
+
+    // 空闲探测：状态机判断"停顿是否超过 idleResetMs"的唯一时钟。表冠一格一格转（一格几十毫秒、
+    // 换格间隙一两百毫秒），没有主动探测就永远判不出"人已经停了"：累计会卡在中间值、alpha 停在
+    // 55% 回不到常亮。有累计才转；清零或用户接管后挂起等状态变化 —— 没有累计时不空转。
+    //
+    // 采样节奏 250ms，但**只在"停顿已经越过 idleResetMs"的那一刻才真的投 Idle**：
+    // reducer 的短停顿分支会把观测点前移（onIdle 的"只是换格间隙"分支：lastScrollAtMs = atMs）。
+    // 每 250ms 盲投一次，观测点就被探测自己一路推着走，2001ms 的停顿永远量不出来 ——
+    // 那样 alpha 会永久停在 55%、累计也永不归零（"停顿超过 2s 清零"这条契约在真机上等于没接）。
+    // 到点判据取自状态里自己的 lastScrollAtMs 与 policy，界面不另写一份阈值。
+    LaunchedEffect(presence) {
+        while (isActive) {
+            snapshotFlow { presence.value.scrolledMs > 0L && !presence.value.userTookOver }
+                .first { it }
+            while (isActive) {
+                val current = presence.value
+                if (current.scrolledMs <= 0L || current.userTookOver) break
+                val now = SystemClock.uptimeMillis()
+                val dueInMs = current.lastScrollAtMs + presencePolicy.idleResetMs + 1 - now
+                if (dueInMs > 0L) {
+                    // 没到"停顿越线"的时刻：按采样节奏睡，滚动会把 lastScrollAtMs 顺手推后
+                    delay(minOf(dueInMs, BottomBarPresenceIdlePollMs))
+                } else {
+                    dispatchPresence(PresenceEvent.Idle(now))
+                }
+            }
+        }
+    }
+
     // ================= 自动收起的闸（纯状态机）=================
     // 规则：自动收起只在本轮对话刚开始、用户滚动时生效；用户一旦主动收起或主动展开过，
     // 直到下一轮对话开始之前底栏都不再自己动。
     var collapseGate by remember { mutableStateOf(BottomBarCollapseGate.State()) }
     // "刚开始"的窗口长度沿用设置项 bottom_bar_auto_hide_ms（1~8 秒）
     val autoHideMs = remember { AgentPreferences(context).bottomBarAutoHideMs }
-    val barModeNow by rememberUpdatedState(bottomBarMode)
     val forceExpandedNow by rememberUpdatedState(state.isBottomBarForceExpanded)
     val itemCountNow by rememberUpdatedState(conversationItems.size)
 
     val bottomBarForceExpanded = state.isBottomBarForceExpanded
     // 进入强制态（执行/审批/录音/弹窗/抽屉）立即展开并锁住，离开强制态不自动收起
     LaunchedEffect(bottomBarForceExpanded) {
-        if (bottomBarForceExpanded) applyBarMode(BottomBarMode.Expanded)
+        if (bottomBarForceExpanded) {
+            // 强制态同时通知让位状态机：形态被锁成强制时 alpha 必须回到 1.0、累计清零（接管标记不动）。
+            // 按"强制态翻转"投一次，不在逐帧/逐滚动路径上。
+            dispatchPresence(PresenceEvent.Forced(SystemClock.uptimeMillis()))
+            applyBarMode(BottomBarMode.Expanded)
+        }
     }
 
     // 用户自己把列表滚走了：这是"追加后要不要跟随"唯一的用户意愿来源。
@@ -454,10 +539,14 @@ fun ChatScreen(
             .filter { it }
             .collect {
                 userScrolledAway = true
+                val now = SystemClock.uptimeMillis()
+                // 让位状态机的滚动输入：拖拽与表冠共用这一个收集器（同一把 scroll 互斥锁），
+                // 不另起第二个来源 —— 同一次滚动被算两遍时间差，累计翻倍，"3 秒收起"会提前一半发生。
+                dispatchPresence(PresenceEvent.Scroll(now))
                 val outcome = BottomBarCollapseGate.onUserScroll(
                     mode = barModeNow,
                     state = collapseGate,
-                    nowMs = SystemClock.uptimeMillis(),
+                    nowMs = now,
                     atBottom = isContentEndVisible(listState, itemCountNow),
                     forceExpanded = forceExpandedNow,
                     delayMs = autoHideMs
@@ -473,6 +562,8 @@ fun ChatScreen(
         snapshotFlow { isContentEndVisible(listState, conversationItems.size) }
             .filter { visible -> visible }
             .collect {
+                // 滚到最新消息处：收起态必须自己展开 —— 收起不能是要额外操作才能退出的死状态。
+                dispatchPresence(PresenceEvent.ReachedBottom(SystemClock.uptimeMillis()))
                 val outcome = BottomBarCollapseGate.onContentEndVisible(barModeNow, collapseGate)
                 collapseGate = outcome.state
                 applyBarMode(outcome.mode)
@@ -520,7 +611,12 @@ fun ChatScreen(
     LaunchedEffect(activeTurnKey) {
         val key = activeTurnKey ?: return@LaunchedEffect
         if (!viewModel.claimAutoCollapseTurn(key)) return@LaunchedEffect
-        collapseGate = BottomBarCollapseGate.onTurnStart(collapseGate, SystemClock.uptimeMillis())
+        val now = SystemClock.uptimeMillis()
+        // 让位状态机同样认"新一轮"：清零累计、回到常亮、解除上一轮的接管。
+        // 只在 claim 成功时投一次：重进界面（切设置再回来）同一个 turnKey 会让这个 effect 重跑，
+        // 那时再投一次就等于把用户手动收起的底栏又顶开。
+        dispatchPresence(PresenceEvent.TurnStart(now))
+        collapseGate = BottomBarCollapseGate.onTurnStart(collapseGate, now)
     }
 
     // 外部 intent prompt：进入主界面且空闲时触发一次，随后回清并记录序号防止重组重放
@@ -727,14 +823,13 @@ fun ChatScreen(
                 state.pendingApproval?.risk?.aiRiskLevel ?: RiskLevel.MEDIUM
             ),
             collapseProgress = collapseProgressFor,
+            // 整簇变淡：绘制期读取器下传，布局 / 热区 / 点击位置一个像素都不动
+            presenceAlpha = presenceAlphaFor,
             collapseRequested = bottomBarMode == BottomBarMode.Collapsed,
             onOrbPressChange = { isOrbPressed = it },
-            onUserCollapse = {
-                val outcome = BottomBarCollapseGate.onUserCollapse(barModeNow, collapseGate, forceExpandedNow)
-                collapseGate = outcome.state
-                applyBarMode(outcome.mode)
-            },
             onUserExpand = {
+                // 轻触收起态小白条 = "这一轮我要看着底栏"：让位状态机展开并接管本轮，之后滚多久都不收。
+                dispatchPresence(PresenceEvent.TapStrip(SystemClock.uptimeMillis()))
                 val outcome = BottomBarCollapseGate.onUserExpand(barModeNow, collapseGate, forceExpandedNow)
                 collapseGate = outcome.state
                 applyBarMode(outcome.mode)

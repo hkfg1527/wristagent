@@ -220,10 +220,11 @@ fun BottomInteractiveBlock(
     // "是否收起"仍由它派生（collapseFraction < 0.5），但只在 derivedStateOf 里折叠成阈值布尔量，
     // **不再另收一个 collapsed 布尔** —— 两个来源在内容底部附近会互相打架，是两翼弹道被反复重启的输入端。
     collapseProgress: () -> Float = { 1f },
+    // 让位状态机的不透明度（常亮 1.0 / 滚 0.3s 后变淡 0.55）。和 collapseProgress 一样是
+    // **绘制期读取器**，组合期绝不读成 Float；只改整簇不透明度，布局 / 热区 / 点击位置一个像素都不动。
+    presenceAlpha: () -> Float = { 1f },
     // 底栏形态已切到收起：两翼必须先融合回主球，整簇才允许收成贴边弧条
     collapseRequested: Boolean = false,
-    // 用户主动收起（主键下滑）
-    onUserCollapse: () -> Unit = {},
     // 用户主动展开（小白条轻触 / 上滑）
     onUserExpand: () -> Unit = {},
     // 两翼是否仍在场（展开或飞行中）：调用方据此把"收成小条"推迟到融合完成
@@ -608,7 +609,12 @@ fun BottomInteractiveBlock(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { translationY = clusterOffsetDpFor().dp.toPx() },
+                    .graphicsLayer {
+                        translationY = clusterOffsetDpFor().dp.toPx()
+                        // 整簇变淡：绘制期读，动画每帧只失效绘制。只改不透明度 ——
+                        // 纵向位移仍然只有上面这一处写者（BottomBarBaselineTest 的不变量）。
+                        alpha = presenceAlpha()
+                    },
                 contentAlignment = Alignment.Center
             ) {
             // ================= 液态熔球层（画布比底栏高 20dp，上下隆起不再被 58dp 容器切掉） =================
@@ -973,10 +979,10 @@ fun BottomInteractiveBlock(
                                         if (totalDeltaY < -28.dp.toPx()) {
                                             // 展开态上滑：进设置（从小白条上滑先展开，再上滑一次才到这里）
                                             onSwipeUpSettings()
-                                        } else if (totalDeltaY > 28.dp.toPx()) {
-                                            // 下滑：主动收起成贴边小白条
-                                            onUserCollapse()
                                         }
+                                        // 下滑不再收起（主键下滑手势已整体删除）。竖滑未到上滑阈值时
+                                        // 什么都不做，但也不许掉进下面的"轻触"分支 —— 那会把一次竖滑
+                                        // 当成录音起录。
                                     } else if (isDraggingX) {
                                         // 水平滑动：只写状态，弹道由 LaunchedEffect(isSplitExpanded) 唯一驱动
                                         isSplitExpanded = true
