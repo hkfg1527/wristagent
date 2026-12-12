@@ -95,8 +95,10 @@ class ScreenMetricsParityTest {
         assertTrue(WingContainerTransformMath.wingFitsInsideRoundScreen(192.dp, 192.dp))
         assertTrue(WingContainerTransformMath.wingFitsInsideRoundScreen(240.dp, 240.dp))
 
-        same("arcRadius.37", 19.59f, WingContainerTransformMath.arcRadiusDp(0.37f).value)
-        same("arcRadius.1", 24f, WingContainerTransformMath.arcRadiusDp(1f).value)
+        // 形变终点圆角 = Wear.Radius.Card；0.0.0.331 起归位官方梯队 26dp（原 24dp），
+        // 17 + (26−17)×0.37 = 20.33，终点 26。
+        same("arcRadius.37", 20.33f, WingContainerTransformMath.arcRadiusDp(0.37f).value)
+        same("arcRadius.1", 26f, WingContainerTransformMath.arcRadiusDp(1f).value)
         same("iconCounter.4", 2.5f, WingContainerTransformMath.iconCounterScale(0.4f))
         same("wingSize", 34f, WingContainerTransformMath.WingSizeDp.value)
         same("barHeight", 58f, WingContainerTransformMath.BarHeightDp.value)

@@ -13,6 +13,13 @@
 
 ## [未发布]
 
+### 自绘圆角归位官方梯队（0.0.0.331）
+
+- `Wear.Radius.Control` 12dp → **8dp**、`Card` 24dp → **26dp**：取值规则改成机械规则「官方 ShapeTokens 梯队里最近的一档」
+  （梯队 4 / 8 / 18 / 26 / 36，`ShapeTokens` 字节码实证）。影响提示条、磨砂件三处、思考停止键、抽屉行与容器形变终点。
+- 顺带纠正一处错误注释：旧 KDoc 说改这两个值「牵动整页几何（行高、卡片内边距都按 12/24 布过）」——
+  半径只进 `clip` / `border`，不参与测量，行高与内边距一个都没变。
+- 守卫 `WearShapesTierTest.everySelfDrawnRadiusSitsOnTheOfficialLadder`（先红后绿）；全量 1776 条 / 266 套件 / 0 失败。
 ### 次生动作统一到描边档、outline 槽位不再隐形（0.0.0.330）
 
 - **主卡里的「选图」不再是同色 tonal 键**：官方 `FilledTonalButtonTokens.ContainerColor = SurfaceContainer`（1.7.1 字节码），

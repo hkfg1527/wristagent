@@ -64,17 +64,20 @@ object Wear {
 
     /**
      * 页面**自绘**控件用的圆角令牌（官方组件不吃这里，它们吃 [WearShapes]）。
-     * - [Control] 控件（行、按钮、滑轨、开关）
-     * - [Card] 卡片（对话框、浮层）
+     * - [Control] 控件（提示条、磨砂件、思考停止键、抽屉行）
+     * - [Card] 卡片（对话框、抽屉根卡、容器形变终点）
      *
-     * 注意：这两枚是页面自绘路径的历史值，**不在官方 ShapeTokens 梯队上**（官方是 4/8/18/26/36，
-     * 见 [WearShapes] 的 KDoc）。新增自绘控件请优先读 `MaterialTheme.shapes.medium`（18dp）/
-     * `MaterialTheme.shapes.large`（26dp），让圆角只有一个来源；这里保留旧值是因为它牵动整页几何
-     * （行高、卡片内边距都按 12/24 布过），改它属于几何真源的活，不在"配色/形状梯队归位"这一刀里。
+     * 取值规则：**官方 ShapeTokens 梯队里最近的一档**（梯队 4/8/18/26/36 见 [WearShapes] 的 KDoc）。
+     * 旧值 12/24 不在梯队上，2026-12-12 按"最近"归位成 8/26 —— 这次改的是 4dp 与 2dp 的圆角，
+     * 圆角只参与 clip / border，**不参与测量**，所以行高与内边距一个都没动（旧注释里"牵动整页几何"
+     * 的说法是错的：半径改不了行高）。
+     *
+     * 新增自绘控件优先读 `MaterialTheme.shapes.medium`（18dp）/ `MaterialTheme.shapes.large`（26dp），
+     * 让圆角只有一个来源；这两枚只服务已经存在的自绘件。
      */
     object Radius {
-        val Control = 12.dp
-        val Card = 24.dp
+        val Control = 8.dp
+        val Card = 26.dp
 
         /**
          * 全圆例外：取值远大于任何胶囊高度，任何尺寸下渲染结果都是"两端半圆"。

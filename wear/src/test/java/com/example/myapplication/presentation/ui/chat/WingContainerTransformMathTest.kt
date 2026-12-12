@@ -121,8 +121,9 @@ class WingContainerTransformMathTest {
     @Test
     fun arcRadiusGrowsFromWingCircleToCardCorner() {
         assertEquals(17.dp, WingContainerTransformMath.arcRadiusDp(0f))
-        assertEquals(20.5.dp, WingContainerTransformMath.arcRadiusDp(0.5f))
-        assertEquals(24.dp, WingContainerTransformMath.arcRadiusDp(1f))
+        // 终点圆角 = Wear.Radius.Card：0.0.0.331 起归位官方梯队 26dp（原 24dp），中点随之 20.5 → 21.5。
+        assertEquals(21.5.dp, WingContainerTransformMath.arcRadiusDp(0.5f))
+        assertEquals(26.dp, WingContainerTransformMath.arcRadiusDp(1f))
     }
 
     // ================= 收起尾帧：形变落地必须与静态翼同径 =================

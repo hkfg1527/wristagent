@@ -82,6 +82,23 @@ class WearShapesTierTest {
     )
 
     @Test
+    fun everySelfDrawnRadiusSitsOnTheOfficialLadder() {
+        // 自绘路径的圆角必须落在官方 ShapeTokens 梯队上（4/8/18/26/36，见 [WearShapes] 的 KDoc）。
+        // 取值规则：旧值 → 梯队里**最近的一档**（12 → 8，24 → 26），不重新发明新值。
+        // 圆角只参与 clip/border，不参与测量，所以这一刀不动任何行高与内边距。
+        val official = listOf(4f, 8f, 18f, 26f, 36f)
+        val tiers = linkedMapOf("Control" to Wear.Radius.Control, "Card" to Wear.Radius.Card)
+        tiers.forEach { (name, dp) ->
+            assertTrue(
+                "Wear.Radius." + name + "=" + dp.value + " 不在官方梯队 " + official + " 上",
+                dp.value in official,
+            )
+        }
+        assertEquals("Control 取梯队里离 12dp 最近的一档", 8f, Wear.Radius.Control.value, 0.001f)
+        assertEquals("Card 取梯队里离 24dp 最近的一档", 26f, Wear.Radius.Card.value, 0.001f)
+    }
+
+    @Test
     fun everyRadiusTierIsActuallyUsed() {
         // 死 token 会让人以为还有选择余地（PaletteAuditTest 对颜色已经是这条判据）。
         // 圆角令牌同样：声明了却没人读的档位必须删掉，否则"该用哪一档"永远是个假问题。

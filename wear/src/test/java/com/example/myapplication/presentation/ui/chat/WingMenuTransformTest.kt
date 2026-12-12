@@ -25,7 +25,7 @@ class WingMenuTransformTest {
     @Test
     fun cornerRadiusHitsRootCardAtZeroAndSubPageAtOne() {
         assertEquals(
-            "p=0 必须精确等于根卡圆角（Wear.Radius.Card 24dp）",
+            "p=0 必须精确等于根卡圆角（Wear.Radius.Card，0.0.0.331 起 26dp）",
             WingMenuTransformMath.RootCornerDp,
             WingMenuTransformMath.cornerRadiusDp(0f)
         )
