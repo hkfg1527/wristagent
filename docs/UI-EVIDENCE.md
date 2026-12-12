@@ -980,6 +980,9 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
 - **熔球收尾**（去受击微弹 + 液桥末段亮度化掉 + 组合期读改绘制期读）：只有结构证据
   （MetaballLayerAlphaTest 5 条、BottomBarCollapseProgressReadPhaseGuardTest 2 条、全量绿），
   **动画观感必须人眼看**；真机观感结论待主人确认。
+- **空闲出帧实测（C9 复核）**：Pixel Watch 2 / Release 0.0.0.327 / 屏幕 ON / 无操作 12 秒，
+  `dumpsys gfxinfo` 的 `Total frames rendered` 133 → 241 = **9.0 fps**；区间 p50 19ms、90% 25ms、GPU p50 9~10ms。
+  与 `IDLE_BREATH_STEPS = 24` + 2800ms 往返推出的 8.57 步/秒吻合 —— 空闲重绘是点阵呼吸的量化台阶，不是缺陷。
 - **底栏三段式让位接线**：装机后连续拖动列表想拍"变淡 0.55"，两次尝试都**没有触发**（`s9_faded.png` 主键仍是纯白）。
   原因不是接线错，而是这台表的会话里只有一张错误卡、列表滚不动 —— `isScrollInProgress` 根本没翻真，
   状态机收不到 Scroll。代码层已由 `BottomBarPresenceWiringGuardTest` 8 条 + `BottomBarPresenceTest` 14 条钉住。

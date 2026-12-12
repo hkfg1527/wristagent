@@ -20,6 +20,16 @@ class BottomBarCollapseGateTest {
     private fun armed(now: Long = turnStart) =
         BottomBarCollapseGate.onTurnStart(BottomBarCollapseGate.State(), now)
 
+    /**
+     * 接管态（用户已把按钮叫回来过）。
+     *
+     * 主键下滑收起的手势已删除，接管现在只能由"主动展开"产生；这里直接构造状态，
+     * 不再借道一个已经不存在的入口。
+     */
+    private fun takeover(
+        mode: BottomBarMode = BottomBarMode.Collapsed,
+    ) = BottomBarCollapseGate.Outcome(mode, armed().copy(userTookOver = true))
+
     private fun scroll(
         mode: BottomBarMode,
         state: BottomBarCollapseGate.State,
@@ -56,8 +66,8 @@ class BottomBarCollapseGateTest {
 
     @Test
     fun userCollapseThenExpandCancelsAutoUntilTheNextTurn() {
-        val collapsed = BottomBarCollapseGate.onUserCollapse(BottomBarMode.Expanded, armed(), forceExpanded = false)
-        assertEquals("主键下滑 = 主动收起", BottomBarMode.Collapsed, collapsed.mode)
+        val collapsed = takeover()
+        assertEquals("接管态从收起态起算", BottomBarMode.Collapsed, collapsed.mode)
         assertTrue(collapsed.state.userTookOver)
         val expanded = BottomBarCollapseGate.onUserExpand(collapsed.mode, collapsed.state, forceExpanded = false)
         assertEquals("小白条上滑/轻触 = 主动展开", BottomBarMode.Expanded, expanded.mode)
@@ -78,7 +88,7 @@ class BottomBarCollapseGateTest {
 
     @Test
     fun theNextTurnRearmsAutoCollapse() {
-        val taken = BottomBarCollapseGate.onUserCollapse(BottomBarMode.Expanded, armed(), forceExpanded = false)
+        val taken = takeover()
         val rearmed = BottomBarCollapseGate.onTurnStart(taken.state, turnStart + 60_000L)
         assertFalse("新一轮对话开始：自动收起重新上膛", rearmed.userTookOver)
         val scrolled = scroll(taken.mode, rearmed, turnStart + 60_500L)
@@ -87,7 +97,7 @@ class BottomBarCollapseGateTest {
 
     @Test
     fun takeoverAlsoStopsTheAutomaticRestore() {
-        val taken = BottomBarCollapseGate.onUserCollapse(BottomBarMode.Expanded, armed(), forceExpanded = false)
+        val taken = takeover()
         val atBottom = scroll(taken.mode, taken.state, turnStart + 500L, atBottom = true)
         assertEquals("用户主动收起后，滚到底不许自动展开", BottomBarMode.Collapsed, atBottom.mode)
         val contentEnd = BottomBarCollapseGate.onContentEndVisible(taken.mode, taken.state)
@@ -106,9 +116,11 @@ class BottomBarCollapseGateTest {
     fun forceExpandedNeverCollapses() {
         val scrolled = scroll(BottomBarMode.Expanded, armed(), turnStart + 100L, forceExpanded = true)
         assertEquals(BottomBarMode.Expanded, scrolled.mode)
-        val forced = BottomBarCollapseGate.onUserCollapse(BottomBarMode.Expanded, armed(), forceExpanded = true)
-        assertEquals("强制态吞掉主动收起", BottomBarMode.Expanded, forced.mode)
-        assertTrue("但用户确实动过手：接管照记", forced.state.userTookOver)
+        assertEquals(
+            "强制态吞掉收起（可见性表本身）",
+            BottomBarMode.Expanded,
+            BottomBarVisibility.next(BottomBarMode.Expanded, BottomBarEvent.UserScroll, forceExpanded = true),
+        )
     }
 
     @Test

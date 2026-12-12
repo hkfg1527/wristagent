@@ -163,8 +163,9 @@ internal object BottomBarBaseline {
  *
  * 用户口径（2026-12-12）：
  *  - 自动收起只在本轮对话**刚开始**（回合到达后 [delayMs] 之内）、**用户滚动**时生效；
- *  - 用户一旦主动收起（主键下滑）或主动展开（小白条上滑 / 轻触）过，就取消自动，
+ *  - 用户一旦主动展开（小白条上滑 / 轻触）过，就取消自动，
  *    直到下一轮对话开始之前底栏都不再自己动（不自动收起，也不自动恢复）。
+ *    主键下滑收起的手势已删除，所以"主动收起"不再是接管来源。
  *
  * 强制态（执行 / 审批 / 录音 / 弹窗 / 抽屉）仍由调用方先展开，不走这里。
  */
@@ -187,13 +188,6 @@ object BottomBarCollapseGate {
     /** 新一轮对话到达：自动收起重新上膛。 */
     fun onTurnStart(state: State, nowMs: Long): State =
         state.copy(userTookOver = false, turnStartMs = nowMs)
-
-    /** 用户主动收起（主键下滑）。强制态吞掉形态变化，但"用户动过手"照记。 */
-    fun onUserCollapse(mode: BottomBarMode, state: State, forceExpanded: Boolean): Outcome =
-        Outcome(
-            BottomBarVisibility.next(mode, BottomBarEvent.UserScroll, forceExpanded),
-            state.copy(userTookOver = true),
-        )
 
     /** 用户主动展开（小白条上滑 / 轻触）。 */
     fun onUserExpand(mode: BottomBarMode, state: State, forceExpanded: Boolean): Outcome =

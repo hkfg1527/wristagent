@@ -74,6 +74,15 @@ class BottomBarPresenceWiringGuardTest {
     }
 
     @Test
+    fun theDeadUserCollapseEntryIsGoneFromTheGate() {
+        val gate = cleanCode(BaselinePath)
+        assertFalse(
+            "主键下滑收起已删除：BottomBarCollapseGate 里不许再留着 onUserCollapse 这个没有手势能触发的入口",
+            gate.contains("fun onUserCollapse"),
+        )
+    }
+
+    @Test
     fun touchScrollingKeepsTickingInsteadOfCountingOnlyTheGestureStart() {
         val scrollBody = enclosingBody(chat, "PresenceEvent.Scroll(", "LaunchedEffect(")
         assertTrue(
@@ -268,5 +277,9 @@ class BottomBarPresenceWiringGuardTest {
             "src/main/java/com/example/myapplication/presentation/ui/BottomInteractiveBlock.kt"
         const val ChatPath =
             "src/main/java/com/example/myapplication/presentation/ui/chat/ChatScreen.kt"
+
+        /** 底栏基线与自动收起闸（纯状态机）。 */
+        const val BaselinePath =
+            "src/main/java/com/example/myapplication/presentation/ui/BottomBarBaseline.kt"
     }
 }
