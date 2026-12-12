@@ -31,9 +31,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.OutlinedButton
 import androidx.wear.compose.material3.Text
 import com.example.myapplication.R
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
@@ -175,13 +174,11 @@ fun VoiceListeningOverlay(
                     maxLines = 1
                 )
 
-                FilledTonalButton(
+                // 取消是次操作，不是破坏动作：官方 OutlinedButton 默认（透明 + outline 描边 + onSurface），
+                // 以前那身 errorContainer 实心把危险色用在"停下录音"上，读起来像"要删掉什么"。
+                OutlinedButton(
                     onClick = onCancel,
                     shape = CircleShape,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     modifier = Modifier
                         .padding(top = Wear.Space.Xs)
@@ -190,7 +187,6 @@ fun VoiceListeningOverlay(
                     Text(
                         text = stringResource(R.string.ui_common_cancel),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
                         maxLines = 1
                     )
                 }

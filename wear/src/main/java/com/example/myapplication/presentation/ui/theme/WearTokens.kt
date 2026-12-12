@@ -63,12 +63,14 @@ object Wear {
     }
 
     /**
-     * 圆角令牌：只保留两档。
+     * 页面**自绘**控件用的圆角令牌（官方组件不吃这里，它们吃 [WearShapes]）。
      * - [Control] 控件（行、按钮、滑轨、开关）
      * - [Card] 卡片（对话框、浮层）
      *
-     * 实际下发给组件的是 [WearShapes]，它把官方五档全部收敛到这两档上，
-     * 于是任何官方组件拿到的圆角都只会是其中之一。
+     * 注意：这两枚是页面自绘路径的历史值，**不在官方 ShapeTokens 梯队上**（官方是 4/8/18/26/36，
+     * 见 [WearShapes] 的 KDoc）。新增自绘控件请优先读 `MaterialTheme.shapes.medium`（18dp）/
+     * `MaterialTheme.shapes.large`（26dp），让圆角只有一个来源；这里保留旧值是因为它牵动整页几何
+     * （行高、卡片内边距都按 12/24 布过），改它属于几何真源的活，不在"配色/形状梯队归位"这一刀里。
      */
     object Radius {
         val Control = 12.dp

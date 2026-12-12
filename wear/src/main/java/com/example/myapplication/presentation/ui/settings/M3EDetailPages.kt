@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
@@ -57,6 +58,12 @@ import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Slider
 import androidx.wear.compose.material3.Text
+import com.example.myapplication.presentation.ui.theme.dangerButtonColors
+import com.example.myapplication.presentation.ui.theme.dangerCardColors
+import com.example.myapplication.presentation.ui.theme.dangerContainerColor
+import com.example.myapplication.presentation.ui.theme.dangerContentColor
+import com.example.myapplication.presentation.ui.theme.errorNoticeCardColors
+import com.example.myapplication.presentation.ui.theme.segmentButtonColors
 import com.example.myapplication.R
 import com.example.myapplication.agent.ReasoningEffort
 import com.example.myapplication.agent.contract.MemoryEntry
@@ -293,23 +300,20 @@ internal fun M3EProviderProfilesPage(
                             )
                         }
                         if (!isSelected) {
+                            // 破坏动作：走主题唯一的危险档（tonal = errorContainer / onErrorContainer）
                             FilledTonalButton(
                                 onClick = {
                                     context.vibrateConfirm()
                                     onDeleteProvider(option.value)
                                 },
                                 shape = CircleShape,
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                ),
+                                colors = dangerButtonColors(),
                                 contentPadding = PaddingValues(0.dp),
                                 modifier = Modifier.size(36.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.settings_provider_delete),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
                                     maxLines = 1,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth(),
@@ -366,7 +370,8 @@ internal fun M3EProviderProfilesPage(
             }
             item(key = "add_provider_btn") {
                 SettingsRowFrame(index = control.options.size + 2, motion = motion) {
-                    FilledTonalButton(
+                    // 主操作（新增供应商）= 官方 Button 默认色 primary / onPrimary，不传 colors
+                    Button(
                         onClick = {
                             focusManager.clearFocus()
                             val name = draftName.trim()
@@ -380,10 +385,6 @@ internal fun M3EProviderProfilesPage(
                                 feedback = limitText
                             }
                         },
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
                         modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
                         label = {
                             Text(
@@ -618,15 +619,13 @@ fun M3ETextPage(
         }
         item(key = "save") {
             SettingsRowFrame(index = 3, motion = motion) {
-                FilledTonalButton(
+                // 保存是主操作（官方 Button 默认色）；已武装 = 下一步真的会清空，切到主题唯一的危险档
+                Button(
                     onClick = {
                         focusManager.clearFocus()
                         submit()
                     },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = if (armed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = if (armed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
+                    colors = if (armed) dangerButtonColors() else ButtonDefaults.buttonColors(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
                     label = {
                         Text(
@@ -760,11 +759,12 @@ fun M3EInfoPage(
                             }
                             flashSeq++
                         },
-                        shape = RoundedCornerShape(28.dp),
+                        // 圆角走主题：官方 ShapeTokens 的 CornerLarge 26dp（原来硬写 28dp，不在梯队上）
+                        shape = MaterialTheme.shapes.large,
                         modifier = box,
                     ) { body() }
                 } else {
-                    Card(shape = RoundedCornerShape(28.dp), modifier = box) { body() }
+                    Card(shape = MaterialTheme.shapes.large, modifier = box) { body() }
                 }
             }
         }
@@ -852,10 +852,6 @@ internal fun M3EModelHubPage(
                         }
                     },
                     enabled = !runningFetch,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
                     modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
                     label = {
                         Text(
@@ -942,7 +938,8 @@ internal fun M3EModelHubPage(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    FilledTonalButton(
+                    // 主操作（新增自定义模型）= 官方 Button 默认色
+                    Button(
                         onClick = {
                             focusManager.clearFocus()
                             if (customDraft.isNotBlank() && onAddCustomModel(customDraft)) {
@@ -950,10 +947,6 @@ internal fun M3EModelHubPage(
                                 customDraft = ""
                             }
                         },
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
                         modifier = Modifier.heightIn(min = 40.dp),
                         label = {
                             Text(text = stringResource(R.string.settings_action_save), maxLines = 1)
@@ -1070,10 +1063,9 @@ private fun ReasoningEffortPillRow(
                     onSelect(effort)
                 },
                 shape = RoundedCornerShape(percent = 50),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                ),
+                // 互斥分段选择：选中态是"当前档位"，不是主操作；色对只从主题的分段档来（官方
+                // FilledTonalButton 默认没有选中态槽位，这里不自己拍色值，只引用主题里的那一对）
+                colors = segmentButtonColors(isSelected),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -1083,7 +1075,6 @@ private fun ReasoningEffortPillRow(
                 Text(
                     text = stringResource(labelRes),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1309,16 +1300,14 @@ internal fun M3EActionPage(
                 item(key = "fetch_error") {
                     SettingsRowFrame(index = 2, motion = motion) {
                         Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                            ),
+                            // 错误提示面（非破坏动作）：主题里的 errorNotice 档
+                            colors = errorNoticeCardColors(),
                             contentPadding = SettingsLayout.RowContentPadding,
                             modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
                         ) {
                             Text(
                                 text = failureText.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -1525,15 +1514,12 @@ internal fun M3EMemoryListPage(
         }
         item(key = "add_save") {
             SettingsRowFrame(index = 2, motion = motion) {
-                FilledTonalButton(
+                // 主操作（添加记忆）= 官方 Button 默认色
+                Button(
                     onClick = {
                         focusManager.clearFocus()
                         submitNew()
                     },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
                     modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
                     label = {
                         Text(
@@ -1597,7 +1583,7 @@ internal fun M3EMemoryListPage(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.errorContainer)
+                                    .background(dangerContainerColor())
                                     .clickable(role = Role.Button) {
                                         if (onDeleteEntry(entry.id)) {
                                             context.vibrateConfirm()
@@ -1610,7 +1596,7 @@ internal fun M3EMemoryListPage(
                                 Text(
                                     text = stringResource(R.string.settings_memory_delete),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    color = dangerContentColor(),
                                 )
                             }
                         }
@@ -1629,13 +1615,8 @@ internal fun M3EMemoryListPage(
                                 clearArmed = true
                             }
                         },
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (clearArmed) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
-                            },
-                        ),
+                        // 危险卡片也走同一档：静息 = 中性面 + 危险字，武装 = 危险容器 + 危险字
+                        colors = dangerCardColors(clearArmed),
                         contentPadding = SettingsLayout.RowContentPadding,
                         modifier = Modifier.fillMaxWidth().heightIn(min = SettingsLayout.RowMinHeight),
                     ) {
@@ -1644,11 +1625,7 @@ internal fun M3EMemoryListPage(
                                 if (clearArmed) R.string.settings_memory_clear_confirm else R.string.settings_memory_clear,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (clearArmed) {
-                                MaterialTheme.colorScheme.onError
-                            } else {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            },
+                            color = dangerContentColor(),
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             modifier = Modifier.fillMaxWidth(),

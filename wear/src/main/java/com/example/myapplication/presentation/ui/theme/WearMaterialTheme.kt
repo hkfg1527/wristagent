@@ -22,6 +22,7 @@ import androidx.wear.compose.material3.MotionScheme
 import androidx.wear.compose.material3.Shapes
 import androidx.wear.compose.material3.Typography
 import androidx.wear.compose.material3.dynamicColorScheme
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
@@ -85,17 +86,29 @@ val WearTypography: Typography = Typography().let { official ->
 }
 
 /**
- * 形状的唯一权威：官方五档全部收敛到两档圆角。
+ * 形状的唯一权威：官方 Wear M3 1.7.1 的 ShapeTokens 五档，逐档原样下发。
  *
- * extraSmall / small / medium → 控件圆角（[Wear.Radius.Control]）
- * large / extraLarge → 卡片圆角（[Wear.Radius.Card]）
+ * 取值来源（javap 反编译 androidx.wear.compose.material3.tokens.ShapeTokens 静态初始化块）：
+ * - CornerExtraSmall = **4dp**
+ * - CornerSmall = **8dp**
+ * - CornerMedium = **18dp**
+ * - CornerLarge = **26dp**
+ * - CornerExtraLarge = **36dp**
+ * （另有 CornerFull = CircleShape，即 [Wear.Radius.Pill] 那枚 999dp 的全圆，不在 [Shapes] 五槽里）
+ *
+ * [androidx.wear.compose.material3.ShapeDefaults] 就是逐档转引这几枚、[Shapes] 的默认值也等于它们，
+ * 所以这里下发什么，官方 Card / Button / Dialog 就长什么样。
+ *
+ * 旧口径把这五档收敛成"控件 12dp / 卡片 24dp"两档，两枚都不在梯队上（12 既不是 8 也不是 18，
+ * 24 既不是 18 也不是 26）：官方组件吃 ShapeDefaults、自绘控件吃 [Wear.Radius]，同一屏上两套圆角语言。
+ * 归位后页面里读 `MaterialTheme.shapes.large` 拿到的就是官方 26dp，不必再手抄 28dp 这种野值。
  */
 val WearShapes: Shapes = Shapes(
-    extraSmall = RoundedCornerShape(Wear.Radius.Control),
-    small = RoundedCornerShape(Wear.Radius.Control),
-    medium = RoundedCornerShape(Wear.Radius.Control),
-    large = RoundedCornerShape(Wear.Radius.Card),
-    extraLarge = RoundedCornerShape(Wear.Radius.Card)
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(36.dp)
 )
 
 /**
@@ -268,7 +281,7 @@ private fun hsvToRgbColor(hue: Float, saturation: Float, value: Float): Color {
 }
 
 /**
- * 设置页的 M3 主题壳：把令牌配色、官方字号阶梯与两档圆角一并灌进 [MaterialTheme]，
+ * 设置页的 M3 主题壳：把令牌配色、官方字号阶梯与官方 ShapeTokens 五档圆角一并灌进 [MaterialTheme]，
  * 并把运行时强调色 / 字号档作为可覆盖点下发（[LocalAccentColor] / [LocalFontScale]）。
  *
  * 这两个 local 是"主题内的覆盖点"：没有主题包裹的地方（主界面、引导页）读到的仍是

@@ -177,6 +177,10 @@ fun SettingsScreenScaffold(
  * 返回键"该有的行为：静止在顶部时不占地方、不遮内容，滚开了才出现。
  * 形状由官方 `EdgeButtonShape` 算（贴住圆屏下缘的那一弯），不需要自定义 shape。
  *
+ * 配色：它是**导航**，不是主操作，所以不穿 primary 实心 —— 取官方 OutlinedButton 那一档
+ * （透明容器 + outline 描边 + onSurface 字形），把"实心强调"留给每页真正的主操作。
+ * 两处都必须传官方**无参**默认值（EdgeButton 没有 outlined 变体，只能显式换成 outlined 的默认档）。
+ *
  * 早先试过自绘一条常驻胶囊，真机上会永久压住列表最后一行，弃用。
  */
 @Composable
@@ -189,7 +193,8 @@ fun SettingsEdgeBackButton(onBack: () -> Unit) {
             onBack()
         },
         buttonSize = EdgeButtonSize.Small,
-        colors = ButtonDefaults.buttonColors(),
+        colors = ButtonDefaults.outlinedButtonColors(),
+        border = ButtonDefaults.outlinedButtonBorder(enabled = true),
         modifier = Modifier.semantics { contentDescription = label },
     ) {
         Text(

@@ -1,6 +1,7 @@
 package com.example.myapplication.presentation.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Shapes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -11,7 +12,7 @@ import org.junit.Test
  * 单一排版权威的守门测试。
  *
  * 主题只注入 colorScheme 时，官方组件吃库默认字号、页面又用自造的 Wear.Text*，
- * 同一屏上并存两套排版权威。这里把"字号只来自官方阶梯、圆角只有两档"钉死，
+ * 同一屏上并存两套排版权威。这里把"字号只来自官方阶梯、圆角只来自官方 ShapeTokens"钉死，
  * 任何人在 [WearTypography] / [WearShapes] 里私自加一档 sp 或一种圆角都会红。
  */
 class WearTypographyAuthorityTest {
@@ -56,51 +57,82 @@ class WearTypographyAuthorityTest {
     }
 }
 
-/** 圆角只保留两档：控件 12dp / 卡片 24dp，官方五档全部收敛到这两档上。 */
+/**
+ * 形状阶梯必须**就是**官方 ShapeTokens 的 4 / 8 / 18 / 26 / 36 五档。
+ *
+ * 取证：androidx.wear.compose.material3.tokens.ShapeTokens（1.7.1）的静态初始化块
+ * = CornerExtraSmall 4dp / CornerSmall 8dp / CornerMedium 18dp / CornerLarge 26dp /
+ * CornerExtraLarge 36dp / CornerFull = CircleShape，[ShapeDefaults] 逐档转引。
+ *
+ * 旧口径把五档收敛成"控件 12dp / 卡片 24dp"两档，两枚都不在官方梯队上：12 既不是 8 也不是 18，
+ * 24 既不是 18 也不是 26。于是同一个 app 里官方组件（吃 ShapeDefaults）与自绘控件（吃 Wear.Radius）
+ * 各自说一套圆角语言。这里把下发值钉回官方梯队，并逐档与库自身比对 —— 库升级改名/改值时这里会红。
+ */
 class WearShapesTierTest {
 
-    private val controlCorner = RoundedCornerShape(Wear.Radius.Control)
-    private val cardCorner = RoundedCornerShape(Wear.Radius.Card)
+    /** 官方阶梯（ShapeTokens 静态块反编译所得）。 */
+    private val officialLadder = linkedMapOf(
+        "extraSmall" to 4f,
+        "small" to 8f,
+        "medium" to 18f,
+        "large" to 26f,
+        "extraLarge" to 36f,
+    )
 
     @Test
-    fun controlAndCardCornersAreTheOnlyTwoTiers() {
-        assertEquals(12f, Wear.Radius.Control.value, 0.001f)
-        assertEquals(24f, Wear.Radius.Card.value, 0.001f)
+    fun everySlotSitsOnTheOfficialShapeTokensLadder() {
+        val shipped = linkedMapOf(
+            "extraSmall" to WearShapes.extraSmall,
+            "small" to WearShapes.small,
+            "medium" to WearShapes.medium,
+            "large" to WearShapes.large,
+            "extraLarge" to WearShapes.extraLarge,
+        )
+        officialLadder.forEach { (slot, expectedDp) ->
+            assertEquals(
+                "WearShapes." + slot + " 必须等于官方 ShapeTokens 的 " + expectedDp + "dp（旧值 12/24 不在梯队上）",
+                RoundedCornerShape(expectedDp.dp),
+                shipped.getValue(slot),
+            )
+        }
     }
 
     @Test
-    fun allFiveOfficialSlotsCollapseOntoThoseTwoTiers() {
+    fun theShippedShapesEqualTheLibraryOwnDefaults() {
+        // 梯度归位的判据不靠手抄数字：逐档与库自身的 ShapeDefaults 比。
+        val official = Shapes()
+        assertEquals("extraSmall", official.extraSmall, WearShapes.extraSmall)
+        assertEquals("small", official.small, WearShapes.small)
+        assertEquals("medium", official.medium, WearShapes.medium)
+        assertEquals("large", official.large, WearShapes.large)
+        assertEquals("extraLarge", official.extraLarge, WearShapes.extraLarge)
+    }
+
+    @Test
+    fun theFiveSlotsAreFiveDistinctCornersAgain() {
         val distinct = setOf(
             WearShapes.extraSmall,
             WearShapes.small,
             WearShapes.medium,
             WearShapes.large,
-            WearShapes.extraLarge
+            WearShapes.extraLarge,
         )
-        assertEquals(2, distinct.size)
-        assertEquals(setOf<Any>(controlCorner, cardCorner), distinct)
+        assertEquals("官方五档必须真的五档，不许再收敛成两档", 5, distinct.size)
     }
 
     @Test
-    fun controlsTakeTheControlTierAndCardsTakeTheCardTier() {
-        assertEquals(controlCorner, WearShapes.extraSmall)
-        assertEquals(controlCorner, WearShapes.small)
-        assertEquals(controlCorner, WearShapes.medium)
-        assertEquals(cardCorner, WearShapes.large)
-        assertEquals(cardCorner, WearShapes.extraLarge)
+    fun theDeclaredLadderIsStrictlyIncreasing() {
+        // 与上一条合起来读：下发值逐档等于这里的数字，所以"严格递增"由这两条共同钉死。
+        val values = officialLadder.values.toList()
+        assertEquals("圆角阶梯必须严格递增（小->大读者才分得出层级）", values.sorted(), values)
+        assertEquals("五档必须是五个不同数值", values.size, values.toSet().size)
     }
 
     @Test
-    fun theTwoTiersAreActuallyDifferent() {
-        assertNotEquals(controlCorner, cardCorner)
-    }
-
-    @Test
-    fun theRawMaterialDefaultsAreNotWhatWeShip() {
-        // 官方默认是 4/8/18/26/36 五档；我们下发的必须是收敛后的两档。
-        val official = Shapes()
-        assertNotEquals(official.small, WearShapes.small)
-        assertNotEquals(official.large, WearShapes.large)
+    fun roundedCornerShapeReadsTheSameNumbersWeAssert() {
+        // 三角验证：RoundedCornerShape 的相等性确实按 dp 值比较，避免上一条断言变成"比对象身份"。
+        assertEquals(RoundedCornerShape(18.dp), RoundedCornerShape(18.dp))
+        assertNotEquals(RoundedCornerShape(18.dp), RoundedCornerShape(12.dp))
     }
 }
 

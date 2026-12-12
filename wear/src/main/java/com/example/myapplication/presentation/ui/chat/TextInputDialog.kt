@@ -11,7 +11,6 @@ import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -87,8 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.FilledTonalButton
+import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.OutlinedButton
 import androidx.wear.compose.material3.Text
@@ -100,6 +98,8 @@ import com.example.myapplication.presentation.ui.MinimalistKeyboardIcon
 import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
 import com.example.myapplication.presentation.ui.theme.Wear
+import com.example.myapplication.presentation.ui.theme.dangerContainerColor
+import com.example.myapplication.presentation.ui.theme.dangerContentColor
 import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CoroutineScope
@@ -407,12 +407,10 @@ internal fun TextInputDialog(
                                             }
                                         }
                                         if (visionEnabled) {
+                                            // 工具档 = 官方 FilledTonalButton 默认色（surfaceContainer / onSurface），
+                                            // 图标吃按钮下发的 LocalContentColor，不再手挑 secondaryContainer
                                             FilledTonalButton(
                                                 onClick = onPickImage,
-                                                colors = ButtonDefaults.filledTonalButtonColors(
-                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                ),
                                                 contentPadding = secondaryPadding,
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -424,11 +422,10 @@ internal fun TextInputDialog(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     MinimalistAddImageIcon(
-                                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                        tint = LocalContentColor.current
                                                     )
                                                     Text(
                                                         text = stringResource(R.string.ui_input_add_image),
-                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
@@ -445,9 +442,8 @@ internal fun TextInputDialog(
                                 ButtonDefaults.ContentPadding
                             }
 
-                            // 两颗主按钮的配色只走 MultimodalDialogButtonColors（纯决策层，判据有单测钉住）
-                            val cancelPalette = MultimodalDialogButtonColors.cancel(MaterialTheme.colorScheme)
-                            val submitPalette = MultimodalDialogButtonColors.submit(MaterialTheme.colorScheme)
+                            // 两颗主按钮一律吃官方默认：发送 = Button(primary/onPrimary，禁用走 OnSurface@0.12/@0.38)，
+                            // 取消 = OutlinedButton(透明 + outline 描边 + onSurface)。判据由 ButtonStyleSourceGuardTest 钉住
                             val submitEnabled = draft.text.isNotBlank() || draft.attachedImages.isNotEmpty()
 
                             Row(
@@ -457,19 +453,6 @@ internal fun TextInputDialog(
                             ) {
                                 OutlinedButton(
                                     onClick = { closeWithSnapshot(onCancel) },
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = cancelPalette.content,
-                                        disabledContentColor = cancelPalette.disabledContent,
-                                    ).copy(
-                                        containerColor = cancelPalette.container,
-                                        disabledContainerColor = cancelPalette.disabledContainer,
-                                    ),
-                                    border = ButtonDefaults.outlinedButtonBorder(
-                                        enabled = true,
-                                        borderColor = cancelPalette.border ?: Color.Transparent,
-                                        disabledBorderColor = cancelPalette.disabledBorder ?: Color.Transparent,
-                                        borderWidth = cancelPalette.borderWidthDp.dp,
-                                    ),
                                     contentPadding = buttonContentPadding,
                                     modifier = Modifier
                                         .weight(1f)
@@ -486,18 +469,6 @@ internal fun TextInputDialog(
                                 Button(
                                     onClick = { closeWithSnapshot(onSubmit) },
                                     enabled = submitEnabled,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = submitPalette.container,
-                                        contentColor = submitPalette.content,
-                                        disabledContainerColor = submitPalette.disabledContainer,
-                                        disabledContentColor = submitPalette.disabledContent,
-                                    ),
-                                    // 可用态是实心 primary，不描边；禁用态是强调色配套面 primaryDim，对卡面不足 3:1，靠强调色描边读出边界
-                                    border = if (submitEnabled) {
-                                        null
-                                    } else {
-                                        BorderStroke(submitPalette.borderWidthDp.dp, submitPalette.disabledBorder ?: Color.Transparent)
-                                    },
                                     contentPadding = buttonContentPadding,
                                     modifier = Modifier
                                         .weight(1f)
@@ -736,81 +707,6 @@ internal object MultimodalDialogShape {
 }
 
 /**
- * 一颗按钮的四个状态色 + 描边色（纯数据，JVM 可单测）。
- *
- * [disabledBorder] 只用于禁用态：tonal 底对卡面不足 3:1，没有描边就读不出按钮边界。
- */
-internal data class MultimodalButtonPalette(
-    val container: Color,
-    val content: Color,
-    val disabledContainer: Color,
-    val disabledContent: Color,
-    val border: Color?,
-    val disabledBorder: Color?,
-    val borderWidthDp: Float,
-)
-
-/**
- * 两颗主按钮（取消 / 发送）的配色决策：只吃官方色板角色，绝不硬编码颜色。
- *
- * 强调色就是 `scheme.primary`（WearMaterialTheme 的 monetSchemeOf 把动态强调色写进 primary），
- * 所以两颗按钮的**每个状态**都取自强调色家族，不留中性灰：
- * - 发送键可用态 = primary 实心 + onPrimary；禁用态 = primaryDim（强调色配套面）+ 强调色描边；
- * - 取消键 = primaryContainer（强调色的 tonal 容器）+ onPrimaryContainer（= 强调色）+ 强调色描边。
- *
- * 判据由 MultimodalDialogStyleTest 钉住（WCAG 2.1 相对对比度，四档强调色一起验）：
- * 发送键禁用态「字对底 / 底对 primary / 描边对卡面」与取消键「描边对卡面」都 ≥ 3:1，两颗键的文字都 ≥ 4.5:1。
- * 实测（monetSchemeOf 回退面，四档强调色）：禁用字对底 3.89~4.32:1、禁用底对 primary 5.14~6.62:1、
- * 禁用描边对卡面 3.60~5.41:1、取消键字对底 4.80~7.49:1、取消描边对卡面 3.71~5.21:1。
- * 改动前两颗键的取色里没有一枚角色碰 primary（全是 onSurface / onSurfaceVariant 叠卡面），用户看到的就是「加了个框、加深一点」。
- */
-internal object MultimodalDialogButtonColors {
-
-    /** 禁用态文字：onSurface@50% 叠禁用底（官方缺省 38% 只有 2.68~2.94:1，过不了 3:1）。 */
-    const val DisabledContentAlpha = 0.5f
-
-    /** 禁用/次要档描边：强调色 primary 按此透明度叠到按钮自己的底上，描边因此与底同族。 */
-    const val EdgeAlpha = 0.65f
-
-    /** 描边宽度。 */
-    const val BorderWidthDp = 1f
-
-    fun submit(scheme: ColorScheme): MultimodalButtonPalette {
-        // 禁用态不退回中性灰：primaryDim 是强调色的配套面（monetSchemeOf = accentSurfaceOf(accent)），
-        // 与可用态的实心 primary 亮度差仍由判据钉住（≥ 3:1）。
-        val disabledContainer = scheme.primaryDim
-        return MultimodalButtonPalette(
-            container = scheme.primary,
-            content = scheme.onPrimary,
-            disabledContainer = disabledContainer,
-            disabledContent = scheme.onSurface.copy(alpha = DisabledContentAlpha).compositeOver(disabledContainer),
-            border = null,
-            disabledBorder = edgeOver(scheme, disabledContainer),
-            borderWidthDp = BorderWidthDp,
-        )
-    }
-
-    fun cancel(scheme: ColorScheme): MultimodalButtonPalette {
-        // 取消键是强调色的 tonal 档：容器与文字都取 primaryContainer / onPrimaryContainer 这一对官方角色。
-        val container = scheme.primaryContainer
-        val edge = edgeOver(scheme, container)
-        return MultimodalButtonPalette(
-            container = container,
-            content = scheme.onPrimaryContainer,
-            disabledContainer = container,
-            disabledContent = scheme.onSurfaceVariant,
-            border = edge,
-            disabledBorder = edge,
-            borderWidthDp = BorderWidthDp,
-        )
-    }
-
-    /** 描边色：强调色角色按 [EdgeAlpha] 叠到按钮自己的底色上，只由色板角色推导。 */
-    private fun edgeOver(scheme: ColorScheme, over: Color): Color =
-        scheme.primary.copy(alpha = EdgeAlpha).compositeOver(over)
-}
-
-/**
  * 附件缩略图条带：解码 Data URL 位图并支持逐张独立删除；无附件时不进入组合、零占位。
  */
 @Composable
@@ -842,9 +738,14 @@ internal fun AttachedImageThumbnailStrip(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(8.dp))
+                        // 缩略图圆角只从 MultimodalDialogShape 取（官方 CornerSmall 8dp），不再手写第二份 8.dp
+                        .clip(RoundedCornerShape(MultimodalDialogShape.ThumbnailCornerRadiusDp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(MultimodalDialogShape.ThumbnailCornerRadiusDp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     if (bitmap != null) {
@@ -863,7 +764,8 @@ internal fun AttachedImageThumbnailStrip(
                         .align(Alignment.TopEnd)
                         .size(16.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.errorContainer)
+                        // 移除附件 = 丢数据，走主题唯一的危险档（tonal）
+                        .background(dangerContainerColor())
                         .semantics {
                             role = Role.Button
                             contentDescription = removeCd
@@ -872,7 +774,7 @@ internal fun AttachedImageThumbnailStrip(
                         .clickable { onRemoveImage(index) },
                     contentAlignment = Alignment.Center
                 ) {
-                    val xColor = MaterialTheme.colorScheme.onErrorContainer
+                    val xColor = dangerContentColor()
                     Canvas(modifier = Modifier.size(8.dp)) {
                         val stroke = 1.4.dp.toPx()
                         drawLine(
@@ -959,10 +861,6 @@ internal fun ImageAttachmentPickerSheet(
 
             FilledTonalButton(
                 onClick = onPickFromGallery,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
                 contentPadding = sheetButtonPadding,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -978,18 +876,7 @@ internal fun ImageAttachmentPickerSheet(
 
             FilledTonalButton(
                 onClick = { onAttachPhonePushImage(phonePushedImageDataUrl.orEmpty()) },
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (hasPhonePush) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = if (hasPhonePush) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                ),
+                // 可选/未就绪的差异由文案表达（"手机推图" vs "手机推图已就绪"），不再靠容器上色区分
                 contentPadding = sheetButtonPadding,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1011,10 +898,6 @@ internal fun ImageAttachmentPickerSheet(
 
             FilledTonalButton(
                 onClick = { onAttachSampleImage(BuiltinSampleImages.samplePngDataUrl()) },
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                ),
                 contentPadding = sheetButtonPadding,
                 modifier = Modifier
                     .fillMaxWidth()

@@ -81,6 +81,8 @@ import com.example.myapplication.presentation.ui.settings.motionSpec
 import com.example.myapplication.presentation.ui.settings.selectedChoiceIndex
 import com.example.myapplication.presentation.ui.settings.vibrateTick
 import com.example.myapplication.presentation.ui.theme.Wear
+import com.example.myapplication.presentation.ui.theme.dangerContainerColor
+import com.example.myapplication.presentation.ui.theme.dangerContentColor
 import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
 import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
@@ -723,7 +725,8 @@ private fun SessionRow(
     }
 
     val containerColor = when {
-        confirmingDelete -> MaterialTheme.colorScheme.errorContainer
+        // 武装态 = 主题唯一的危险容器档（tonal 政策），与设置页清空记忆同一套
+        confirmingDelete -> dangerContainerColor()
         isSelected -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainer
     }
@@ -752,7 +755,7 @@ private fun SessionRow(
                 ) {
                     ConfirmDeleteButton(
                         label = stringResource(R.string.ui_common_delete),
-                        color = MaterialTheme.colorScheme.error,
+                        color = dangerContentColor(),
                         onClick = {
                             confirmingDelete = false
                             onDelete()
