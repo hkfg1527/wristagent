@@ -438,12 +438,17 @@ fun ChatScreen(
         if (bottomBarForceExpanded) applyBarMode(BottomBarMode.Expanded)
     }
 
+    // 用户自己把列表滚走了：这是"追加后要不要跟随"唯一的用户意愿来源。
+    // 只有用户手势（拖拽 / 表冠，同一把 scroll 互斥锁）会把 isScrollInProgress 置真；
+    // 跟随走的是 requestScrollToItem（测量期的索引请求），不进互斥锁，所以不会被误判成用户。
+    var userScrolledAway by remember { mutableStateOf(false) }
     // 用户滚动的唯一上报口：拖拽与表冠同源 —— 官方 RotaryScrollLogic 也在同一把 scroll 互斥锁里驱动，
     // 两者都会把 isScrollInProgress 置真；镜头自己走 dispatchRawDelta 不会置真，所以这里只认用户。
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
             .filter { it }
             .collect {
+                userScrolledAway = true
                 val outcome = BottomBarCollapseGate.onUserScroll(
                     mode = barModeNow,
                     state = collapseGate,
@@ -467,6 +472,43 @@ fun ChatScreen(
                 collapseGate = outcome.state
                 applyBarMode(outcome.mode)
             }
+    }
+
+    // ================= 阅读镜头：追加后跟随（判据只有 ConversationFollowPolicy 一个）=================
+    // 老缺陷（docs/SESSION-2026-12-08-315.md §3.2）：失败提示是列表末尾的独立 item，追加后列表不跟，
+    // 它落在视口外，主人永远看不到"为什么失败"。旧实现的逐帧追焦已被 Ui60FpsMotionAuditTest 钉死为必须移除
+    // （它每帧重算目标、和手势抢方向），所以这里只做**一次索引请求**：追加发生的那一帧之后把最新一条
+    // 请求到锚点（下一帧 measure 生效），没有循环、没有速度曲线、没有和手势抢锁。
+    val errorBannerVisible = !state.agentState.errorMessage.isNullOrBlank()
+    // 失败提示也算一条：它是 LazyColumn 末尾的 item{}，只盯 items.size 的触发器根本不会响。
+    val listContentItemCount = ConversationFollowPolicy.listItemCount(
+        itemCount = conversationItems.size,
+        errorBannerVisible = errorBannerVisible
+    )
+    // 回到"看到结尾"就解除让路：用户自己滑回底部、或跟随把结尾送进可视区，都算回来。
+    val listContentItemCountNow by rememberUpdatedState(listContentItemCount)
+    LaunchedEffect(listState) {
+        snapshotFlow { isContentEndVisible(listState, listContentItemCountNow) }
+            .filter { visible -> visible }
+            .collect { userScrolledAway = false }
+    }
+    var followedContentItemCount by remember { mutableStateOf(listContentItemCount) }
+    LaunchedEffect(listContentItemCount) {
+        val previous = followedContentItemCount
+        followedContentItemCount = listContentItemCount
+        val follow = ConversationFollowPolicy.shouldFollow(
+            previousItemCount = previous,
+            currentItemCount = listContentItemCount,
+            userScrolledAway = userScrolledAway,
+            // 判据读的是**追加前**的贴底状态：新条目刚追加时它落在视口外，读"现在"必然得到 false，
+            // 跟随就会被自己的判据掐死（315 文档记的"先有鸡还是先有蛋"）。
+            // isContentEndVisible 按旧条目数求值就够了：新条目还没进可视区，不在 visibleItems 里，
+            // 最后一条可见条目仍是追加前那条，它当时贴底 → true。
+            atBottomBeforeAppend = isContentEndVisible(listState, previous),
+            streaming = state.isExecuting
+        )
+        if (!follow) return@LaunchedEffect
+        listState.requestScrollToItem(listContentItemCount - 1)
     }
 
     // 新一轮对话到达：自动收起的闸重新上膛（本轮"刚开始"的窗口从这里起算）

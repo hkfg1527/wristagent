@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +56,7 @@ import com.example.myapplication.presentation.ui.metrics.ScreenMetrics
 import com.example.myapplication.presentation.ui.metrics.rememberScreenMetrics
 import com.example.myapplication.presentation.ui.ToolVisualMeta
 import com.example.myapplication.presentation.ui.theme.Wear
+import com.example.myapplication.presentation.ui.theme.WearTypography
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 
@@ -100,6 +102,25 @@ internal val ApprovalTopMaskHeight = 12.dp
  */
 internal fun approvalTopMaskAlphaFor(scrollValue: Int): Float =
     if (scrollValue > 0) 1f else 0f
+
+/**
+ * 命令行槽位的底边渐隐高度：8dp（槽位 32dp 的 1/4）。
+ *
+ * 槽位只有两行高，比两行长的命令（40 字符以上）在槽位里是**可滚的**：不滚到底就会在槽位底边
+ * 横切掉一行字 —— 那和"顶边切开半行"是同一类毛病，会被读成渲染故障。这一条渐隐只在
+ * 「下面还有没看到的内容」时出现（见 [approvalCommandOverflowMaskAlpha]），把这半行压回背景，
+ * 读成"还能往下滚"。
+ */
+internal val ApprovalCommandOverflowMaskHeight = 8.dp
+
+/**
+ * 命令行溢出渐隐的不透明度：内容比槽位高、且还没滚到底时为 1，否则 0。
+ *
+ * 放得下（maxValue = 0）时整条不画 —— 否则会在最后一行下面平白压一层暗色，把"没有更多内容"
+ * 谎报成"还有"。
+ */
+internal fun approvalCommandOverflowMaskAlpha(maxScrollValue: Int, scrollValue: Int): Float =
+    if (maxScrollValue > 0 && scrollValue < maxScrollValue) 1f else 0f
 
 /** 审批态只做极轻压暗（0.22）：点阵必须仍然看得见，也没有任何整屏绿/红蒙色层。 */
 private const val ApprovalScrimAlpha = 0.22f
@@ -211,6 +232,93 @@ internal object ApprovalBandMetrics {
 }
 
 /**
+ * 审批浮层的纵向分带计划（纯函数 + 不可变数据，JVM 单测直接覆盖）。
+ *
+ * ## 为什么还要一层计划
+ * [ScreenMetrics] 里的 58 / 88 / 46 是**屏幕无关的分带口径**，被 ScreenMetricsParityTest 逐位钉死，
+ * 不能改。但 192dp 真表上这套口径只剩 46dp 内容带（192 − 88 − 58），而浮层要在这 46dp 里放下
+ * 「调用 / 命令 / 最坏情况」三块：钉底展示时最下面那块完整、上面那块被切 —— 真机上「命令」那一块
+ * 只剩 4px（≈2dp），主人等于在看不见要执行什么的情况下按允许。
+ *
+ * 所以修法落在**消费端**：紧凑档（[ScreenMetrics.isCompact]，192dp 真实圆屏）把固定头压到 42dp，
+ * 并把命令行从滚动带里拿出来，放进一个固定可见高度的槽位。真源里的 58 / 88 一个都没改，守恒式照旧：
+ * headerHeightDp + commandSlotHeightDp + contentBandHeightDp + reserveHeightDp == 屏高。
+ *
+ * ## 为什么紧凑档砍掉危险条
+ * 192dp 圆屏在标题行（y≈11..32dp）处的弦长只有 89..128dp，而「高风险操作」18sp 本身就占 90dp：
+ * 3 段危险条（横排 106dp）放不进这一行 —— 它现在是单独一行 8dp 加 8dp 间距，共 16dp。
+ * 紧凑档把这份冗余让给命令行：等级仍由标题文案（低风险 / 需要确认 / 高风险操作）+ 标题强调色 +
+ * 滑轨着色三处表达，信息没有丢。
+ *
+ * ## 为什么命令行最少两行
+ * 审批正文是 bodySmall 12/16sp，一行 16dp。真实特权命令（例如 37 字符的
+ * pm install -r /data/local/tmp/a.apk）在 192dp 屏的 153.6dp 文案宽里约 20 字符/行 ——
+ * 一行只够读到动词和半个参数，判断不了该不该放行；两行（32dp）才够读完一条常见命令。
+ * 4px ≈ 2dp 连半个字都放不下，正是要消掉的缺陷。
+ */
+internal data class ApprovalLayoutPlan(
+    val headerHeightDp: Float,
+    val showsRiskBars: Boolean,
+    val commandSlotHeightDp: Float,
+    val contentBandHeightDp: Float,
+    val reserveHeightDp: Float,
+) {
+
+    /** 命令行的可见高度：有独立槽位就取槽位高；否则它躺在内容带里，最多占满内容带。 */
+    val commandVisibleHeightDp: Float
+        get() = if (commandSlotHeightDp > 0f) commandSlotHeightDp else contentBandHeightDp
+
+    /** 整叠高度：恒等于屏高（守恒式本身，供单测断言）。 */
+    val stackHeightDp: Float
+        get() = headerHeightDp + commandSlotHeightDp + contentBandHeightDp + reserveHeightDp
+}
+
+/**
+ * 审批浮层在紧凑档的压缩规则（纯函数；数值全部从 [ScreenMetrics] 与排版真源 [WearTypography] 取）。
+ *
+ * 只做两件事：把固定头的危险条那 16dp 让出来，把命令行升级成一个「永远可见」的槽位。
+ * 宽档（210dp 及以上）一个数都不动 —— 那里的内容带 94dp 本来就容得下两行命令。
+ */
+internal object ApprovalCompactLayout {
+
+    /** 命令行最少可见行数：2 行（理由见 [ApprovalLayoutPlan] 的 KDoc）。 */
+    const val CommandMinLines = 2
+
+    /** 审批正文行高：bodySmall 12/16sp 的 16dp，直接取排版真源，不另写一份数字。 */
+    val BodyLineHeightDp: Float get() = WearTypography.bodySmall.lineHeight.value
+
+    /** 命令行槽位高 = 两行 = 32dp。 */
+    val CommandSlotHeightDp: Float get() = BodyLineHeightDp * CommandMinLines
+
+    /** 紧凑档固定头 = 圆屏留白 8 + 标题行 24 + 到内容带的间距 10 = 42dp（没有危险条那一段）。 */
+    const val CompactHeaderHeightDp =
+        ApprovalBandMetrics.HEADER_TOP_PAD_DP + ApprovalBandMetrics.HEADER_TITLE_LINE_DP +
+            ApprovalBandMetrics.BLOCK_GAP_DP
+
+    /**
+     * 分带计划：固定头 + 命令行槽位 + 内容带 + 底边总预留 = 屏高。
+     *
+     * @param hasCommand 本次审批是否带命令原文；没有命令时紧凑档不给槽位，让出来的高度回内容带。
+     */
+    fun plan(metrics: ScreenMetrics, hasCommand: Boolean): ApprovalLayoutPlan {
+        val compact = metrics.isCompact
+        // 紧凑档：固定头去掉危险条那 16dp；命令行升级成独立槽位（本次审批带命令原文时才有）
+        val headerDp = if (compact) CompactHeaderHeightDp else metrics.approvalHeaderHeightDp
+        val commandSlotDp = if (compact && hasCommand) CommandSlotHeightDp else 0f
+        val reserveDp = metrics.approvalContentBandReserveDp
+        return ApprovalLayoutPlan(
+            headerHeightDp = headerDp,
+            showsRiskBars = !compact,
+            commandSlotHeightDp = commandSlotDp,
+            // 内容带 = 屏高 − 底边总预留 − 固定头 − 命令行槽位；屏高不够时夹到 0
+            contentBandHeightDp = (metrics.safeHeightDp - reserveDp - headerDp - commandSlotDp)
+                .coerceAtLeast(0f),
+            reserveHeightDp = reserveDp,
+        )
+    }
+}
+
+/**
  * 审批文案的行内排版：12sp [Wear.Palette.TextMuted] 标签做引子，正文接在同一段落里。
  * 竖排标签每块要多占一行（四块合计 64dp），而文案带只有 145dp（233dp 真表），
  * 行内引子把这行高度让给正文，四块信息一条不少。
@@ -245,12 +353,16 @@ private fun approvalParagraph(
  * 内容自上而下：等级标题 + 3 段危险条 / 调用 / 改动 / 最坏情况（空文案整块不占位），
  * 每块从 +48dp 浮上来并错开 60ms 启动；放行时整层按 [collapse] 塌缩成工具胶囊尺度。
  *
- * 纵向分三段：固定头（等级标题 + 危险条）、可滚动内容带、底栏带（滑轨与「记住并放行」归
- * BottomInteractiveBlock）。固定头与内容带是兄弟节点，头**不在滚动子树里**，所以标题永远完整可见，
- * 与滚动位置无关；只有内容带会滚，滚动位置钉在底部（最坏情况始终可见），
+ * 纵向分带：固定头（等级标题 + 危险条）、（紧凑档才有的）命令行槽位、可滚动内容带、
+ * 底栏带（滑轨与「记住并放行」归 BottomInteractiveBlock）。固定头、命令行槽位与内容带是**兄弟节点**，
+ * 头和槽位都不在滚动子树里，所以标题与命令原文永远完整可见，与滚动位置无关；
+ * 只有内容带会滚，滚动位置钉在底部（最坏情况始终可见），
  * 滚动容器同时把内容夹在内容带内，于是任何文字都不可能再画到滑轨上。
  * 钉底必然在内容带顶边切开最上面那一行，所以顶边压一条 12dp 的 Bg 渐隐（见 [ApprovalTopMaskHeight]），
  * 只在滚动量 > 0 时出现：被切开的半行淡回背景，读成"上面还有内容"而不是渲染故障。
+ *
+ * 192dp 紧凑档的分带由 [ApprovalCompactLayout] 决定：固定头去掉危险条那 16dp，命令行升级成
+ * 32dp 的常驻槽位（两行正文）。宽档（210dp 及以上）一个数都不动，仍是 58 + 46 的原口径。
  */
 @Composable
 internal fun ApprovalFloatingLayer(
@@ -276,6 +388,13 @@ internal fun ApprovalFloatingLayer(
     val toolDisplayName = toolMeta.displayNameRes?.let { stringResource(it) } ?: toolMeta.toolName
     val whatItDoes = risk?.whatItDoes.orEmpty()
     val worstCase = risk?.worstCase.orEmpty()
+    val commandText = risk?.commandText.orEmpty()
+    // 屏幕度量只取一次：文案宽与分带计划必须来自同一份实测值（两个 rememberScreenMetrics 也行，但没必要）
+    val screenMetrics = rememberScreenMetrics()
+    // 分带计划：宽档 = 原来的 58/88/46；紧凑档 = 压缩固定头 + 命令行独立槽位（见 ApprovalCompactLayout）
+    val layoutPlan = remember(screenMetrics, commandText.isNotBlank()) {
+        ApprovalCompactLayout.plan(screenMetrics, hasCommand = commandText.isNotBlank())
+    }
     // 12sp 字号 + 说明档行高：190dp 宽下正文一行 14dp，四块文案的总高交给文案带滚动兜底
     val bodyStyle = Wear.TextBody.copy(
         fontSize = Wear.TextCaption.fontSize,
@@ -351,7 +470,7 @@ internal fun ApprovalFloatingLayer(
                         }
                 )
                 // 文案宽：屏宽 × 0.80，夹在 [148, 190] —— 全部由唯一真源算（ApprovalTextWidth 是同值上限）
-                val safeApprovalWidth = rememberScreenMetrics().approvalTextWidthDp
+                val safeApprovalWidth = screenMetrics.approvalTextWidthDp
                     .coerceAtMost(ApprovalTextWidth.value).dp
                 // 分带列：撑满文案带，但自己**不滚动** —— 滚动只发生在下面的内容带里。
                 Column(
@@ -387,25 +506,86 @@ internal fun ApprovalFloatingLayer(
                                 style = Wear.TextTitle.copy(color = accent),
                                 maxLines = 1
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                repeat(3) { index ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(ApprovalBarWidth, ApprovalBarHeight)
-                                            .clip(RoundedCornerShape(Wear.Space.Xs))
-                                            .background(
-                                                if (index < riskBarsLit(level)) accent
-                                                else Wear.Palette.Border.copy(alpha = 0.45f)
-                                            )
-                                    )
+                            // 紧凑档不画危险条：192dp 圆屏在标题行（y≈11..32dp）的弦长只有 89..128dp，
+                            // 而「高风险操作」18sp 本身占 90dp —— 3 段危险条横排 106dp 放不进这一行，
+                            // 它现在是单独一行 8dp 加 8dp 间距（共 16dp）。这 16dp 在紧凑档让给命令行槽位；
+                            // 风险等级仍由标题文案 + 标题强调色 + 滑轨着色三处表达（见 ApprovalLayoutPlan）。
+                            if (layoutPlan.showsRiskBars) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    repeat(3) { index ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(ApprovalBarWidth, ApprovalBarHeight)
+                                                .clip(RoundedCornerShape(Wear.Space.Xs))
+                                                .background(
+                                                    if (index < riskBarsLit(level)) accent
+                                                    else Wear.Palette.Border.copy(alpha = 0.45f)
+                                                )
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // 内容带：固定头之外剩下的全部高度都归它（weight(1f)），超出的内容滚在这里。
-                    // 滚动位置钉在底部：「最坏情况」紧贴滑轨上方那 12dp 间隙、无需手势；
-                    // 命令原文往上滑才完整 —— 判断风险优先于看完整命令。
+                    // 命令行槽位（紧凑档 + 本次审批带命令原文时才在）：固定可见高度 = 两行正文（32dp）。
+                    // 它是**独立于滚动带**的一块，钉底滚动再也切不到它 —— 真机上那条只剩 4px 的命令行
+                    // 从此永远读得到。比槽位长的命令在槽位内可滚（底边 8dp 渐隐提示"下面还有"）。
+                    if (layoutPlan.commandSlotHeightDp > 0f) {
+                        val commandScroll = rememberScrollState()
+                        FloatingApprovalText(
+                            slot = 2,
+                            visible = visible,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(layoutPlan.commandSlotHeightDp.dp)
+                                .drawWithCache {
+                                    val maskHeightPx = ApprovalCommandOverflowMaskHeight.toPx()
+                                    val mask = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Wear.Palette.Bg.copy(alpha = 0f),
+                                            Wear.Palette.Bg
+                                        ),
+                                        startY = size.height - maskHeightPx,
+                                        endY = size.height
+                                    )
+                                    onDrawWithContent {
+                                        drawContent()
+                                        val maskAlpha = approvalCommandOverflowMaskAlpha(
+                                            maxScrollValue = commandScroll.maxValue,
+                                            scrollValue = commandScroll.value
+                                        )
+                                        if (maskAlpha > 0f) {
+                                            drawRect(
+                                                brush = mask,
+                                                topLeft = Offset(0f, size.height - maskHeightPx),
+                                                size = Size(size.width, maskHeightPx),
+                                                alpha = maskAlpha
+                                            )
+                                        }
+                                    }
+                                }
+                        ) {
+                            BasicText(
+                                text = approvalParagraph(
+                                    stringResource(R.string.wearchat_approval_label_command),
+                                    commandText,
+                                    centeredBody,
+                                    Wear.TextCaption
+                                ),
+                                style = centeredBody,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    // enabled = visible 与内容带同一条理由：这一层常驻组合靠 alpha 显隐，
+                                    // alpha=0 不吃命中测试却吃手势，不加开关会把屏幕中部一条带子的手势全吃掉。
+                                    .verticalScroll(commandScroll, enabled = visible)
+                            )
+                        }
+                    }
+
+                    // 内容带：固定头（与命令行槽位）之外剩下的全部高度都归它（weight(1f)），超出的内容滚在这里。
+                    // 滚动位置钉在底部：「最坏情况」紧贴滑轨上方那 12dp 间隙、无需手势。
+                    // 命令原文在紧凑档已挪到槽位里常驻可见（宽档仍在这里，往上滑才完整）。
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -459,15 +639,17 @@ internal fun ApprovalFloatingLayer(
                             )
                         }
 
-                        // 块三：特权工具直接展示命令原文（审批的依据就是这条命令），其余工具展示"改动了什么"
-                        val commandText = risk?.commandText.orEmpty()
+                        // 块三：特权工具直接展示命令原文（审批的依据就是这条命令），其余工具展示"改动了什么"。
+                        // 紧凑档的命令原文已经升级成上面的独立槽位（永远可见），这里就不再重复一遍 ——
+                        // 否则同一段文字既在被切的滚动带里、又在槽位里，"改动"那块还挤不进 30dp 的带子。
+                        val commandInSlot = layoutPlan.commandSlotHeightDp > 0f && commandText.isNotBlank()
                         val blockThreeLabelRes = if (commandText.isNotBlank()) {
                             R.string.wearchat_approval_label_command
                         } else {
                             R.string.wearchat_approval_label_change
                         }
                         val blockThreeText = if (commandText.isNotBlank()) commandText else whatItDoes
-                        if (blockThreeText.isNotBlank()) {
+                        if (!commandInSlot && blockThreeText.isNotBlank()) {
                             FloatingApprovalText(slot = 2, visible = visible) {
                                 BasicText(
                                     text = approvalParagraph(

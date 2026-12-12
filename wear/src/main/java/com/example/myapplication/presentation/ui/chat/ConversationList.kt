@@ -62,6 +62,51 @@ internal fun itemKeyOf(item: RenderableConversationItem): String = when (item) {
 }
 
 /**
+ * 「这次追加要不要跟到底」的唯一判据（纯逻辑，无 Compose 依赖，JVM 单测直接覆盖）。
+ *
+ * ## 为什么不是原来的逐帧追焦
+ * 逐帧阅读镜头（[ScrollFollow] 时代）每帧重算目标并和用户抢方向，已被 Ui60FpsMotionAuditTest
+ * 钉死为"必须移除"。这里只回答一次问题：**那一次追加**要不要把最新一条挪进可视区；
+ * 动作本身是一次索引请求，没有循环、没有速度曲线。
+ *
+ * ## 为什么不能读"现在是否贴底"
+ * 新条目刚追加时它落在视口外，"当前贴底"当场变 false —— 判据把自己掐死（先有鸡还是先有蛋）。
+ * docs/SESSION-2026-12-08-315.md §3.2 记的三次真机实验都绕不过这一点，所以这里读的是
+ * [atBottomBeforeAppend]：追加**之前**的贴底状态。
+ *
+ * ## 为什么失败提示必须算成条目
+ * 失败提示是 ConversationListScaffold 末尾那块独立 item{}，不在 items 里 ——
+ * 任何只盯 items.size 的触发器根本不会响。[listItemCount] 就是为这条存在。
+ */
+internal object ConversationFollowPolicy {
+
+    /** 列表项总数：items 之外，失败提示也占一个 item。 */
+    fun listItemCount(itemCount: Int, errorBannerVisible: Boolean): Int =
+        itemCount + if (errorBannerVisible) 1 else 0
+
+    /**
+     * 是否跟随到最新一条。
+     *
+     * - 没有追加 → 不跟（条目数没长，跟着动就是白抢镜头）；
+     * - 用户自己滚走过 → 不跟（谁在动手指，谁就是当前方向；流式期间同样不抢）；
+     * - 追加前就贴底 → 跟（主人正在看结尾，新内容不该落到视口外）；
+     * - 追加前没贴底但正在流式 → 也跟：流式期间结尾一直在长，"贴底"探针读到的是上一帧的旧值，
+     *   而主人没有用滚动手势表达过离开意愿，这时候把结尾留在视口里才是他要的。
+     */
+    fun shouldFollow(
+        previousItemCount: Int,
+        currentItemCount: Int,
+        userScrolledAway: Boolean,
+        atBottomBeforeAppend: Boolean,
+        streaming: Boolean,
+    ): Boolean {
+        if (currentItemCount <= previousItemCount) return false
+        if (userScrolledAway) return false
+        return atBottomBeforeAppend || streaming
+    }
+}
+
+/**
  * 文字与卡片一体联动滚动流 (M3 圆屏标准：边缘缩小淡出，不做整块抹除)。
  * 全屏纵向滑动，正文左右内缩 Wear.Space.Lg；靠近上下边缘时按位置自动缩小淡出，正文可与时钟/主键重叠。
  * 表冠事件由外部注入，列表只负责渲染与手势透传。
