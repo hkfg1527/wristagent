@@ -64,6 +64,28 @@ class PaletteAuditTest {
         }
     }
 
+    @Test
+    fun theOutlineSlotIsAVisibleBorderNotAHairline() {
+        // 官方 outline 是「组件边框」槽位：WCAG 1.4.11 要求非文字 UI 元素与相邻色 >= 3:1。
+        // 旧映射 outline = Border(#32363E)：对 surfaceContainer 只有 1.08:1（真机取色实测文字输入卡
+        // 的「取消/选图」两颗键）、对 Bg 1.73:1 —— OutlinedButton 的描边等于没画，键面看不出边界。
+        val source = readProjectFile(
+            "src/main/java/com/example/myapplication/presentation/ui/theme/WearMaterialTheme.kt"
+        )
+        val mapped = Regex("outline = Wear\\.Palette\\.(\\w+)").find(source)?.groupValues?.get(1)
+        assertEquals(
+            "outline 必须映射到可读的中间调（Border 是发丝线，只给 outlineVariant / 分隔线用）",
+            "TextMuted",
+            mapped,
+        )
+        val outline = palette.getValue("TextMuted")
+        val failures = listOf("Surface", "SurfaceAlt", "Bg").mapNotNull { name ->
+            val ratio = contrast(outline, palette.getValue(name))
+            if (ratio >= 3.0) null else name + " " + (ratio * 100).toInt() / 100.0 + ":1"
+        }
+        assertEquals("outline 对容器低于 WCAG 1.4.11 的 3:1（描边看不见）：", emptyList<String>(), failures)
+    }
+
     private fun distance(a: Long, b: Long): Double {
         val dr = ((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)
         val dg = ((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)

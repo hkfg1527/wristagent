@@ -53,7 +53,13 @@ val WearMaterialColorScheme: ColorScheme = ColorScheme().copy(
     surfaceContainerHigh = Wear.Palette.SurfaceAlt,
     onSurface = Wear.Palette.TextPrimary,
     onSurfaceVariant = Wear.Palette.TextSecondary,
-    outline = Wear.Palette.Border,
+    // outline = 组件边框（OutlinedButton / 选择环 / 单选点）：官方这个槽位的判据是
+    // "相对相邻面可辨认"，WCAG 1.4.11 要求 >= 3:1。旧的 Border(#32363E) 只是发丝线
+    // （对 surfaceContainer 1.08:1、对 Bg 1.73:1），用来画按钮描边等于没画 —— 真机取色实测：
+    // 文字输入卡的「取消/选图」两颗键只有 1.08:1 的边，键面看不出边界。
+    // 中间调取 TextMuted(#7C8798)：对 Surface 5.1:1、对 SurfaceAlt 4.4:1、对 Bg 5.7:1。
+    // 发丝线保留在 outlineVariant（分隔线、面板描边不参与可辨识性判据）。
+    outline = Wear.Palette.TextMuted,
     outlineVariant = Wear.Palette.Border,
     background = Wear.Palette.Bg,
     onBackground = Wear.Palette.TextPrimary,

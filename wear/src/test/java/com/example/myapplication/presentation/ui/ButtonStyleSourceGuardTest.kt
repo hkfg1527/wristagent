@@ -79,6 +79,30 @@ class ButtonStyleSourceGuardTest {
     }
 
     @Test
+    fun theMainInputCardOnlyUsesTheTwoOfficialActionTiers() {
+        // 依据（wear-compose-material3 1.7.1 字节码）：FilledTonalButtonTokens.ContainerColor = SurfaceContainer，
+        // 而文字输入卡的主卡底色也正是 surfaceContainer —— 两层同色，键面在屏幕上根本不存在
+        // （真机取色实测：卡片 rgb(47,50,34) 与「选图」键面 rgb(47,50,34) 完全一致）。
+        // 所以主卡里只允许两档：主操作 = Button(primary)，次操作 = OutlinedButton(透明 + 描边)。
+        // 附件选择面板的底色是 surfaceContainerHigh，tonal 在那里才有可见键面，允许保留。
+        // import 行不算调用点（素材面板要用 tonal，import 留着是正常的），所以先把 import 去掉再切窗口。
+        val text = stripComments(readUiFile("chat/TextInputDialog.kt"))
+            .lines()
+            .filterNot { it.trimStart().startsWith("import ") }
+            .joinToString("\n")
+        val mainCard = text.substringBefore("MultimodalInputTestTags.PICKER_SHEET")
+        assertEquals(
+            "主卡（surfaceContainer）里不许用 FilledTonalButton —— 官方 tonal 容器与卡片同色，键面会消失：",
+            false,
+            mainCard.contains("FilledTonalButton"),
+        )
+        assertTrue(
+            "主卡的次要动作必须走 OutlinedButton（透明 + 描边）",
+            mainCard.contains("OutlinedButton("),
+        )
+    }
+
+    @Test
     fun theZeroReferenceCardAndRowPrimitivesAreDeleted() {
         val components = stripComments(readUiFile("components/WearComponents.kt"))
         assertEquals("WearCard 全仓零引用，必须删掉（死代码会被人当成还能用的选项）", false, components.contains("fun WearCard("))

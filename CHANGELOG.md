@@ -13,6 +13,17 @@
 
 ## [未发布]
 
+### 次生动作统一到描边档、outline 槽位不再隐形（0.0.0.330）
+
+- **主卡里的「选图」不再是同色 tonal 键**：官方 `FilledTonalButtonTokens.ContainerColor = SurfaceContainer`（1.7.1 字节码），
+  而文字输入卡的卡面也是 `surfaceContainer` —— 真机取色 卡片 `rgb(47,50,34)` 与键面 `rgb(47,50,34)` 完全相同，屏幕上只剩图标和字。
+  现在主卡里的次生动作统一成 `OutlinedButton`（透明 + 描边 + primary 内容色），与「麦克风」「取消」同档；
+  附件选择面板（底色 `surfaceContainerHigh`）里的 tonal 保留。守卫：`ButtonStyleSourceGuardTest` 新增一条。
+- **`outline` 槽位从发丝线改成中间调**：旧映射 `outline = Border(#32363E)` 对卡片只有 **1.08:1**（真机实测两颗次生键的描边），
+  等于所有 `OutlinedButton` 的描边都看不见；WCAG 1.4.11 要求非文字 UI 元素 ≥3:1，M3 的 `outline` 正是组件边框槽位。
+  现在 `outline = TextMuted(#7C8798)`（对 Surface 5.1:1 / SurfaceAlt 4.4:1 / Bg 5.7:1），发丝线只留在 `outlineVariant`。
+  守卫：`PaletteAuditTest` 新增一条（映射值 + 三面 ≥3:1 的实数判定）。
+- 全量单测 1774 条 / 266 套件 / 0 失败；真机 Release 0.0.0.330/368 输入卡截图 `.dsh-shots/v329/v330_dialog.png`。
 ### 收回结束不再闪、主球不再缩一下再变大（0.0.0.329）
 
 - **收回结束的那一下“闪”是主球被擦掉一半**：主球原来有两个绘制者——实心盘在飞行中降到不透明度 0.14、

@@ -407,9 +407,12 @@ internal fun TextInputDialog(
                                             }
                                         }
                                         if (visionEnabled) {
-                                            // 工具档 = 官方 FilledTonalButton 默认色（surfaceContainer / onSurface），
-                                            // 图标吃按钮下发的 LocalContentColor，不再手挑 secondaryContainer
-                                            FilledTonalButton(
+                                            // 次操作档 = OutlinedButton（透明 + outline 描边 + primary 内容色）。
+                                            // 这里曾经是 FilledTonalButton：官方 tonal 容器就是 surfaceContainer，
+                                            // 与本卡底色完全同色（真机取色 rgb(47,50,34) 两侧一致），屏幕上只剩图标和字、
+                                            // 没有键面。判据由 ButtonStyleSourceGuardTest 钉住。
+                                            // 图标吃按钮下发的 LocalContentColor，与麦克风那颗同色。
+                                            OutlinedButton(
                                                 onClick = onPickImage,
                                                 contentPadding = secondaryPadding,
                                                 modifier = Modifier
