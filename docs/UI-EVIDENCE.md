@@ -1042,6 +1042,9 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
 - 对比图：`.dsh-shots/v329/before_after.png`（上排 = 修复前 t=4.53 那颗灰掉的球；下排 = 修复后同一相位）。
 - 原始数据：`.dsh-shots/v329/before.csv` / `after.csv`；抽帧目录 `vid_before/` / `vid_after/`。
 - 工具：宿主无 ffmpeg，用 npm 包 `@ffmpeg-installer/win32-x64` 的 ffmpeg.exe（PNPM 安装，`.dsh-shots/v329/npmff/`）。
+- **抽屉根列表「过长」的量化（0.0.0.331，`v331_drawer.png`）**：行卡片 89–91px（44.5–45.5dp）、行距 36px（18dp）、
+  根条目 4 条 → 整段约 268dp；抽屉视口约 155dp → **≈1.73 屏**。一屏放不下的算术：4 × 44dp（触控下限）= 176dp > 155dp。
+  结论不是「排版没调好」，是「不减条目就不可能一屏」。详见 SESSION 第十一段。
 - 用 HEAD 那一版（`c890c5b`）重编重装再复测：`head.csv` 609 帧，两轮收回亮度最低 255、`lum < 240` 帧数 0，
   上边缘半径 48 → 49 → 50 单调。装机包与提交内容一致。
 - **变淡与停顿收起也拿到了真机证据**（同一台机）：滚动后主键内部亮度抓到 **192**（255 与 140 之间 → 渐变成立）；
