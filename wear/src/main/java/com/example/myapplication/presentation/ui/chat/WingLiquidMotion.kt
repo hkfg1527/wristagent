@@ -25,11 +25,25 @@ internal object WingLiquidMotion {
     /** 图标等翼面实体到场后才淡入。 */
     fun iconAlpha(progress: Float): Float = smoothstep(0.62f, 0.80f, progress)
 
-    /** 主球实心面：飞行中降到 0.14，落定与收起时回到 1。 */
-    fun solidAlpha(progress: Float): Float {
-        val active = smoothstep(0.02f, 0.08f, progress) * (1f - smoothstep(0.94f, 1f, progress))
-        return 1f - 0.86f * active
-    }
+    /**
+     * 静息微放幅度：两翼收在主球里时主球比基准大 5%。
+     *
+     * 真机实测（2026-12-12）：静息主球可见半径 50px（25dp），两翼展开时 48px（24dp）——
+     * 这 5% 是主球"呼吸"的那一档，展开/收回时连续变化，不是跳变。
+     */
+    const val ORB_REST_BOOST_MAX = 0.05f
+
+    /**
+     * 主球尺寸的"静息微放"倍率（纯函数，**唯一真源**）。
+     *
+     * 翼在场上（wingOpenMax→1）时是 1.0；翼收回主球（→0）后涨到 1.05。
+     * 这个倍率同时作用于**实心主球盘**与**液桥层里的主球**（见 `orbRadiusScale` 的接线）：
+     * 只喂给其中一处，两处半径就差 5%，交接的那一帧球会突然一变大小。
+     */
+    fun orbRestBoost(wingOpenMax: Float, collapseFraction: Float): Float =
+        1f + ORB_REST_BOOST_MAX *
+            (1f - wingOpenMax.coerceIn(0f, 1f)) *
+            collapseFraction.coerceIn(0f, 1f)
 
     /**
      * 驱动"断开 / 融合"的两翼进度规格。

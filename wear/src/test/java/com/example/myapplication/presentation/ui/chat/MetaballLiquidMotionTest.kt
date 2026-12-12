@@ -113,10 +113,16 @@ class MetaballLiquidMotionTest {
         assertTrue("0.8 之后图标必须基本实心", WingLiquidMotion.iconAlpha(0.8f) > 0.9f)
         assertEquals("落定后图标全亮", 1f, WingLiquidMotion.iconAlpha(1f), 0.001f)
 
-        // 主球实心面：飞行中让位，两端恢复
-        assertEquals("静息主球实心面不透明", 1f, WingLiquidMotion.solidAlpha(0f), 0.001f)
-        assertTrue("飞行中主球实心面必须让位（当前=${WingLiquidMotion.solidAlpha(0.5f)}）",
-            WingLiquidMotion.solidAlpha(0.5f) < 0.25f)
-        assertEquals("完全展开后实心面恢复", 1f, WingLiquidMotion.solidAlpha(1f), 0.001f)
+        // 主球实心面（2026-12-12 口径变更，旧断言 solidAlpha 系列整组删除）：
+        // 主球改成**单一绘制者、恒不透明**——飞行中"让位"意味着一整颗球有两个半透明绘制者，
+        // 收回末段两者同时接近 0，合成覆盖率只剩 0.26，真机看到的就是"结束闪一下"。
+        // 新规则：主球尺寸只剩静息微放这一条单调通道，收回方向不许回缩。
+        assertEquals("翼收在主球里时静息微放 1.05", 1.05f, WingLiquidMotion.orbRestBoost(0f, 1f), 0.0001f)
+        assertEquals("翼完全展开时主球回到基准", 1f, WingLiquidMotion.orbRestBoost(1f, 1f), 0.0001f)
+        assertEquals("收起成小条时静息微放不参与", 1f, WingLiquidMotion.orbRestBoost(0f, 0f), 0.0001f)
+        assertTrue(
+            "静息微放必须是单调的：翼越收回来越大，不许有反向区段",
+            WingLiquidMotion.orbRestBoost(0.3f, 1f) > WingLiquidMotion.orbRestBoost(0.7f, 1f),
+        )
     }
 }

@@ -88,6 +88,42 @@ object MetaballFieldMath {
         return (1f - shrink + swell).coerceIn(0.90f, 1.10f)
     }
 
+    /**
+     * 主球当前那一帧的液态形变倍率（**唯一真源**，纯函数）。
+     *
+     * 调用方把同一个倍率同时喂给两处，否则"实心主球盘"与"液桥层里的主球"会一大一小，
+     * 交接处就是一条看得见的台阶：
+     *  - 液桥层：[evaluate] 用它算 `orb.radius`；
+     *  - 实心主球盘：`BottomInteractiveBlock` 用它算贴边弧条的直径。
+     *
+     * 方向口径（2026-12-12 真机）：**收回方向不形变**。拉伸内收表达的是"表面张力把体积拉走"，
+     * 只有翼在往外飞时才成立；翼收回时体积正在回来，主球再缩一下就是"白球突然缩一下再变大"
+     * 那个脉冲（实测半径 48px → 46.5px → 50.4px）。收回方向主球的尺寸变化全部交给
+     * [com.example.myapplication.presentation.ui.chat.WingLiquidMotion.orbRestBoost] 的静息微放，
+     * 单调、只涨不缩。
+     */
+    fun orbDeformScale(
+        leftProgress: Float,
+        rightProgress: Float,
+        leftBeadProgress: Float,
+        rightBeadProgress: Float,
+        collapsing: Boolean,
+    ): Float {
+        // 收回方向：恒等。拉伸内收/受击外鼓都是"翼在飞"的语言，收回时翼正在归位，
+        // 主球再缩一下就是真机上那个 48px → 46.5px → 50.4px 的脉冲。
+        // 珠进度也不参与：外鼓的窗口在 p < 0.12 时被反向融合区裁断（25.9dp → 25.1dp 的台阶），
+        // 主球要的是收回期间单调，不是再演一次撞击。
+        if (collapsing) return 1f
+
+        val stretchLeft = if (!isBrokenOff(leftProgress)) leftProgress.coerceAtLeast(0f) else 0f
+        val stretchRight = if (!isBrokenOff(rightProgress)) rightProgress.coerceAtLeast(0f) else 0f
+        val maxImpact = max(
+            if (isBrokenOff(leftProgress)) leftBeadProgress else 0f,
+            if (isBrokenOff(rightProgress)) rightBeadProgress else 0f,
+        )
+        return orbRadiusMultiplier(max(stretchLeft, stretchRight), maxImpact)
+    }
+
     fun evaluate(
         centerX: Float,
         centerY: Float,
@@ -121,30 +157,13 @@ object MetaballFieldMath {
         val reverseMergeActive = collapsing &&
             (inReverseMergeZone(leftProgress) || inReverseMergeZone(rightProgress))
 
-        val stretchLeft = if (collapsing) {
-            if (inReverseMergeZone(leftProgress)) leftProgress.coerceAtMost(BREAK_THRESHOLD) else 0f
-        } else {
-            if (!isBrokenOff(leftProgress)) leftProgress.coerceAtLeast(0f) else 0f
-        }
-        val stretchRight = if (collapsing) {
-            if (inReverseMergeZone(rightProgress)) rightProgress.coerceAtMost(BREAK_THRESHOLD) else 0f
-        } else {
-            if (!isBrokenOff(rightProgress)) rightProgress.coerceAtLeast(0f) else 0f
-        }
-        val maxStretch = max(stretchLeft, stretchRight)
-        val maxImpact = max(
-            if (collapsing) {
-                if (inReverseMergeZone(leftProgress)) leftBeadProgress else 0f
-            } else {
-                if (isBrokenOff(leftProgress)) leftBeadProgress else 0f
-            },
-            if (collapsing) {
-                if (inReverseMergeZone(rightProgress)) rightBeadProgress else 0f
-            } else {
-                if (isBrokenOff(rightProgress)) rightBeadProgress else 0f
-            },
+        val orbRadius = orbBaseRadiusPx * orbDeformScale(
+            leftProgress = leftProgress,
+            rightProgress = rightProgress,
+            leftBeadProgress = leftBeadProgress,
+            rightBeadProgress = rightBeadProgress,
+            collapsing = collapsing,
         )
-        val orbRadius = orbBaseRadiusPx * orbRadiusMultiplier(maxStretch, maxImpact)
 
         val leftAlpha = leftProgress.coerceIn(0f, 1f)
         val rightAlpha = rightProgress.coerceIn(0f, 1f)

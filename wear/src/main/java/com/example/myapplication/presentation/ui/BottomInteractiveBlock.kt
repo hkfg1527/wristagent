@@ -428,7 +428,10 @@ fun BottomInteractiveBlock(
 
     val orbScaleAnim = animateFloatAsState(
         targetValue = when {
-            isOrbPressed -> OrbEdgeHighlight.PressedScale
+            // 按下反馈只在"翼都收在主球里"时给出：翼在场上时轻触主键的含义是"收回两翼"，
+            // 那颗 0.94 会把收回途中的主球压小再弹回来 —— 真机上就是"白球突然缩一下然后变大"。
+            // wingsBusy 是阈值派生的（不是每帧），收起末段归零后按下反馈照常可用。
+            isOrbPressed && !isSplitExpanded && !wingsBusy -> OrbEdgeHighlight.PressedScale
             mode == BottomBlockMode.RECORDING -> 1.08f
             else -> 1.0f
         },
@@ -600,11 +603,44 @@ fun BottomInteractiveBlock(
             val rightWingProgressFor: () -> Float = {
                 if (suppressRightWing) 0f else wingRightProgress.value
             }
+            // 静息微放（唯一真源在 WingLiquidMotion）：绘制期读两翼进度，与液桥层读同一份。
+            val idleRestBoostFor: () -> Float = {
+                WingLiquidMotion.orbRestBoost(
+                    wingOpenMax = max(leftWingProgressFor(), rightWingProgressFor()),
+                    collapseFraction = collapseFractionFor(),
+                )
+            }
             val leftWingBeadFor: () -> Float = {
                 if (suppressLeftWing) 1f else leftBeadProgress.value
             }
             val rightWingBeadFor: () -> Float = {
                 if (suppressRightWing) 1f else rightBeadProgress.value
+            }
+            // 液态形变（唯一真源 MetaballFieldMath.orbDeformScale）：展开方向内收/外鼓，
+            // 收回方向恒等。实心主球盘与液桥层读**同一个**倍率 —— 各算各的就会出现
+            // "液桥层里的球小 5%、实心盘大 5%"的台阶，交接那一帧球突然一变大小。
+            val orbDeformFor: () -> Float = {
+                MetaballFieldMath.orbDeformScale(
+                    leftProgress = leftWingProgressFor(),
+                    rightProgress = rightWingProgressFor(),
+                    leftBeadProgress = leftWingBeadFor(),
+                    rightBeadProgress = rightWingBeadFor(),
+                    collapsing = !isSplitExpanded,
+                )
+            }
+            // 主球可见直径（不含整簇 graphicsLayer 上的按压缩放与静息微放）。
+            // 胶囊宽度在思考/审批态会变，主球视觉直径要跟着它走。
+            val orbVisualTargetWidth = (capsuleWidth - (Wear.Size.Orb - BottomBarVisualMetrics.OrbVisualDiameter))
+                .coerceAtLeast(BottomBarVisualMetrics.OrbVisualDiameter)
+            // 实心主球盘的可见半径倍率（不含整簇 graphicsLayer 上的按压缩放与静息微放）：
+            // 基准直径 48dp 被胶囊宽度（思考/审批态会变宽）与本帧液态形变共同缩放。
+            val solidOrbDiameterScaleFor: () -> Float = {
+                orbVisualTargetWidth.value / BottomBarVisualMetrics.OrbVisualDiameter.value
+            }
+            // 液桥层里那颗主球的半径倍率：把实心盘身上的**全部**缩放项乘回同一份，
+            // 两端半径逐帧相等（收起进度让液桥层跟着弧条形变一起缩）。
+            val orbRadiusScaleFor: () -> Float = {
+                collapseFractionFor() * solidOrbDiameterScaleFor() * orbScaleAnim.value * idleRestBoostFor()
             }
             Box(
                 modifier = Modifier
@@ -629,7 +665,9 @@ fun BottomInteractiveBlock(
                 // 就等于整块每帧重组，这是主页 CPU 帧耗的主要来源之一。
                 MetaballLayer(
                     orbBaseRadiusPx = orbRadiusPx,
-                    orbRadiusScale = collapseFractionFor,
+                    // 与实心主球盘同一条倍率链（见 orbRadiusScaleFor）：只吃收起进度就会差 5%，
+                    // 交接那一帧球突然变大 —— 真机 2026-12-12 的"回去时白球缩一下再变大"。
+                    orbRadiusScale = orbRadiusScaleFor,
                     wingBaseRadiusPx = wingRadiusPx,
                     wingMaxOffsetPx = wingOffsetPx,
                     leftProgress = leftWingProgressFor,
@@ -760,14 +798,12 @@ fun BottomInteractiveBlock(
             // 主球 ↔ 贴边弧条：一条与屏幕同心的弧形胶囊，形状只认这条线性时间线（总长锁死）。
             // 几何在绘制阶段现算（drawBehind 里调 stripArcFor），组合期不缓存 ——
             // collapseProgress 是动画量，缓存一次就等于整块每帧重组。
-            val orbVisualTargetWidth = (capsuleWidth - (Wear.Size.Orb - BottomBarVisualMetrics.OrbVisualDiameter))
-                .coerceAtLeast(BottomBarVisualMetrics.OrbVisualDiameter)
             val stripArcFor: () -> BottomBarBaseline.StripArc = {
                 BottomBarBaseline.stripArc(
                     metrics = screenMetrics,
                     blockCenterYDp = blockCenterYDp,
                     morph = collapseMorphFor(),
-                    orbDiameterDp = orbVisualTargetWidth.value,
+                    orbDiameterDp = orbVisualTargetWidth.value * orbDeformFor(),
                     stripLengthDp = CollapsedStripWidth.value,
                     stripThicknessDp = CollapsedStripHeight.value,
                 )
@@ -808,17 +844,16 @@ fun BottomInteractiveBlock(
                     .fillMaxSize()
                     // scale 在绘制阶段读：orbScaleAnim 与静息微放均零重组（受击微弹通道已删除）
                     .graphicsLayer {
-                        val wingOpenMax = max(wingLeftProgress.value, wingRightProgress.value).coerceIn(0f, 1f)
-                        val idleRestBoost = 1f + 0.05f * (1f - wingOpenMax) * collapseFractionFor()
+                        val idleRestBoost = idleRestBoostFor()
                         scaleX = orbScaleAnim.value * idleRestBoost
                         scaleY = orbScaleAnim.value * idleRestBoost
                         // 纵向基线**不在这里**：视觉是外层平移容器的子节点，再写一次就是
                         // 真机上那 12dp 的双重位移（旧实现把同一条表达式写了两遍，收起态 209dp）。
                     }
                     .drawBehind {
-                        val progress = max(wingLeftProgress.value, wingRightProgress.value)
-                        val solid = WingLiquidMotion.solidAlpha(progress)
-                        if (solid <= 0.01f) return@drawBehind
+                        // 这颗主球只有这一位绘制者，**恒不透明**：旧实现飞行中把它降到 0.14、
+                        // 让液桥层里的那颗球接棒，可两个绘制者在末段（p≈0.07）同时接近 0，
+                        // 合成覆盖率只剩 0.26 —— 真机看到的就是"收回结束闪一下"。
                         // 收展形状在绘制阶段现算：collapseProgress 是动画量，组合期算一次就整块每帧重组。
                         val arc = stripArcFor()
                         val shape = BottomBarBaseline.stripArcShape(arc)
@@ -880,7 +915,7 @@ fun BottomInteractiveBlock(
                                 androidx.compose.ui.graphics.Path.Direction.Clockwise
                             )
                         }
-                        drawPath(path = band, color = orbBaseColor.copy(alpha = solid))
+                        drawPath(path = band, color = orbBaseColor)
                     },
                 contentAlignment = Alignment.Center
             ) {
