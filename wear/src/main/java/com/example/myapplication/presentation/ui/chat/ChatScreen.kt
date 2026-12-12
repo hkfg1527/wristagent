@@ -36,10 +36,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -79,11 +79,8 @@ import com.example.myapplication.presentation.deriveBottomBlockMode
 import com.example.myapplication.presentation.ExternalPrompt
 import com.example.myapplication.presentation.ModelCycle
 import com.example.myapplication.presentation.SESSION_SAVE_FAILED_HINT
-import com.example.myapplication.presentation.ui.AUTO_COLLAPSE_DELAY_MS
-import com.example.myapplication.presentation.ui.WAKE_LATCH_MS
-import com.example.myapplication.presentation.ui.BottomBarEvent
+import com.example.myapplication.presentation.ui.BottomBarCollapseGate
 import com.example.myapplication.presentation.ui.BottomBarMode
-import com.example.myapplication.presentation.ui.BottomBarVisibility
 import com.example.myapplication.presentation.ui.ApprovalBlockHeight
 import com.example.myapplication.presentation.ui.RenderableConversationItem
 import com.example.myapplication.presentation.ui.CollapsedStripHeight
@@ -127,14 +124,6 @@ private val BottomBarBottomInset = WingContainerTransformMath.BottomInsetDp
 
 /** 底栏在 ChatScreen 里的可保存状态键：输入弹窗期间它整块退场，重挂载时靠这个键还原两翼展开态。 */
 private const val BottomBlockStateKey = "chat_bottom_block"
-
-/**
- * 抽屉关闭后继续抑制右翼的时长（ms）。
- *
- * 关闭走 ElasticDisplacement(0.75/350)，实体卡片落定约 400ms；同一时间段里残影的
- * wingGlyphAlpha 从 0 回到 1（正好是最亮的一刻）。取 420ms 覆盖它，避免收尾时两份图标同框。
- */
-private const val DrawerCloseTailMs = 420L
 
 /** 主屏交互隔离契约：任何全屏模态或审批沉浸在场时，禁用主列表用户滚动。 */
 internal object ChatModalIsolation {
@@ -396,11 +385,14 @@ fun ChatScreen(
     // ================= 底栏形态与收展进度（镜头要读，必须声明在镜头循环之前）=================
     // 底栏形态存在 ViewModel 里：切到设置再回来时不会重置成展开（否则会弹一下）
     val bottomBarMode by viewModel.bottomBarMode.collectAsState()
-    // ★ 唯一收展进度：1 = 完整主键，0 = 贴底弧条。
-    // 按钮的尺寸/圆角、弧条的圆心/半径/线宽/弧长全部由它插值 —— 一条时间线、一个连续形变。
-    // 镜头也读它：底栏占用高度一变，可读区就变了，正在读的那一行必须重新让出来。
+    // ★ 唯一收展进度：1 = 完整主键，0 = 贴边弧条。
+    // 主球的形状（圆 ↔ 与屏幕同心的弧）全部由它插值 —— 一条时间线、一个连续形变。
     val collapseProgress = remember { Animatable(1f) }
-    LaunchedEffect(bottomBarMode) {
+    // 两翼是否仍在场（展开或飞行中）：整簇必须等它们先融合回主球，才允许收成贴边弧条。
+    // 否则主球先缩没，两颗深色翼盘悬在半空再凭空消失 —— 真机上就是"白按钮收回去却剩两颗黑按钮"。
+    var wingsBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(bottomBarMode, wingsBusy) {
+        if (bottomBarMode == BottomBarMode.Collapsed && wingsBusy) return@LaunchedEffect
         collapseProgress.animateTo(
             targetValue = if (bottomBarMode == BottomBarMode.Collapsed) 0f else 1f,
             // P-M3E M1 分流：这条时间线同时驱动主键宽高/圆角（scale 路径），必须锁稳不过冲 ——
@@ -430,107 +422,58 @@ fun ChatScreen(
         if (bottomBarMode != next) viewModel.setBottomBarMode(next)
     }
 
-    // ================= 底栏可见性：滚动即收起成小白条，点条才展开 =================
+    // ================= 自动收起的闸（纯状态机）=================
+    // 规则：自动收起只在本轮对话刚开始、用户滚动时生效；用户一旦主动收起或主动展开过，
+    // 直到下一轮对话开始之前底栏都不再自己动。
+    var collapseGate by remember { mutableStateOf(BottomBarCollapseGate.State()) }
+    // "刚开始"的窗口长度沿用设置项 bottom_bar_auto_hide_ms（1~8 秒）
+    val autoHideMs = remember { AgentPreferences(context).bottomBarAutoHideMs }
+    val barModeNow by rememberUpdatedState(bottomBarMode)
+    val forceExpandedNow by rememberUpdatedState(state.isBottomBarForceExpanded)
+    val itemCountNow by rememberUpdatedState(conversationItems.size)
+
     val bottomBarForceExpanded = state.isBottomBarForceExpanded
     // 进入强制态（执行/审批/录音/弹窗/抽屉）立即展开并锁住，离开强制态不自动收起
     LaunchedEffect(bottomBarForceExpanded) {
         if (bottomBarForceExpanded) applyBarMode(BottomBarMode.Expanded)
     }
-    // 唤醒挂起期：点一次弧条把按钮叫回来后，3 秒内不许再因滚动/静默被自动收走
-    var wakeLatchUntil by remember { mutableLongStateOf(0L) }
-    var lastUserScrollAt by remember { mutableLongStateOf(0L) }
 
-    // 统一的形态迁移入口：挂起期内只允许"展开"方向，禁止自动收起
-    fun applyBarEvent(event: BottomBarEvent, allowCollapse: Boolean) {
-        val next = BottomBarVisibility.next(
-            current = bottomBarMode,
-            event = event,
-            forceExpanded = state.isBottomBarForceExpanded
-        )
-        if (next == BottomBarMode.Collapsed && !allowCollapse) return
-        applyBarMode(next)
-    }
-
-    val reportBottomBarEvent: (BottomBarEvent) -> Unit = { event ->
-        val now = SystemClock.uptimeMillis()
-        when (event) {
-            BottomBarEvent.StripTap -> {
-                applyBarEvent(event, allowCollapse = true)
-                // 刚被唤醒：挂起 3 秒，避免手一碰又被收走
-                wakeLatchUntil = now + WAKE_LATCH_MS
-            }
-
-            BottomBarEvent.UserScroll -> {
-                lastUserScrollAt = now
-                // 已经在底部：不收起（底部是"随时要操作"的位置），并且把按钮恢复回来。
-                // 注意判据：底部预留 76dp 会让"最后一行可见"与 canScrollForward==false 不等价
-                // （内容到底后列表仍能再滚 152px），所以用"最后一条已进入可视区"来判定。
-                val atBottom = isContentEndVisible(listState, conversationItems.size)
-                if (BottomBarVisibility.shouldRestoreAtBottom(atBottom)) {
-                    applyBarMode(BottomBarMode.Expanded)
-                }
-                applyBarEvent(
-                    event,
-                    allowCollapse = BottomBarVisibility.shouldCollapseOnScroll(
-                        nowMs = now,
-                        wakeLatchUntilMs = wakeLatchUntil,
-                        atBottom = atBottom
-                    )
-                )
-            }
-
-            BottomBarEvent.AutoPanQuiet -> {
-                applyBarEvent(event, allowCollapse = BottomBarVisibility.collapseAllowed(now, wakeLatchUntil))
-            }
-        }
-    }
     // 用户滚动的唯一上报口：拖拽与表冠同源 —— 官方 RotaryScrollLogic 也在同一把 scroll 互斥锁里驱动，
     // 两者都会把 isScrollInProgress 置真；镜头自己走 dispatchRawDelta 不会置真，所以这里只认用户。
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
             .filter { it }
             .collect {
-                reportBottomBarEvent(BottomBarEvent.UserScroll)
+                val outcome = BottomBarCollapseGate.onUserScroll(
+                    mode = barModeNow,
+                    state = collapseGate,
+                    nowMs = SystemClock.uptimeMillis(),
+                    atBottom = isContentEndVisible(listState, itemCountNow),
+                    forceExpanded = forceExpandedNow,
+                    delayMs = autoHideMs
+                )
+                collapseGate = outcome.state
+                applyBarMode(outcome.mode)
             }
     }
 
     // 兜底：惯性甩动到底部时，isScrollInProgress 可能已经变 false 才耗尽动量，
-    // 上面那次 UserScroll 判断会漏掉 → 这里直接盯"能否继续向前滚"的翻转。
+    // 上面那次滚动判断会漏掉 → 这里直接盯"内容结尾是否已进入可视区"的翻转。
     LaunchedEffect(listState, conversationItems.size) {
         snapshotFlow { isContentEndVisible(listState, conversationItems.size) }
             .filter { visible -> visible }
             .collect {
-                if (bottomBarMode == BottomBarMode.Collapsed) {
-                    applyBarMode(BottomBarMode.Expanded)
-                }
+                val outcome = BottomBarCollapseGate.onContentEndVisible(barModeNow, collapseGate)
+                collapseGate = outcome.state
+                applyBarMode(outcome.mode)
             }
     }
 
-    // 新回合到达后静默一段时间无人滚动 → 自动收起（时长来自设置项 bottom_bar_auto_hide_ms）
+    // 新一轮对话到达：自动收起的闸重新上膛（本轮"刚开始"的窗口从这里起算）
     LaunchedEffect(activeTurnKey) {
         val key = activeTurnKey ?: return@LaunchedEffect
         if (!viewModel.claimAutoCollapseTurn(key)) return@LaunchedEffect
-        val turnStart = SystemClock.uptimeMillis()
-        val autoHideMs = AgentPreferences(context).bottomBarAutoHideMs
-        delay(autoHideMs)
-        val now = SystemClock.uptimeMillis()
-        val shouldCollapse = BottomBarVisibility.shouldAutoCollapseAfterTurn(
-            nowMs = now,
-            turnStartMs = turnStart,
-            wakeLatchUntilMs = wakeLatchUntil,
-            lastUserScrollMs = lastUserScrollAt,
-            forceExpanded = state.isBottomBarForceExpanded,
-            delayMs = autoHideMs
-        )
-        if (shouldCollapse) {
-            applyBarMode(
-                BottomBarVisibility.next(
-                    current = bottomBarMode,
-                    event = BottomBarEvent.AutoPanQuiet,
-                    forceExpanded = state.isBottomBarForceExpanded
-                )
-            )
-        }
+        collapseGate = BottomBarCollapseGate.onTurnStart(collapseGate, SystemClock.uptimeMillis())
     }
 
     // 外部 intent prompt：进入主界面且空闲时触发一次，随后回清并记录序号防止重组重放
@@ -677,20 +620,8 @@ fun ChatScreen(
         val bottomBlockStates = rememberSaveableStateHolder()
         var dialogSteadyOpen by remember { mutableStateOf(false) }
         var dialogMorphActive by remember { mutableStateOf(false) }
-        // 抽屉形变期间真右翼必须让位：SessionDrawer 从右翼矩形起形变，自己画了一份"右翼残影"
-        // （wingGlyphAlpha = 1 − position），底栏右翼同时在场就是两份图标同框。
-        // SessionDrawer 不上报 phase，所以按"打开即抑制 + 关闭后补一个弹簧尾巴"处理：
-        // 关闭走 ElasticDisplacement(0.75/350)，落定约 400ms，而那段正是残影从 0 回到满不透明的时候。
-        var drawerMorphActive by remember { mutableStateOf(false) }
-        LaunchedEffect(state.isSessionDrawerOpen) {
-            if (state.isSessionDrawerOpen) {
-                drawerMorphActive = true
-                return@LaunchedEffect
-            }
-            if (!drawerMorphActive) return@LaunchedEffect
-            delay(DrawerCloseTailMs)
-            drawerMorphActive = false
-        }
+        // 抽屉在场时真右翼必须让位：常驻键（关闭/返回）由 SessionDrawer 自己在同一位置画，
+        // 底栏右翼同时在场就是两份图标同框。关闭已无动画，所以抽屉一消失真右翼就在同一帧接手。
         if (!dialogSteadyOpen) bottomBlockStates.SaveableStateProvider(BottomBlockStateKey) {
             BottomInteractiveBlock(
             // 形态只认派生值：底栏不会再被某个写者单独改出"半套"状态
@@ -749,11 +680,22 @@ fun ChatScreen(
                 state.pendingApproval?.risk?.aiRiskLevel ?: RiskLevel.MEDIUM
             ),
             collapseProgress = collapseProgress.value,
+            collapseRequested = bottomBarMode == BottomBarMode.Collapsed,
             onOrbPressChange = { isOrbPressed = it },
-            onCollapsedStripTap = { reportBottomBarEvent(BottomBarEvent.StripTap) },
+            onUserCollapse = {
+                val outcome = BottomBarCollapseGate.onUserCollapse(barModeNow, collapseGate, forceExpandedNow)
+                collapseGate = outcome.state
+                applyBarMode(outcome.mode)
+            },
+            onUserExpand = {
+                val outcome = BottomBarCollapseGate.onUserExpand(barModeNow, collapseGate, forceExpandedNow)
+                collapseGate = outcome.state
+                applyBarMode(outcome.mode)
+            },
+            onWingsBusyChange = { wingsBusy = it },
             suppressLeftWing = state.draft.isOpen || dialogMorphActive,
             // 右翼与左翼同一条规矩：抽屉打开或形变中，这颗翼由浮层代管
-            suppressRightWing = state.isSessionDrawerOpen || drawerMorphActive,
+            suppressRightWing = state.isSessionDrawerOpen,
             )
         }
 

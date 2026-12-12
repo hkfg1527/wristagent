@@ -87,6 +87,8 @@ internal fun MetaballLayer(
     orbColor: Color,
     wingColor: Color,
     settledWingColor: Color = wingColor,
+    // 翼面色调通道：0 = 液态白，1 = 落定深面（effects 弹簧驱动，绘制阶段读）
+    wingTone: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
@@ -132,9 +134,9 @@ internal fun MetaballLayer(
                 0f
             }
             val dissolve = maxOf(wingDissolve, beadTailAlpha)
-            // 色调交接收敛到 WingLiquidMotion.wingToneMix：实心翼用同一条曲线，
-            // 两处若各写一个 smoothstep，翼面中途就会与液桥"半白半灰"地撞色。
-            val liveWingColor = lerp(wingColor, settledWingColor, WingLiquidMotion.wingToneMix(settledProgress))
+            // 色调读**同一个通道**（effects 弹簧，阻尼 1.0）：实心翼与液桥若各算各的，
+            // 翼面中途就会与颈部"半白半灰"地撞色。通道值在绘制阶段读，不触发重组。
+            val liveWingColor = lerp(wingColor, settledWingColor, wingTone().coerceIn(0f, 1f))
             shaderState.setFloatUniform("uOrb", snapshot.orb.x, snapshot.orb.y, snapshot.orb.radius)
             shaderState.setFloatUniform("uWingL", snapshot.leftWing.x, snapshot.leftWing.y, snapshot.leftWing.radius)
             shaderState.setFloatUniform("uWingR", snapshot.rightWing.x, snapshot.rightWing.y, snapshot.rightWing.radius)
@@ -176,44 +178,6 @@ internal object MetaballLiquidTone {
     fun liquidBase(orb: Color, accent: Color, surfaceAlt: Color, wingWeight: Float): Color =
         lerp(orb, wingTone(orb, accent, surfaceAlt), wingWeight.coerceIn(0f, 1f))
 }
-
-/**
- * 熔球过渡期的实心面交接规则（与 shader 绘制同一套进度，纯函数可单测）。
- *
- * 飞行中（0.08..0.94）由 shader 全权负责球体与两翼的融合渲染，实心面几乎透明；
- * 落定/收回到位后实心面渐入，避免"液态 blob 里浮着一块死白圆盘"。
- */
-internal object WingLiquidMotion {
-
-    fun surfaceAlpha(progress: Float): Float = smoothstep(0.94f, 1f, progress)
-
-    /**
-     * 翼面配色从"飞行中的亮白"过渡到"落定后的深面"的混合比例（0 = 亮白，1 = 深面）。
-     *
-     * 实心翼（BottomInteractiveBlock.WingSurface）与液桥层（本文件的 liveWingColor）读**同一条**曲线：
-     * 旧实现里这条插值只属于 shader，实心翼另走一条 alpha 交叉淡化，两条曲线互相看不见，
-     * 于是任何一侧的阈值一改，翼面就与颈部撞色。
-     */
-    fun wingToneMix(progress: Float): Float = smoothstep(WING_TONE_SETTLE_START, WING_TONE_SETTLE_END, progress)
-
-    fun iconAlpha(progress: Float): Float = smoothstep(0.62f, 0.80f, progress)
-
-    /** 主球实心面：飞行中降到 0.14，落定与收起时回到 1。 */
-    fun solidAlpha(progress: Float): Float {
-        val active = smoothstep(0.02f, 0.08f, progress) * (1f - smoothstep(0.94f, 1f, progress))
-        return 1f - 0.86f * active
-    }
-
-    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
-        if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
-        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
-    }
-}
-
-/** 翼面色调交接区间：与旧 shader 一致（0.65 → 0.96），抽出来是为了让实心翼读同一条曲线。 */
-private const val WING_TONE_SETTLE_START = 0.65f
-private const val WING_TONE_SETTLE_END = 0.96f
 
 /** 文件级 smoothstep：绘制阶段算"液面溶解"用。 */
 private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {

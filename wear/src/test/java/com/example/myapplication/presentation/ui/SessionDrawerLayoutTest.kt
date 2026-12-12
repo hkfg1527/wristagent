@@ -7,15 +7,24 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.myapplication.agent.AgentPreferences
 import com.example.myapplication.agent.ChatSession
+import com.example.myapplication.presentation.ui.chat.WingContainerTransformMath
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
+import com.example.myapplication.presentation.ui.settings.SettingsType
 import com.example.myapplication.presentation.ui.theme.WearMaterialTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,14 +37,14 @@ import org.robolectric.annotation.Config
 import kotlin.math.abs
 
 /**
- * 抽屉标题居中 / 根页瘦身 / 关闭通路的版面验收（Robolectric 真排版）。
+ * 抽屉「整页菜单」的版面验收（Robolectric 真排版）。
  *
- * 判据来自两条设计红线：
- * 1. 根页标题「模型与会话管理」必须在**整屏宽度**内居中（不是被关闭键挤过之后剩余宽度里居中），
- *    且 7 个汉字在 192dp 真表上必须整条显示、不许省略；
- * 2. 原来堆在根页的 7 行 Agent 快捷必须整体搬进二级页，根页只留 5 行。
+ * 判据来自三条设计红线：
+ * 1. 菜单从手表顶上开始，**没有**固定的标题带/遮罩：标题是列表里的第一项，会跟着列表滚走；
+ * 2. 根页只剩四行（模型管理 / 会话管理 / Agent 快捷 / 系统设置），关闭交给底层常驻键；
+ * 3. 关闭/返回用的那颗键就是底栏右翼：打开动画播完之后一直显示在底层原位，返回时看得见、点得到。
  *
- * 高度用 600dp：横向档位只看屏宽，纵向放大只是让所有行都进组合树，便于点按与断言。
+ * 高度用 600dp 的用例只是为了让所有行都进组合树，便于点按与断言；几何判据一律用 192dp 真表版面。
  */
 @RunWith(RobolectricTestRunner::class)
 class SessionDrawerLayoutTest {
@@ -48,20 +57,26 @@ class SessionDrawerLayoutTest {
         ChatSession(id = "s2", title = "会话乙"),
     )
 
+    private val manySessions = (1..12).map { ChatSession(id = "s$it", title = "会话$it") }
+
     private var closed = false
 
     private fun preferences(): AgentPreferences =
         AgentPreferences(ApplicationProvider.getApplicationContext<Context>())
 
-    private fun showDrawer(prefs: AgentPreferences? = null) {
+    private fun showDrawer(
+        prefs: AgentPreferences? = null,
+        sessions: List<ChatSession> = this.sessions,
+        animationsEnabled: Boolean = false,
+    ) {
         composeRule.setContent {
             WearMaterialTheme {
-                CompositionLocalProvider(LocalAnimationsEnabled provides false) {
+                CompositionLocalProvider(LocalAnimationsEnabled provides animationsEnabled) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         SessionDrawer(
                             isOpen = true,
                             sessions = sessions,
-                            activeSessionId = "s1",
+                            activeSessionId = sessions.firstOrNull()?.id.orEmpty(),
                             currentModelName = "deepseek-chat",
                             availableModels = listOf("deepseek-chat", "gpt-4o"),
                             onSelectSession = {},
@@ -88,38 +103,141 @@ class SessionDrawerLayoutTest {
         return results.first()
     }
 
-    @Test
-    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h600dp-mdpi")
-    fun rootTitleIsCenteredOnTheWholeScreenAt192dp() {
-        showDrawer()
-        val node = titleSemantics("模型与会话管理")
+    /** 常驻键必须与底栏右翼同心、同大（34dp 可见圆），不是标题带里的键。 */
+    private fun assertSitsOnTheRightWing(description: String) {
         val density = composeRule.density.density
-        val leftGap = node.boundsInRoot.left / density
-        val rightGap = 192f - node.boundsInRoot.right / density
+        val bounds = composeRule.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
+        val wing = WingContainerTransformMath.rightWingStartRectDp(192.dp, 192.dp)
+        assertEquals(
+            "常驻键中心必须与底栏右翼同心（x）",
+            wing.center.x,
+            bounds.center.x / density,
+            1f,
+        )
+        assertEquals(
+            "常驻键中心必须与底栏右翼同心（y）",
+            wing.center.y,
+            bounds.center.y / density,
+            1f,
+        )
+        assertEquals(
+            "常驻键必须是翼的可见直径（不随容器变形缩放）",
+            BottomBarVisualMetrics.WingVisualDiameter.value,
+            bounds.width / density,
+            1f,
+        )
+        assertEquals(
+            "常驻键必须是正圆",
+            BottomBarVisualMetrics.WingVisualDiameter.value,
+            bounds.height / density,
+            1f,
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h192dp-mdpi")
+    fun theMenuStartsAtTheTopOfTheWatchWithoutATitleBand() {
+        showDrawer()
+        val density = composeRule.density.density
+        val title = titleSemantics("模型与会话管理").boundsInRoot
+        val firstRow = composeRule.onNode(hasText("模型管理") and hasClickAction()).fetchSemanticsNode()
         assertTrue(
-            "标题左右留白必须对称（左 ${leftGap}dp / 右 ${rightGap}dp），差超过 2dp 就不是屏心居中",
-            abs(leftGap - rightGap) <= 2f,
+            "标题必须从手表顶上开始（设置页默认顶距 20dp），实际 ${title.top / density}dp",
+            title.top / density <= 24f,
+        )
+        // 标题带时代首行在标题带下面（与标题文字隔 10dp 以上）；标题回到列表里之后只隔一个行距
+        assertTrue(
+            "标题必须是列表里的第一项：它与首行之间只隔行距，实际 ${(firstRow.boundsInRoot.top - title.bottom) / density}dp",
+            (firstRow.boundsInRoot.top - title.bottom) / density <= 6f,
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h192dp-mdpi")
+    fun theTitleIsAListItemThatScrollsAwayInsteadOfAMask() {
+        showDrawer(sessions = manySessions)
+        composeRule.onNodeWithText("会话管理").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("会话12"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("会话管理").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h192dp-mdpi")
+    fun theWingKeyStaysOnTheBottomLayerThroughAndAfterTheOpenAnimation() {
+        composeRule.mainClock.autoAdvance = false
+        showDrawer(animationsEnabled = true)
+        composeRule.mainClock.advanceTimeBy(16L)
+        assertSitsOnTheRightWing("关闭")
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertSitsOnTheRightWing("关闭")
+        composeRule.onNodeWithContentDescription("关闭").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("关闭").performClick()
+        composeRule.waitForIdle()
+        assertTrue("底层常驻键必须真的关抽屉", closed)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h192dp-mdpi")
+    fun subPagesPutTheBackKeyOnTheWingAndItGoesBackOneLevel() {
+        showDrawer()
+        composeRule.onNodeWithText("会话管理").performClick()
+        composeRule.waitForIdle()
+        assertSitsOnTheRightWing("返回")
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("模型管理").assertExists()
+        composeRule.onNodeWithContentDescription("返回").assertDoesNotExist()
+        assertSitsOnTheRightWing("关闭")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h192dp-mdpi")
+    fun theListEndsAboveTheWingKeyAt192dp() {
+        showDrawer(sessions = manySessions)
+        composeRule.onNodeWithText("会话管理").performClick()
+        composeRule.waitForIdle()
+        // 标题 / 立即压缩 / 新开对话 / 12 条会话 / 系统设置 / 键位留白
+        composeRule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(16)
+        composeRule.waitForIdle()
+        val density = composeRule.density.density
+        val lastRow = composeRule.onNode(hasText("系统设置") and hasClickAction()).fetchSemanticsNode()
+        val keyTopDp = WingContainerTransformMath.rightWingStartRectDp(192.dp, 192.dp).top
+        assertTrue(
+            "列表滚到底时最后一行（底边 ${lastRow.boundsInRoot.bottom / density}dp）不许压在常驻键（顶边 ${keyTopDp}dp）上",
+            lastRow.boundsInRoot.bottom / density <= keyTopDp,
         )
     }
 
     @Test
     @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h600dp-mdpi")
-    fun rootTitleIsCompleteAndInsideTheAvailableBandAt192dp() {
+    fun rootShowsExactlyTheFourEntriesAndNoCloseRow() {
+        showDrawer(preferences())
+        for (title in listOf("模型管理", "会话管理", "Agent 快捷", "系统设置")) {
+            composeRule.onNodeWithText(title).assertExists()
+        }
+        composeRule.onNodeWithText("关闭").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h600dp-mdpi")
+    fun rootTitleIsTheSettingsGroupLabel() {
         showDrawer()
         val layout = textLayout("模型与会话管理")
-        assertFalse("192dp 上标题不许被省略成「模型与会…」", layout.hasVisualOverflow)
+        assertEquals(
+            "根页标题必须就是设置页的分区标题（次级字号档），抽屉不再自带标题字号",
+            SettingsType.forWidth(192f).secondarySp,
+            layout.layoutInput.style.fontSize.value,
+            0.001f,
+        )
         assertEquals("标题必须单行", 1, layout.lineCount)
-        val density = composeRule.density.density
-        val glyphWidthDp = (layout.getLineRight(0) - layout.getLineLeft(0)) / density
-        val band = SessionDrawerHeader.titleAvailableWidthDp(192f)
-        assertTrue("标题文字宽度 ${glyphWidthDp}dp 超过可用宽度 ${band}dp", glyphWidthDp <= band + 0.5f)
-        assertTrue("标题必须真的排出了字（宽度 > 0）", glyphWidthDp > 0f)
-        assertEquals("标题字号必须来自设置页档位", SessionDrawerHeader.titleFontSizeSp(192f), layout.layoutInput.style.fontSize.value, 0.001f)
     }
 
     @Test
     @Config(sdk = [35], qualifiers = "zh-rCN-w240dp-h600dp-mdpi")
-    fun subPageTitleIsCenteredToo() {
+    fun subPageTitleIsTheSettingsPillThatGoesBack() {
         showDrawer()
         composeRule.onNodeWithText("会话管理").performClick()
         composeRule.waitForIdle()
@@ -132,6 +250,9 @@ class SessionDrawerLayoutTest {
             abs(leftGap - rightGap) <= 2f,
         )
         assertFalse("子页标题不许省略", textLayout("会话管理").hasVisualOverflow)
+        composeRule.onNode(hasText("会话管理") and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("模型管理").assertExists()
     }
 
     @Test
@@ -156,22 +277,32 @@ class SessionDrawerLayoutTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h600dp-mdpi")
-    fun rootShowsTheFiveUnifiedEntriesAndTheCloseRowCloses() {
-        showDrawer(preferences())
-        for (title in listOf("模型管理", "会话管理", "Agent 快捷", "系统设置", "关闭")) {
-            composeRule.onNodeWithText(title).assertExists()
+    fun theRootPageStillLeadsToSystemSettings() {
+        var openedSettings = false
+        composeRule.setContent {
+            WearMaterialTheme {
+                CompositionLocalProvider(LocalAnimationsEnabled provides false) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        SessionDrawer(
+                            isOpen = true,
+                            sessions = sessions,
+                            activeSessionId = "s1",
+                            currentModelName = "deepseek-chat",
+                            availableModels = listOf("deepseek-chat", "gpt-4o"),
+                            onSelectSession = {},
+                            onCreateSession = {},
+                            onDeleteSession = {},
+                            onCompactNow = {},
+                            onOpenSettings = { openedSettings = true },
+                            onClose = {},
+                        )
+                    }
+                }
+            }
         }
-        composeRule.onNodeWithText("关闭").performClick()
         composeRule.waitForIdle()
-        assertTrue("根页「关闭」条目必须真的关抽屉", closed)
-    }
-
-    @Test
-    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h600dp-mdpi")
-    fun crossKeyStillClosesTheDrawer() {
-        showDrawer()
-        composeRule.onNodeWithContentDescription("关闭").performClick()
+        composeRule.onNodeWithText("系统设置").performClick()
         composeRule.waitForIdle()
-        assertTrue("右上角 × 必须保留为关闭通路", closed)
+        assertTrue("根页的「系统设置」必须真的进设置", openedSettings)
     }
 }

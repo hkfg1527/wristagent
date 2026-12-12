@@ -57,8 +57,47 @@ class SessionDrawerUnifiedLanguageTest {
             hits,
         )
         assertTrue(
-            "标题字号必须取设置页字号档位（唯一真源）",
-            drawerCode().contains("SessionDrawerHeader.titleFontSizeSp("),
+            "根页标题必须就是设置页的分区标题 SettingsGroupLabel（抽屉不再自带标题字号）",
+            drawerCode().contains("SettingsGroupLabel("),
+        )
+        assertTrue(
+            "子页标题必须用设置页标题条 SettingsHeaderRow",
+            drawerCode().contains("SettingsHeaderRow("),
+        )
+        assertFalse(
+            "抽屉不许再自带标题字号（标题带已退场）",
+            drawerCode().contains("SessionDrawerHeader."),
+        )
+    }
+
+    // ------------------------------------------------- 整页菜单：顶部标题带退场
+
+    @Test
+    fun theTopTitleBandIsGoneAndTheMenuIsOneWholeList() {
+        val code = drawerCode()
+        assertFalse("顶部标题带（遮罩/衬底）必须退场", code.contains("SessionDrawerHeaderRow"))
+        assertFalse("标题带不许再压 zIndex", code.contains("zIndex(1f)"))
+        assertFalse(
+            "列表不许再被裁进标题带下面的盒子里（滚动指示器被挤掉一半的根因）",
+            code.contains("clipToBounds"),
+        )
+        assertTrue("骨架必须整屏铺开", code.contains("SettingsScreenScaffold("))
+    }
+
+    // ------------------------------------------- 底层常驻键：打开动画播完后一直显示
+
+    @Test
+    fun theWingKeyIsAlwaysShownOnTheBottomLayer() {
+        val code = drawerCode()
+        assertTrue("根页常驻键必须叫 CloseButton", code.contains("CloseButton("))
+        assertTrue("子页常驻键必须叫 BackButton", code.contains("BackButton("))
+        assertTrue(
+            "常驻键必须钉在底栏右翼的矩形上（返回时真右翼原地接手）",
+            code.contains("WingContainerTransformMath.rightWingStartRectDp"),
+        )
+        assertTrue(
+            "常驻键必须用 offset 定位在变形容器之外（不随容器缩放、不吃内容的透明度）",
+            Regex("Modifier\\s*\\.offset").containsMatchIn(code),
         )
     }
 
@@ -136,15 +175,14 @@ class SessionDrawerUnifiedLanguageTest {
     // ------------------------------------------------- E. 根页瘦身 / 快捷页归属
 
     @Test
-    fun rootPageKeepsExactlyTheFiveUnifiedRows() {
+    fun rootPageKeepsExactlyTheFourUnifiedRows() {
         assertEquals(
-            "根页只剩模型管理、会话管理、Agent 快捷、系统设置、关闭",
+            "根页只剩模型管理、会话管理、Agent 快捷、系统设置（关闭交给底层常驻键）",
             listOf(
                 DrawerRootRow.Models,
                 DrawerRootRow.Sessions,
                 DrawerRootRow.AgentQuick,
                 DrawerRootRow.Settings,
-                DrawerRootRow.Close,
             ),
             DrawerRootRow.entries.toList(),
         )

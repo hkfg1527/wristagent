@@ -43,17 +43,10 @@ class BottomBarBaselineTest {
         assertEquals(
             "落定态主球中心必须与两翼同心（栏心 145dp）",
             145f,
-            BottomBarBaseline.orbCenterYDp(screenHeightDp, bottomInsetDp, blockHeightDp, 1f),
+            BottomBarBaseline.blockCenterYDp(screenHeightDp, bottomInsetDp, blockHeightDp),
             0.001f
         )
         assertEquals("落定位移必须为 0", 0f, BottomBarBaseline.offsetDp(1f), 0.001f)
-    }
-
-    @Test
-    fun collapsedStripCenterStaysOnScreen() {
-        val center = BottomBarBaseline.orbCenterYDp(screenHeightDp, bottomInsetDp, blockHeightDp, 0f)
-        assertTrue("收起态小条中心必须 ≤170dp（实得 ${center}dp；旧实现 209dp，整条在屏外）", center <= 170f)
-        assertTrue("收起态小条中心必须仍在屏内（实得 ${center}dp）", center < screenHeightDp)
     }
 
     @Test

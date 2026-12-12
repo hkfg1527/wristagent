@@ -23,6 +23,7 @@ object WingMotionGate {
      * @param inFlightTarget 正在跑的弹道目标；null 表示当前没有弹道
      * @param leftProgress 左翼当前进度
      * @param rightProgress 右翼当前进度
+     * @param toneSettled 翼面色调是否已经到位（位置到位但色调没到位时仍要起一条弹道把色调补完）
      * @return true 才允许起新弹道
      */
     fun shouldLaunch(
@@ -31,6 +32,7 @@ object WingMotionGate {
         leftProgress: Float,
         rightProgress: Float,
         epsilon: Float = ProgressEpsilon,
+        toneSettled: Boolean = true,
     ): Boolean {
         if (inFlightTarget != null && abs(inFlightTarget - nextTarget) <= epsilon) {
             // 同向重复请求：让它跑完，不许打断重播尾段
@@ -38,7 +40,9 @@ object WingMotionGate {
         }
         val settledOnTarget = abs(leftProgress - nextTarget) <= epsilon &&
             abs(rightProgress - nextTarget) <= epsilon
-        return !settledOnTarget
+        // 收回是"先把色调拉回液态白、再融合"：色调归白的那一段里位置还停在展开位，
+        // 此时又要求展开，位置无事可做，但色调必须补完，否则翼面会永远停在半白半灰。
+        return !settledOnTarget || !toneSettled
     }
 
     /**
@@ -56,6 +60,10 @@ object WingMotionGate {
      * （展开马上就停）时来的"收起"会把这条弹道 cancel 掉、再从 0.99 重起，只重演尾帧。
      * 规则：反向请求若落在"已经快落定"的那一小段，就让当前弹道走完再改道（返回 true）；
      * 半程反向是用户真的改主意，仍然立刻改道（返回 false）。
+     *
+     * 现状（2026-12-12 融球大修后）：弹道已不再调用它 —— 进度阻尼 1.0 且初速被夹取之后，
+     * 反向重启本身单调、不再重演尾帧，等它走完反而会拖慢"先变白再融合"。
+     * 函数与契约原样保留（WingMotionGateReverseTest 仍钉着它），新调用方不要再接。
      */
     fun shouldDeferToInFlight(
         nextTarget: Float,

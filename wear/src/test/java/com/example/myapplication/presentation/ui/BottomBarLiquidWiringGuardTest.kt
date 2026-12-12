@@ -1,0 +1,75 @@
+package com.example.myapplication.presentation.ui
+
+import com.example.myapplication.presentation.ui.chat.WingLiquidMotion
+import com.example.myapplication.readProjectFile
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 融球大修的接线守护（仓库既有守护风格）：纯函数测完"应该怎么动"，
+ * 这里钉"真的这么接了"——弹道规格、收回先白后融、小条贴边、手势进闸、整簇等两翼。
+ */
+class BottomBarLiquidWiringGuardTest {
+
+    private val block = cleanCode(BottomPath)
+    private val chat = cleanCode(ChatPath)
+
+    @Test
+    fun theWingTrajectoryNoLongerRidesTheOvershootingSpatialSpring() {
+        assertFalse(
+            "驱动断开的两翼进度不许再吃 ElasticDisplacement（0.75/350 会过冲，颈部反复粘连）",
+            block.contains("M3eMotionRole.ElasticDisplacement"),
+        )
+        assertTrue("两翼进度必须走 WingLiquidMotion.progressSpring()", block.contains("WingLiquidMotion.progressSpring()"))
+        assertFalse("卫星珠不许再用手写欠阻尼弹簧", block.contains("dampingRatio = 0.7"))
+    }
+
+    @Test
+    fun retractTurnsTheWingsWhiteBeforeTheyMerge() {
+        val toneAt = block.indexOf("wingTone.animateTo(WingLiquidMotion.toneGoal(1f, expanding = false)")
+        val moveAt = block.indexOf("wingLeftProgress.animateTo(0f")
+        assertTrue("收回必须先把色调拉回液态白", toneAt >= 0)
+        assertTrue("色调归白必须排在位移之前（先变白、再融合）", moveAt > toneAt)
+        assertTrue(
+            "翼盘起跑必须等色调基本归白（残留深色 ≤ RetractMergeTone），不许边黑边融",
+            block.contains("snapshotFlow { wingTone.value }") &&
+                block.contains("it <= WingLiquidMotion.RetractMergeTone") &&
+                WingLiquidMotion.RetractMergeTone <= 0.1f,
+        )
+    }
+
+    @Test
+    fun theStripKeepsTheOrbColourAndHugsTheEdge() {
+        assertFalse("主球收成小条时颜色不许再向深色药丸插值", block.contains("collapsedPillColor"))
+        assertTrue(
+            "小条必须按贴边弧条几何绘制",
+            block.contains("BottomBarBaseline.stripArc") && block.contains("drawArc("),
+        )
+    }
+
+    @Test
+    fun userGesturesGoThroughTheCollapseGate() {
+        assertTrue(chat.contains("BottomBarCollapseGate.onUserCollapse"))
+        assertTrue(chat.contains("BottomBarCollapseGate.onUserExpand"))
+        assertTrue(chat.contains("BottomBarCollapseGate.onUserScroll"))
+        assertTrue("主键下滑必须调用主动收起", block.contains("onUserCollapse()"))
+        assertTrue("小白条轻触/上滑必须调用主动展开", block.contains("onUserExpand()"))
+    }
+
+    @Test
+    fun theBarWaitsForTheWingsBeforeItCollapses() {
+        assertTrue(chat.contains("onWingsBusyChange"))
+        assertTrue(block.contains("onWingsBusyChange"))
+    }
+
+    private fun cleanCode(path: String): String =
+        readProjectFile(path)
+            .replace(Regex("""/\*[\s\S]*?\*/"""), " ")
+            .replace(Regex("//[^\n]*"), " ")
+
+    private companion object {
+        const val BottomPath = "src/main/java/com/example/myapplication/presentation/ui/BottomInteractiveBlock.kt"
+        const val ChatPath = "src/main/java/com/example/myapplication/presentation/ui/chat/ChatScreen.kt"
+    }
+}

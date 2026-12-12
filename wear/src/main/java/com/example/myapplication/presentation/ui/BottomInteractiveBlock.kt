@@ -2,6 +2,7 @@ package com.example.myapplication.presentation.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -61,9 +62,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,7 +76,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.wear.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -104,9 +106,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -128,10 +132,9 @@ internal val ApprovalTrackTouchHeight = Wear.Size.Touch
 /** 扁胶囊内拇指与胶囊边缘的留白：32dp 胶囊留 3dp 边距，拇指直径 26dp。 */
 private val ApprovalThumbInset = 3.dp
 
-/** 收起态微透明小条的视觉尺寸：48dp × 6dp、圆角 3dp，舒适贴近底部。 */
+/** 收起态贴边弧条的视觉尺寸：总长 48dp、厚 6dp；圆头由描边自带（半径 = 半厚）。 */
 internal val CollapsedStripWidth = 48.dp
 internal val CollapsedStripHeight = 6.dp
-internal val CollapsedStripCorner = 3.dp
 
 /**
  * 非审批态底栏块高度：常驻 58dp（主键 52dp + 上下余量）。
@@ -216,7 +219,14 @@ fun BottomInteractiveBlock(
     // "是否收起"由它派生（collapseFraction < 0.5），**不再另收一个 collapsed 布尔** ——
     // 两个来源在内容底部附近会互相打架，是两翼弹道被反复重启的输入端。
     collapseProgress: Float = 1f,
-    onCollapsedStripTap: () -> Unit = {},
+    // 底栏形态已切到收起：两翼必须先融合回主球，整簇才允许收成贴边弧条
+    collapseRequested: Boolean = false,
+    // 用户主动收起（主键下滑）
+    onUserCollapse: () -> Unit = {},
+    // 用户主动展开（小白条轻触 / 上滑）
+    onUserExpand: () -> Unit = {},
+    // 两翼是否仍在场（展开或飞行中）：调用方据此把"收成小条"推迟到融合完成
+    onWingsBusyChange: (Boolean) -> Unit = {},
     // 主键按下/抬起：只上报布尔状态的变化（不逐帧回调），用于让点阵跟手被顶开
     onOrbPressChange: (Boolean) -> Unit = {},
     // 左翼正由 TextInputDialog 形变代管时隐去静态左翼，避免双影叠加
@@ -259,7 +269,8 @@ fun BottomInteractiveBlock(
                 return@LaunchedEffect
             }
             // 反向合拢：延长液桥与回流时间直到两翼完全归零、没有任何连接为止
-            val beadSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.74f, stiffness = 210f)
+            // 卫星珠同属断开过程：阻尼 1.0，不过冲
+            val beadSpring = WingLiquidMotion.progressSpring()
             launch {
                 snapshotFlow { wingLeftProgress.value }
                     .filter { it <= MetaballFieldMath.REVERSE_MERGE_ENTER_PROGRESS }
@@ -296,7 +307,7 @@ fun BottomInteractiveBlock(
             rightBeadProgress.snapTo(1f)
             return@LaunchedEffect
         }
-        val expandBeadSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.72f, stiffness = 210f)
+        val expandBeadSpring = WingLiquidMotion.progressSpring()
         launch {
             snapshotFlow { wingLeftProgress.value }
                 .filter { MetaballFieldMath.isBrokenOff(it) }
@@ -324,45 +335,80 @@ fun BottomInteractiveBlock(
     // 旧实现有五个调用点各自 cancel + 重启弹道 —— 起始值贴在目标上时只有尾段被重演，
     // 这就是真机"两翼展开尾帧重复几次"。状态是布尔量后，同值不会重入，重复起飞被结构性消灭。
     val orbImpact = remember { Animatable(0f) }
-    // 正在跑的那条弹道的目标（null = 空闲）：闸门据此判断"同向重复"与"反向尾段"。
+    // 翼面色调通道：0 = 液态白，1 = 落定深面。颜色只走 effects 弹簧（阻尼 1.0），与位移解耦。
+    val wingTone = remember { Animatable(if (isSplitExpanded) 1f else 0f) }
+    // 正在跑的那条弹道的目标（null = 空闲）与序号：闸门据此判断"同向重复"，序号保证只有最新一条能清场。
     var wingsMotionTarget by remember { mutableStateOf<Float?>(null) }
+    var wingsMotionToken by remember { mutableIntStateOf(0) }
     var orbImpactJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(isSplitExpanded) {
-        val target = if (isSplitExpanded) 1f else 0f
-        val previous = wingsMotionJob
-        if (previous != null) {
-            // 尾段拦截：正在飞的那条已经快落定时，等它走完再改道。
-            // 此时取消重启只会把最后几帧重演一遍（真机：尾帧又跳两三次）。
-            val defer = WingMotionGate.shouldDeferToInFlight(
-                nextTarget = target,
-                inFlightTarget = wingsMotionTarget,
-                leftProgress = wingLeftProgress.value,
-                rightProgress = wingRightProgress.value,
-            )
-            if (defer) previous.join() else previous.cancel()
+    // 两翼是否仍在场（展开或飞行中）：整簇要等它们融合回主球，才允许收成贴边弧条。
+    val wingsBusy by remember {
+        derivedStateOf {
+            isSplitExpanded ||
+                wingLeftProgress.value > WingMotionGate.ProgressEpsilon ||
+                wingRightProgress.value > WingMotionGate.ProgressEpsilon
         }
+    }
+    LaunchedEffect(wingsBusy) { onWingsBusyChange(wingsBusy) }
+    DisposableEffect(Unit) { onDispose { onWingsBusyChange(false) } }
+
+    LaunchedEffect(isSplitExpanded) {
+        val expanding = isSplitExpanded
+        val target = if (expanding) 1f else 0f
+        // 反向请求立刻改道：进度阻尼 1.0 且初速被夹取，重启本身单调，不会再"重演尾帧"。
+        wingsMotionJob?.cancel()
+        val toneSettled = abs(wingTone.value - WingLiquidMotion.toneGoal(target, expanding)) <=
+            WingMotionGate.ProgressEpsilon
         val allowed = WingMotionGate.shouldLaunch(
             nextTarget = target,
             inFlightTarget = wingsMotionTarget,
             leftProgress = wingLeftProgress.value,
             rightProgress = wingRightProgress.value,
+            toneSettled = toneSettled,
         )
         if (!allowed) return@LaunchedEffect
-        val elastic = motionSpec(
-            animationsEnabled,
-            M3eMotionRouting.springFor(M3eMotionRole.ElasticDisplacement)
-        )
+        val spring = WingLiquidMotion.progressSpring()
+        val progressSpec = motionSpec(animationsEnabled, spring)
+        val toneSpec = motionSpec(animationsEnabled, WingLiquidMotion.toneSpec())
+        val token = wingsMotionToken + 1
+        wingsMotionToken = token
         wingsMotionTarget = target
         wingsMotionJob = scope.launch {
             try {
-                coroutineScope {
-                    launch { wingLeftProgress.animateTo(target, elastic) }
-                    launch { wingRightProgress.animateTo(target, elastic) }
+                if (expanding) {
+                    // 展开：翼盘滑出去全程液态白，离开主球之后才把色调交给落定深面（连续渐变）。
+                    coroutineScope {
+                        val leftV0 = safeVelocity(wingLeftProgress, 1f, spring.stiffness)
+                        val rightV0 = safeVelocity(wingRightProgress, 1f, spring.stiffness)
+                        launch { wingLeftProgress.animateTo(1f, progressSpec, initialVelocity = leftV0) }
+                        launch { wingRightProgress.animateTo(1f, progressSpec, initialVelocity = rightV0) }
+                        launch {
+                            snapshotFlow { min(wingLeftProgress.value, wingRightProgress.value) }
+                                .filter { WingLiquidMotion.toneGoal(it, expanding = true) >= 1f }
+                                .first()
+                            wingTone.animateTo(WingLiquidMotion.toneGoal(1f, expanding = true), toneSpec)
+                        }
+                    }
+                } else {
+                    // 收回：先把色调拉回液态白（effects，不过冲），基本归白后立刻融合回主球（阻尼 1.0，不过冲）。
+                    // 不等色调弹簧的尾巴走完：否则翼面已经白了还要干等一百多毫秒才动，收尾会"卡一下"。
+                    coroutineScope {
+                        launch { wingTone.animateTo(WingLiquidMotion.toneGoal(1f, expanding = false), toneSpec) }
+                        launch {
+                            snapshotFlow { wingTone.value }
+                                .filter { it <= WingLiquidMotion.RetractMergeTone }
+                                .first()
+                            val leftV0 = safeVelocity(wingLeftProgress, 0f, spring.stiffness)
+                            val rightV0 = safeVelocity(wingRightProgress, 0f, spring.stiffness)
+                            launch { wingLeftProgress.animateTo(0f, progressSpec, initialVelocity = leftV0) }
+                            launch { wingRightProgress.animateTo(0f, progressSpec, initialVelocity = rightV0) }
+                        }
+                    }
                 }
             } finally {
                 // 只清掉自己这条弹道的记录：被反向请求 cancel 时不能把新目标抹掉
-                if (wingsMotionTarget == target) wingsMotionTarget = null
+                if (wingsMotionToken == token) wingsMotionTarget = null
             }
         }
 
@@ -418,6 +464,13 @@ fun BottomInteractiveBlock(
 
     val density = LocalDensity.current
     val windowSize = LocalWindowInfo.current.containerSize
+    val screenHeightDp = with(density) { windowSize.height.toDp().value }
+    // 栏心（屏幕坐标，dp）：底距与栏高取 WingContainerTransformMath / IdleBlockHeight 钉死的令牌值
+    val blockCenterYDp = BottomBarBaseline.blockCenterYDp(
+        screenHeightDp = screenHeightDp,
+        bottomInsetDp = WingContainerTransformMath.BottomInsetDp.value,
+        blockHeightDp = IdleBlockHeight.value,
+    )
     var blockTopPx by remember { mutableFloatStateOf(0f) }
     var blockSizePx by remember { mutableStateOf(IntSize.Zero) }
 
@@ -505,8 +558,11 @@ fun BottomInteractiveBlock(
             }
             // 主键之外起手的横向拖动同样弹出两翼，并独占指针流，避免被系统"右滑返回"抢走。
             // 两翼已展开时同一条手势改为反向收回，使"横滑打开"有对称的"横滑收起"。
-            .pointerInput(isBusy, mode, isSplitExpanded) {
-                if (isBusy || mode != BottomBlockMode.IDLE) return@pointerInput
+            .pointerInput(isBusy, mode, isSplitExpanded, BottomBarBaseline.isCollapsed(collapseProgress)) {
+                // 收起态（贴边弧条）期间主键外缘的横滑不弹两翼：翼刚从条里飞出来就会被收起判定打回去。
+                if (isBusy || mode != BottomBlockMode.IDLE || BottomBarBaseline.isCollapsed(collapseProgress)) {
+                    return@pointerInput
+                }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startX = down.position.x
@@ -601,6 +657,7 @@ fun BottomInteractiveBlock(
                     orbColor = Color.White,
                     wingColor = Color.White,
                     settledWingColor = Wear.Palette.SurfaceAlt,
+                    wingTone = { wingTone.value },
                     // 画布不再自带 translationY：它和两翼、主键一起挂在上面的簇容器上，
                     // shader 以画布中心算主球心，簇容器平移即等同整簇平移，永远同心。
                     modifier = Modifier
@@ -650,7 +707,7 @@ fun BottomInteractiveBlock(
                         contentAlignment = Alignment.Center
                     ) {
                         // 内层只负责**视觉**：直径收紧到 WingVisualDiameter，命中区仍是外层 Touch。
-                        WingSurface(progress = leftWingProgressFor)
+                        WingSurface(progress = leftWingProgressFor, tone = { wingTone.value })
                         Box(
                             modifier = Modifier.graphicsLayer {
                                 alpha = WingLiquidMotion.iconAlpha(leftWingProgressFor())
@@ -683,7 +740,7 @@ fun BottomInteractiveBlock(
                             .semantics { contentDescription = rightWingDescription },
                         contentAlignment = Alignment.Center
                     ) {
-                        WingSurface(progress = rightWingProgressFor)
+                        WingSurface(progress = rightWingProgressFor, tone = { wingTone.value })
                         Box(
                             modifier = Modifier.graphicsLayer {
                                 alpha = WingLiquidMotion.iconAlpha(rightWingProgressFor())
@@ -701,15 +758,13 @@ fun BottomInteractiveBlock(
             // 让中段视觉让位给正在连续成形的弧条（P-M3E M1：弧条与坍缩进度连续插值，见 ChatScreen）。
             val collapseProgressRaw = collapseProgress.coerceIn(0f, 1f)
             val collapseFraction = collapseProgressRaw * collapseProgressRaw
-            // 收起态（< 0.5）时触摸归贴底白条：主键只剩 56×8dp 的视觉条，
-            // 但它的手势节点原本常驻，会和白条热区同时命中 —— 于是"展开底栏"和"开始录音"一起发生。
+            // 收起态（形变过半）时触摸归贴边弧条：主键只剩一条弧，手势节点只做"主动展开"，杜绝误起录音。
             val isCollapsed = collapseFraction < 0.5f
             // 收起时两翼必须先收干净，否则会从翼间掉下来。
-            // 判据只用 collapseFraction 这一个来源（不再收外部的 collapsed 布尔）：
-            // 内容底部附近 collapsed 会与滚动判定来回打架，每翻一次就重起一条弹道 —— 尾帧重播的输入端。
-            // 动画是连续的，跨 0.5 只可能发生在真的收起过程里，抖动不会穿越它。
-            LaunchedEffect(isCollapsed) {
-                if (isCollapsed &&
+            // 判据是"底栏形态已切到收起"或"主球已缩过半"：前者让两翼先融合，整簇随后才收成弧条。
+            val wingsMustRetract = collapseRequested || isCollapsed
+            LaunchedEffect(wingsMustRetract) {
+                if (wingsMustRetract &&
                     (isSplitExpanded || wingLeftProgress.value > 0f || wingRightProgress.value > 0f)
                 ) {
                     isSplitExpanded = false
@@ -719,36 +774,149 @@ fun BottomInteractiveBlock(
             val touchHeight = lerpDp(CollapsedStripHeight, Wear.Size.Orb, collapseFraction)
             val orbVisualTargetWidth = (capsuleWidth - (Wear.Size.Orb - BottomBarVisualMetrics.OrbVisualDiameter))
                 .coerceAtLeast(BottomBarVisualMetrics.OrbVisualDiameter)
-            val keyWidth = lerpDp(CollapsedStripWidth, orbVisualTargetWidth, collapseFraction)
-            val keyHeight = lerpDp(CollapsedStripHeight, BottomBarVisualMetrics.OrbVisualDiameter, collapseFraction)
-            val keyCorner = lerpDp(CollapsedStripCorner, BottomBarVisualMetrics.OrbVisualDiameter / 2, collapseFraction)
+            // 主球 ↔ 贴边弧条：一条与屏幕同心的弧形胶囊，形状只认这条线性时间线（总长锁死）。
+            val stripArc = BottomBarBaseline.stripArc(
+                screenHeightDp = screenHeightDp,
+                blockCenterYDp = blockCenterYDp,
+                morph = collapseProgressRaw,
+                orbDiameterDp = orbVisualTargetWidth.value,
+                stripLengthDp = CollapsedStripWidth.value,
+                stripThicknessDp = CollapsedStripHeight.value,
+            )
+            // 扫掠体的显式形状：外弧 + 内弧 + 两端圆头（内半径 ≤ 0 时退化成分形 + 圆头）。
+            // 不直接 drawArc(Stroke)：圆形末端内半径会变负，GPU 上会把主键画成半个圆。
+            val stripShape = BottomBarBaseline.stripArcShape(stripArc)
             // 组合期取色：Palette/Accent 是 @Composable 读取，不能进 drawBehind lambda
             val isRecordingMode = mode == BottomBlockMode.RECORDING
             val orbIdleColor = Color.White
             val orbRecordingColor = Wear.Palette.TextPrimary
-            val collapsedPillColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val orbBaseColor = if (isRecordingMode) orbRecordingColor else orbIdleColor
             val orbIconTint = if (isRecordingMode) {
                 Wear.Palette.Danger
             } else {
                 Wear.Palette.Bg
             }
-            val hitWidth = if (isCollapsed) 64.dp else touchWidth
-            val hitHeight = if (isCollapsed) 32.dp else touchHeight
+            // 命中热区连续形变：展开态是主键热区，收起态下沉到贴边弧条上（热区底边与屏幕底齐平）。
+            val hitWidth = lerpDp(CollapsedStripWidth + Wear.Space.Lg, touchWidth, collapseFraction)
+            val hitHeight = lerpDp(Wear.Size.ChipHeight, touchHeight, collapseFraction)
+            val collapsedHitCenterYDp = screenHeightDp - Wear.Size.ChipHeight.value / 2f
+            val hitCenterYDp = collapsedHitCenterYDp + (blockCenterYDp - collapsedHitCenterYDp) * collapseProgressRaw
+            val hitOffsetDp = hitCenterYDp - blockCenterYDp - clusterOffsetDp
+
+            // ================= 主键视觉：圆 ↔ 贴边弧条（同一族形状里的连续形变，绝无发光特效）=================
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // scale 在绘制阶段读：orbScaleAnim、受击微弹、静息微放均零重组
+                    .graphicsLayer {
+                        val wingOpenMax = max(wingLeftProgress.value, wingRightProgress.value).coerceIn(0f, 1f)
+                        val idleRestBoost = 1f + 0.05f * (1f - wingOpenMax) * collapseFraction
+                        val impact = WingLiquidMotion.impactScale(orbImpact.value)
+                        scaleX = orbScaleAnim.value * impact * idleRestBoost
+                        scaleY = orbScaleAnim.value * impact * idleRestBoost
+                        // 纵向基线**不在这里**：视觉是外层平移容器的子节点，再写一次就是
+                        // 真机上那 12dp 的双重位移（旧实现把同一条表达式写了两遍，收起态 209dp）。
+                    }
+                    .drawBehind {
+                        val progress = max(wingLeftProgress.value, wingRightProgress.value)
+                        val solid = WingLiquidMotion.solidAlpha(progress)
+                        if (solid <= 0.01f) return@drawBehind
+                        val radiusPx = stripArc.radiusDp.dp.toPx()
+                        val thicknessPx = stripArc.thicknessDp.dp.toPx()
+                        // 弧条圆心（屏幕坐标）→ 本节点局部坐标：本节点中心在屏幕上位于 栏心 + 整簇位移。
+                        val centerYPx = (stripArc.centerYDp - stripArc.radiusDp - blockCenterYDp - clusterOffsetDp)
+                            .dp.toPx() + size.height / 2f
+                        // 颜色：主球与弧条同为白色，收起全程不换色 —— 白 → 白，只有形状连续变形。
+                        // 形状 = 扫掠体（弧沿中线扫一个半径 = 半线宽的圆）：外弧 + 内弧（若有）+ 两端圆头。
+                        // 内半径 ≤ 0 时用扇形代替内弧，并把两端圆头补满 —— m=1 时两个圆头几乎同心，
+                        // 并集就是半径 24dp 的正圆（主球），不再依赖"描边宽度 > 半径"的退化描边。
+                        val centerX = size.width / 2f
+                        val dpToPx = 1.dp.toPx()
+                        val outer = stripShape.outerRadiusDp * dpToPx
+                        val inner = stripShape.innerRadiusDp * dpToPx
+                        val cap = stripShape.capRadiusDp * dpToPx
+                        val midRadius = stripArc.radiusDp * dpToPx
+                        val startDeg = stripShape.startDegrees
+                        val endDeg = startDeg + stripShape.sweepDegrees
+                        fun onCircle(radius: Float, degrees: Float): Offset {
+                            val rad = Math.toRadians(degrees.toDouble())
+                            return Offset(
+                                centerX + radius * cos(rad).toFloat(),
+                                centerYPx + radius * sin(rad).toFloat()
+                            )
+                        }
+                        val band = Path()
+                        if (!stripShape.isPie && inner > 0f) {
+                            val p0 = onCircle(outer, startDeg)
+                            band.moveTo(p0.x, p0.y)
+                            band.arcTo(
+                                Rect(centerX - outer, centerYPx - outer, centerX + outer, centerYPx + outer),
+                                startDeg, stripShape.sweepDegrees, false
+                            )
+                            val p1 = onCircle(inner, endDeg)
+                            band.lineTo(p1.x, p1.y)
+                            band.arcTo(
+                                Rect(centerX - inner, centerYPx - inner, centerX + inner, centerYPx + inner),
+                                endDeg, -stripShape.sweepDegrees, false
+                            )
+                            band.close()
+                        } else {
+                            band.moveTo(centerX, centerYPx)
+                            val p0 = onCircle(outer, startDeg)
+                            band.lineTo(p0.x, p0.y)
+                            band.arcTo(
+                                Rect(centerX - outer, centerYPx - outer, centerX + outer, centerYPx + outer),
+                                startDeg, stripShape.sweepDegrees, false
+                            )
+                            band.close()
+                        }
+                        for (degrees in floatArrayOf(startDeg, endDeg)) {
+                            val c = onCircle(midRadius, degrees)
+                            band.addOval(Rect(c.x - cap, c.y - cap, c.x + cap, c.y + cap))
+                        }
+                        drawPath(path = band, color = orbBaseColor.copy(alpha = solid))
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                // 图标随收起进度淡出并缩到 0.6：贴边弧条上不残留任何图形；位置跟着弧条中线走。
+                Box(
+                    modifier = Modifier
+                        .offset(y = (stripArc.centerYDp - blockCenterYDp - clusterOffsetDp).dp)
+                        .alpha(collapseFraction)
+                        .scale(0.6f + 0.4f * collapseFraction)
+                ) {
+                    if (mode == BottomBlockMode.RECORDING) {
+                        // 录音中保留起伏波形：动态反馈比静态图标更能说明"正在收音"
+                        MinimalistSoundwaveIcon(
+                            tint = orbIconTint,
+                            isRecording = true,
+                            modifier = Modifier.size(22.dp, 22.dp)
+                        )
+                    } else {
+                        // 待机主键：极简 Google 风格 22dp 麦克风，干净无光晕
+                        MinimalistMicIcon(tint = orbIconTint)
+                    }
+                }
+            }
+
+            // ================= 主键命中热区（独立叠加，不带视觉；收起态跟着弧条走）=================
             Box(
                 modifier = Modifier
                     .size(hitWidth, hitHeight)
-                    // 纵向基线不在这里写：整簇由外层容器统一位移一次（见 clusterOffsetPx），
-                    // 热区是它的子节点、自动跟随 —— 既不会与视觉错位，也不可能叠第二份。
+                    .offset(y = hitOffsetDp.dp)
+                    // 纵向基线不在这里写：整簇由外层容器统一位移一次，热区是它的子节点、自动跟随。
                     .pointerInput(isSplitExpanded, isCollapsed) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             if (isCollapsed) {
-                                // 收起态微透明导航条：单触或上滑抬手立即展开主键，杜绝误起录音
+                                // 收起态贴边弧条：轻触或上滑抬手 = 主动展开；下滑什么也不做（已经收起）。
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) {
-                                        onCollapsedStripTap()
+                                        if (change.position.y - down.position.y <= 28.dp.toPx()) {
+                                            onUserExpand()
+                                        }
                                         break
                                     }
                                 }
@@ -791,7 +959,11 @@ fun BottomInteractiveBlock(
                                     } else if (isDraggingY) {
                                         val totalDeltaY = change.position.y - startY
                                         if (totalDeltaY < -28.dp.toPx()) {
-                                            onSwipeUpSettings() // 触发跟手上滑进入设置
+                                            // 展开态上滑：进设置（从小白条上滑先展开，再上滑一次才到这里）
+                                            onSwipeUpSettings()
+                                        } else if (totalDeltaY > 28.dp.toPx()) {
+                                            // 下滑：主动收起成贴边小白条
+                                            onUserCollapse()
                                         }
                                     } else if (isDraggingX) {
                                         // 水平滑动：只写状态，弹道由 LaunchedEffect(isSplitExpanded) 唯一驱动
@@ -801,8 +973,6 @@ fun BottomInteractiveBlock(
                                         if (isSplitExpanded) {
                                             // 已展开状态下轻触一次弹性收起
                                             isSplitExpanded = false
-                                        } else if (isCollapsed) {
-                                            // 收起态的轻触交给贴底白条，主键不抢
                                         } else if (mode == BottomBlockMode.RECORDING) {
                                             // 正在录音时单触：结束录音并触发
                                             onVoiceStopAndTrigger()
@@ -821,17 +991,17 @@ fun BottomInteractiveBlock(
                                 // 拖动期间独占指针流：不消费则 Wear 系统的"右滑返回"会把横向拖动抢成返回手势
                                 change.consume()
 
-                                // 上滑与长按在同一次触摸里竞争：慢速上滑时，长按 340ms 会先到期，
-                                // 于是整个手势被判成"录音"，设置页打不开（实测连续 3 次失败）。
-                                // 只要手指上移超过 8dp 就立刻取消长按计时，把这次触摸让给上滑判定。
-                                if (!isLongPressActive && deltaY < -8.dp.toPx()) {
+                                // 上下滑与长按在同一次触摸里竞争：慢速滑动时，长按 340ms 会先到期，
+                                // 于是整个手势被判成"录音"，滑动判不出来（实测连续 3 次失败）。
+                                // 只要手指离开起点超过 8dp 就立刻取消长按计时，把这次触摸让给滑动判定。
+                                if (!isLongPressActive && abs(deltaY) > 8.dp.toPx()) {
                                     longPressJob?.cancel()
                                 }
                                 if (!isDraggingX && !isDraggingY && !isLongPressActive) {
                                     if (abs(deltaX) > 18.dp.toPx() && abs(deltaX) > abs(deltaY) * 1.35f) {
                                         isDraggingX = true
                                         longPressJob?.cancel()
-                                    } else if (deltaY < -28.dp.toPx() && abs(deltaY) > abs(deltaX) * 1.35f) {
+                                    } else if (abs(deltaY) > 28.dp.toPx() && abs(deltaY) > abs(deltaX) * 1.35f) {
                                         isDraggingY = true
                                         longPressJob?.cancel()
                                     }
@@ -844,64 +1014,8 @@ fun BottomInteractiveBlock(
                                 isOrbPressed = false
                             }
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        // scale 在绘制阶段读：orbScaleAnim、受击微弹、静息微放均零重组
-                        .graphicsLayer {
-                            val wingOpenMax = max(wingLeftProgress.value, wingRightProgress.value).coerceIn(0f, 1f)
-                            val idleRestBoost = 1f + 0.05f * (1f - wingOpenMax) * collapseFraction
-                            val impact = MetaballFieldMath.orbImpactScale(orbImpact.value)
-                            scaleX = orbScaleAnim.value * impact * idleRestBoost
-                            scaleY = orbScaleAnim.value * impact * idleRestBoost
-                            // 纵向基线**不在这里**：视觉是外层平移容器的子节点，再写一次就是
-                            // 真机上那 12dp 的双重位移（旧实现把同一条表达式写了两遍，收起态 209dp）。
-                        }
-                        .size(keyWidth, keyHeight)
-                        .clip(RoundedCornerShape(keyCorner))
-                        // 纯白极简主语音球 ↔ 微透明贴底导航条容器变形（绝无发光特效）
-                        .drawBehind {
-                            val progress = max(wingLeftProgress.value, wingRightProgress.value)
-                            val solid = WingLiquidMotion.solidAlpha(progress)
-                            if (solid <= 0.01f) return@drawBehind
-                            val cornerPx = keyCorner.toPx()
-                            val corner = CornerRadius(cornerPx, cornerPx)
-                            val orbBaseColor = if (isRecordingMode) orbRecordingColor else orbIdleColor
-                            val blendedFill = lerp(collapsedPillColor, orbBaseColor, collapseFraction)
-                            val fillAlpha = (0.28f + (1f - 0.28f) * collapseFraction) * solid
-                            drawRoundRect(
-                                color = blendedFill.copy(alpha = fillAlpha),
-                                cornerRadius = corner
-                            )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                // 图标随收起进度淡出并缩到 0.6：微透明小条上不残留任何图形
-                Box(
-                    modifier = Modifier
-                        .alpha(collapseFraction)
-                        .scale(0.6f + 0.4f * collapseFraction)
-                ) {
-                    if (mode == BottomBlockMode.RECORDING) {
-                        // 录音中保留起伏波形：动态反馈比静态图标更能说明"正在收音"
-                        MinimalistSoundwaveIcon(
-                            tint = orbIconTint,
-                            isRecording = true,
-                            modifier = Modifier.size(22.dp, 22.dp)
-                        )
-                    } else {
-                        // 待机主键：极简 Google 风格 22dp 麦克风，干净无光晕
-                        MinimalistMicIcon(tint = orbIconTint)
                     }
-                }
-                }
-            }
-
-            // 注意：收起态的可点热区**不在这里**。
-            // 收起后视觉已经是贴在底缘的弧条，热区必须跟着弧条走（由 ChatScreen 的贴底弧条承担）：
-            // 之前热区留在按钮原位，用户点看得见的弧条没反应，等于把入口藏了起来。
+            )
             } // ← 底栏簇容器（整簇唯一一次纵向位移）到此结束
         } else if (isApproval) {
             // ================= 审批拦截：主机一行滑块，单击=拒绝 / 左滑=放行 =================
@@ -960,8 +1074,15 @@ fun BottomInteractiveBlock(
     }
 }
 
-/** 两翼撞回主球的受击微弹时长：560ms 内走完"外扩 → 轻压 → 收稳"。 */
+/** 两翼撞回主球的受击微弹时长：560ms 内走完"外扩 → 收稳"（单峰，无回弹）。 */
 private const val ImpactPunchMs = 560
+
+/** 临界阻尼弹道的初速夹取：保证任何时刻改道都不越过落点（纯函数见 WingLiquidMotion）。 */
+private fun safeVelocity(
+    progress: Animatable<Float, AnimationVector1D>,
+    target: Float,
+    stiffness: Float,
+): Float = WingLiquidMotion.clampedInitialVelocity(progress.value, target, progress.velocity, stiffness)
 
 /** 长按完成时间：500ms。"记住"是一次永久的放行决定，单击不够，按住不放才生效。 */
 private const val RememberHoldMs = 500
@@ -1404,7 +1525,7 @@ fun MinimalistMicIcon(
  * 几何与色调全部在绘制阶段读进度：不触发组合重组，也不触发重排。
  */
 @Composable
-private fun WingSurface(progress: () -> Float) {
+private fun WingSurface(progress: () -> Float, tone: () -> Float) {
     val liquidColor = Color.White
     val settledColor = Wear.Palette.SurfaceAlt
     val borderColor = Wear.Palette.Border
@@ -1422,7 +1543,8 @@ private fun WingSurface(progress: () -> Float) {
             .clip(CircleShape)
             .drawBehind {
                 val p = progress()
-                drawCircle(color = lerp(liquidColor, settledColor, WingLiquidMotion.wingToneMix(p)))
+                // 色调读与液桥层**同一个通道**（effects 弹簧，阻尼 1.0）：翼面与颈部任何一帧都同色。
+                drawCircle(color = lerp(liquidColor, settledColor, tone().coerceIn(0f, 1f)))
                 // 描边只在"落定"这一段淡入：飞行中的液态翼面本来就没有描边
                 val borderAlpha = WingLiquidMotion.surfaceAlpha(p)
                 if (borderAlpha > 0.01f) {

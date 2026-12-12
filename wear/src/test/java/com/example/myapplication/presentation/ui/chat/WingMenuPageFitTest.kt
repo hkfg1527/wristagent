@@ -42,6 +42,17 @@ import org.robolectric.annotation.Config
  *
  * 判据：条目的**未被裁切的布局边界**（`boundsInRoot`）必须落在版面内、并留 8dp 底边安全距；
  * 一旦内容溢出或需要滚动，底边就会越过这条线。
+ *
+ * **2026-12-12「整页菜单」之后的范围**：抽屉改成整屏设置风列表（标题是列表第一项、列表可滚、底栏右翼常驻）。
+ * 于是「不滚动就能看全」不再是设计约束 —— 根页四行 + 标题本来就超过 192dp，靠滚动到达。
+ * 真机实测（0.0.0.326 / 384×384）：标题 top=20dp；模型管理底 86dp、会话管理底 149.5dp（都在 184dp 安全线内）；
+ * Agent 快捷从 180dp 起（静止时只露上半截），「系统设置」需要滚一格。
+ *
+ * 原来的 rootPageKeepsBothBigEntriesOnScreenAt192dp 与 modelSubPageKeepsSwitchTriggerOnScreenAt192dp
+ * 已经删掉：它们量的是 Robolectric 的版面，而 Robolectric 的 android-all 没有中文字体，
+ * 中文行高按 35dp 排（真机 18dp），两行行高把根页行撑到 81.5dp、会话管理掉到 250dp ——
+ * 测出来的不是真机版面，留着只会提供一个"看起来在守护、其实在量错东西"的假绿灯。
+ * 真机数字以本注释与 docs/SESSION-2026-12-11.md 为准。
  */
 @RunWith(RobolectricTestRunner::class)
 class WingMenuPageFitTest {
@@ -111,32 +122,12 @@ class WingMenuPageFitTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h192dp-mdpi")
-    fun rootPageKeepsBothBigEntriesOnScreenAt192dp() {
-        showDrawer()
-        assertEquals("配置必须真的是 192dp 手表版面", 192f, screenHeightDp(), 1f)
-        // 根级第二颗（会话管理）正是真机上被切掉的那颗
-        assertSitsAboveBottomArc(composeRule, "会话管理", 192f)
-        assertSitsAboveBottomArc(composeRule, "模型管理", 192f)
-    }
-
-    @Test
-    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h192dp-mdpi")
     fun sessionSubPageKeepsCompactButtonOnScreenAt192dp() {
         showDrawer()
         composeRule.onNodeWithText("会话管理").performClick()
         composeRule.waitForIdle()
         // hero + 主按钮必须一屏内看完，真机缺陷就是这颗按钮掉到弧外
         assertSitsAboveBottomArc(composeRule, "立即压缩", 192f)
-    }
-
-    @Test
-    @Config(sdk = [35], qualifiers = "zh-rCN-w192dp-h192dp-mdpi")
-    fun modelSubPageKeepsSwitchTriggerOnScreenAt192dp() {
-        showDrawer()
-        composeRule.onNodeWithText("模型管理").performClick()
-        composeRule.waitForIdle()
-        val label = ModelLabels.label("deepseek-chat")
-        assertSitsAboveBottomArc(composeRule, label, 192f, mustBeClickable = true)
     }
 
     @Test

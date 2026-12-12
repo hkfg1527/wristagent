@@ -491,7 +491,7 @@ internal fun TextInputDialog(
                                         disabledContainerColor = submitPalette.disabledContainer,
                                         disabledContentColor = submitPalette.disabledContent,
                                     ),
-                                    // 可用态是实心 primary，不描边；禁用态填充对卡面只有约 1.4:1，靠描边读出边界
+                                    // 可用态是实心 primary，不描边；禁用态是强调色配套面 primaryDim，对卡面不足 3:1，靠强调色描边读出边界
                                     border = if (submitEnabled) {
                                         null
                                     } else {
@@ -737,7 +737,7 @@ internal object MultimodalDialogShape {
 /**
  * 一颗按钮的四个状态色 + 描边色（纯数据，JVM 可单测）。
  *
- * [disabledBorder] 只用于禁用态：填充色对卡面通常不足 1.5:1，没有描边就读不出按钮边界。
+ * [disabledBorder] 只用于禁用态：tonal 底对卡面不足 3:1，没有描边就读不出按钮边界。
  */
 internal data class MultimodalButtonPalette(
     val container: Color,
@@ -752,45 +752,51 @@ internal data class MultimodalButtonPalette(
 /**
  * 两颗主按钮（取消 / 发送）的配色决策：只吃官方色板角色，绝不硬编码颜色。
  *
+ * 强调色就是 `scheme.primary`（WearMaterialTheme 的 monetSchemeOf 把动态强调色写进 primary），
+ * 所以两颗按钮的**每个状态**都取自强调色家族，不留中性灰：
+ * - 发送键可用态 = primary 实心 + onPrimary；禁用态 = primaryDim（强调色配套面）+ 强调色描边；
+ * - 取消键 = primaryContainer（强调色的 tonal 容器）+ onPrimaryContainer（= 强调色）+ 强调色描边。
+ *
  * 判据由 MultimodalDialogStyleTest 钉住（WCAG 2.1 相对对比度，四档强调色一起验）：
- * 发送键禁用态「字对底 / 底对 primary / 描边对卡面」与取消键「描边对卡面」都 ≥ 3:1。
- * 实测（monetSchemeOf 回退面，四档强调色）：禁用字对底 3.52~3.97:1、禁用底对 primary 4.31~6.60:1、
- * 描边对卡面 3.38~3.81:1；改动前是官方缺省档，字对底 2.68~2.94:1、outline 描边 1.11~1.34:1。
+ * 发送键禁用态「字对底 / 底对 primary / 描边对卡面」与取消键「描边对卡面」都 ≥ 3:1，两颗键的文字都 ≥ 4.5:1。
+ * 实测（monetSchemeOf 回退面，四档强调色）：禁用字对底 3.89~4.32:1、禁用底对 primary 5.14~6.62:1、
+ * 禁用描边对卡面 3.60~5.41:1、取消键字对底 4.80~7.49:1、取消描边对卡面 3.71~5.21:1。
+ * 改动前两颗键的取色里没有一枚角色碰 primary（全是 onSurface / onSurfaceVariant 叠卡面），用户看到的就是「加了个框、加深一点」。
  */
 internal object MultimodalDialogButtonColors {
-
-    /** 禁用态填充：onSurface@12% 叠卡面（官方缺省档；对卡面只有约 1.4:1，所以必须配描边）。 */
-    const val DisabledFillAlpha = 0.12f
 
     /** 禁用态文字：onSurface@50% 叠禁用底（官方缺省 38% 只有 2.68~2.94:1，过不了 3:1）。 */
     const val DisabledContentAlpha = 0.5f
 
-    /** 禁用/次要档描边：onSurfaceVariant@65% 叠卡面；降到 0.6 时薄荷档只剩 3.10:1。 */
+    /** 禁用/次要档描边：强调色 primary 按此透明度叠到按钮自己的底上，描边因此与底同族。 */
     const val EdgeAlpha = 0.65f
 
     /** 描边宽度。 */
     const val BorderWidthDp = 1f
 
     fun submit(scheme: ColorScheme): MultimodalButtonPalette {
-        val card = scheme.surfaceContainer
-        val disabledContainer = scheme.onSurface.copy(alpha = DisabledFillAlpha).compositeOver(card)
+        // 禁用态不退回中性灰：primaryDim 是强调色的配套面（monetSchemeOf = accentSurfaceOf(accent)），
+        // 与可用态的实心 primary 亮度差仍由判据钉住（≥ 3:1）。
+        val disabledContainer = scheme.primaryDim
         return MultimodalButtonPalette(
             container = scheme.primary,
             content = scheme.onPrimary,
             disabledContainer = disabledContainer,
             disabledContent = scheme.onSurface.copy(alpha = DisabledContentAlpha).compositeOver(disabledContainer),
             border = null,
-            disabledBorder = edgeOver(scheme),
+            disabledBorder = edgeOver(scheme, disabledContainer),
             borderWidthDp = BorderWidthDp,
         )
     }
 
     fun cancel(scheme: ColorScheme): MultimodalButtonPalette {
-        val edge = edgeOver(scheme)
+        // 取消键是强调色的 tonal 档：容器与文字都取 primaryContainer / onPrimaryContainer 这一对官方角色。
+        val container = scheme.primaryContainer
+        val edge = edgeOver(scheme, container)
         return MultimodalButtonPalette(
-            container = scheme.surfaceContainer,
-            content = scheme.onSurface,
-            disabledContainer = scheme.surfaceContainer,
+            container = container,
+            content = scheme.onPrimaryContainer,
+            disabledContainer = container,
             disabledContent = scheme.onSurfaceVariant,
             border = edge,
             disabledBorder = edge,
@@ -798,9 +804,9 @@ internal object MultimodalDialogButtonColors {
         )
     }
 
-    /** 描边色：次要文字角色按 [EdgeAlpha] 叠到卡面上，只由色板角色推导。 */
-    private fun edgeOver(scheme: ColorScheme): Color =
-        scheme.onSurfaceVariant.copy(alpha = EdgeAlpha).compositeOver(scheme.surfaceContainer)
+    /** 描边色：强调色角色按 [EdgeAlpha] 叠到按钮自己的底色上，只由色板角色推导。 */
+    private fun edgeOver(scheme: ColorScheme, over: Color): Color =
+        scheme.primary.copy(alpha = EdgeAlpha).compositeOver(over)
 }
 
 /**

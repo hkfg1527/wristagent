@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -31,31 +33,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.MaterialTheme
@@ -73,9 +69,11 @@ import com.example.myapplication.presentation.ui.chat.WingMenuHierarchy
 import com.example.myapplication.presentation.ui.chat.WingMenuPage
 import com.example.myapplication.presentation.ui.chat.WingMenuTransformMath
 import com.example.myapplication.presentation.ui.settings.LocalAnimationsEnabled
+import com.example.myapplication.presentation.ui.settings.SettingsGroupLabel
+import com.example.myapplication.presentation.ui.settings.SettingsHeaderRow
 import com.example.myapplication.presentation.ui.settings.SettingsInfoRow
-import com.example.myapplication.presentation.ui.settings.SettingsLayout
 import com.example.myapplication.presentation.ui.settings.SettingsNavRow
+import com.example.myapplication.presentation.ui.settings.SettingsRowFrame
 import com.example.myapplication.presentation.ui.settings.SettingsScreenScaffold
 import com.example.myapplication.presentation.ui.settings.SettingsToggleRow
 import com.example.myapplication.presentation.ui.settings.choiceRows
@@ -89,20 +87,21 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
 private enum class DrawerMorphPhase { Hidden, Opening, Open }
 
 /**
  * 模型与会话管理独立全屏菜单。
  *
- * 行语言与设置页完全同一套：入口行 / 会话项 / 值循环行用 SettingsNavRow，
- * 模型候选走设置页选项行（choiceRows 的非单选分支，选中打勾），当前模型是 SettingsInfoRow，
- * 开关行是 SettingsToggleRow。抽屉不再持有行形状、行高、字号或内边距 —— 那些数字的唯一真源是
- * SettingsLayout / SettingsType，抽屉只做消费者。
+ * 整页就是一整个菜单：骨架、标题、行全部走设置页那一套 —— [SettingsScreenScaffold] 整屏铺开
+ * （弧形时间 + 右侧滚动指示器 + 设置页默认内容留白），标题是列表里的第一项（根页用
+ * [SettingsGroupLabel]，子页用 [SettingsHeaderRow]），行是 [SettingsNavRow] / [SettingsInfoRow] /
+ * [SettingsToggleRow] 并逐行套 [SettingsRowFrame]。抽屉不再持有标题带、行形状、行高、字号或内边距，
+ * 那些数字的唯一真源是 SettingsLayout / SettingsType，抽屉只做消费者。
  *
- * 层级只有两层：根页 5 行（模型管理 / 会话管理 / Agent 快捷 / 系统设置 / 关闭），
- * 三个二级页（模型 / 会话 / Agent 快捷）。Agent 快捷的开关原来堆在根页，把根页撑成 12 项。
+ * 层级只有两层：根页 4 行（模型管理 / 会话管理 / Agent 快捷 / 系统设置），三个二级页（模型 / 会话 / Agent 快捷）。
+ * 「关闭」不占行：关闭/返回用的那颗键就是底栏右翼（[CloseButton] / [BackButton]），打开动画播完之后
+ * 一直显示在底层原位 —— 它在变形容器之外，不吃内容的透明度，也不随容器缩放。
  */
 @Composable
 fun SessionDrawer(
@@ -175,7 +174,6 @@ fun SessionDrawer(
 
     val dragOffsetX = remember { Animatable(0f) }
     var cardWidthPx by remember { mutableFloatStateOf(384f) }
-    val layoutScreenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
     val dismissThresholdPx = with(density) { DrawerGestureMath.DismissThresholdDp.toPx() }
 
     LaunchedEffect(isOpen) {
@@ -198,9 +196,7 @@ fun SessionDrawer(
             DrawerModelMenuMath.activeModelDisplayLabel(currentModelName, availableModels).orEmpty()
         }
         val atRoot = WingMenuHierarchy.isRoot(menu) && !quickPageOpen
-        val compactPage = WingMenuTransformMath.heroIsCompact(layoutScreenWidthDp)
         val fullscreenBg = MaterialTheme.colorScheme.background
-        val wingGlyphTint = MaterialTheme.colorScheme.primary
         val pageMorph = remember { Animatable(0f) }
         var prefRevision by remember { mutableStateOf(0) }
         val thinkingEnabled = remember(prefRevision, isOpen) { preferences?.defaultThinkingEnabled ?: true }
@@ -341,91 +337,56 @@ fun SessionDrawer(
                                 )
                             }
                     ) {
-                        // 右翼缩微残影层（纯 Material You 语义）
+                        // 正文内容：整页菜单，从手表顶上开始，标题是列表里的第一项
                         Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .graphicsLayer { alpha = currentMorph().wingGlyphAlpha }
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier.graphicsLayer {
-                                    val morph = currentMorph()
-                                    scaleX = WingContainerTransformMath.iconCounterScale(morph.scaleX)
-                                    scaleY = WingContainerTransformMath.iconCounterScale(morph.scaleY)
-                                }
-                            ) {
-                                MinimalistLayersIcon(tint = wingGlyphTint)
-                            }
-                        }
-
-                        // 正文内容（全屏页面层级）
-                        Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer { alpha = currentMorph().contentAlpha }
-                                // 底部必须留出 8dp 以上安全距：全屏化之后列表 viewport 会一直延伸到
-                                // 屏底，192dp 圆屏的最后一行 boundsInRoot.bottom 会等于 190dp，
-                                // 正好落在圆弧之外（WingMenuPageFitTest 钉住 ≤184dp）。
-                                .padding(
-                                    top = SessionDrawerHeader.topPaddingDp(layoutScreenWidthDp),
-                                    bottom = if (compactPage) 10.dp else 2.dp
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            SessionDrawerHeaderRow(
-                                // 标题栏压在最上层并自带实底：任何滚动位置都不透字（A1）
-                                modifier = Modifier
-                                    .zIndex(1f)
-                                    .background(fullscreenBg),
-                                title = when {
-                                    quickPageOpen -> stringResource(R.string.ui_drawer_quick)
-                                    menu.page == WingMenuPage.Model ->
-                                        stringResource(R.string.ui_drawer_section_models)
-
-                                    menu.page == WingMenuPage.Session ->
-                                        stringResource(R.string.ui_drawer_section_sessions)
-
-                                    else -> stringResource(R.string.ui_drawer_title)
-                                },
-                                titleFontSizeSp = SessionDrawerHeader.titleFontSizeSp(layoutScreenWidthDp),
-                                titleLineHeightSp = SessionDrawerHeader.titleLineHeightSp(layoutScreenWidthDp),
-                                keyInsetDp = SessionDrawerHeader.keyInsetDp(layoutScreenWidthDp),
-                                showBack = !atRoot,
+                            SettingsScreenScaffold(
+                                state = listState,
                                 onBack = {
-                                    context.vibrateTick()
-                                    goBackOneLevel()
+                                    if (atRoot) onClose() else goBackOneLevel()
                                 },
-                                onClose = onClose,
-                            )
+                                showEdgeButton = false,
+                            ) { motion ->
+                                item(key = "title") {
+                                    if (atRoot) {
+                                        SettingsRowFrame(index = 0, motion = motion, playEnter = false) {
+                                            SettingsGroupLabel(stringResource(R.string.ui_drawer_title))
+                                        }
+                                    } else {
+                                        SettingsHeaderRow(
+                                            title = when {
+                                                quickPageOpen -> stringResource(R.string.ui_drawer_quick)
+                                                menu.page == WingMenuPage.Model ->
+                                                    stringResource(R.string.ui_drawer_section_models)
 
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    // 列表必须被裁在自己的盒子里：TransformingLazyColumn 的缩放入场
-                                    // 会画出边界外，滚起来就压到标题上（A1 真机证据）
-                                    .clipToBounds()
-                            ) {
-                                SettingsScreenScaffold(
-                                    state = listState,
-                                    onBack = {
-                                        if (atRoot) onClose() else goBackOneLevel()
-                                    },
-                                    showTimeText = false,
-                                    showEdgeButton = false,
-                                    tightCardPadding = true,
-                                    rowSpacing = SettingsLayout.RowSpacing,
-                                ) { motion ->
-                                    when {
-                                        quickPageOpen -> {
-                                            val prefs = preferences
-                                            if (prefs != null) {
-                                                DrawerQuickRow.entries.forEachIndexed { index, row ->
-                                                    item(key = "quick_${row.name}_$index") {
+                                                else -> stringResource(R.string.ui_drawer_section_sessions)
+                                            },
+                                            motion = motion,
+                                            onBack = {
+                                                context.vibrateTick()
+                                                goBackOneLevel()
+                                            },
+                                            pillWrapped = true,
+                                            pillBorderColor = MaterialTheme.colorScheme.primary,
+                                            pillContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        )
+                                    }
+                                }
+
+                                when {
+                                    quickPageOpen -> {
+                                        val prefs = preferences
+                                        if (prefs != null) {
+                                            DrawerQuickRow.entries.forEachIndexed { index, row ->
+                                                item(key = "quick_${row.name}_$index") {
+                                                    SettingsRowFrame(
+                                                        index = index + 1,
+                                                        motion = motion,
+                                                        playEnter = false,
+                                                    ) {
                                                         when (row) {
                                                             DrawerQuickRow.Thinking -> SettingsToggleRow(
                                                                 title = stringResource(R.string.settings_row_default_thinking),
@@ -513,9 +474,11 @@ fun SessionDrawer(
                                                 }
                                             }
                                         }
+                                    }
 
-                                        menu.page == WingMenuPage.Model -> {
-                                            item(key = "model_hero") {
+                                    menu.page == WingMenuPage.Model -> {
+                                        item(key = "model_hero") {
+                                            SettingsRowFrame(index = 1, motion = motion, playEnter = false) {
                                                 SettingsInfoRow(
                                                     title = stringResource(R.string.ui_drawer_current_model),
                                                     value = activeModelLabel.ifBlank {
@@ -532,31 +495,33 @@ fun SessionDrawer(
                                                     valueColor = MaterialTheme.colorScheme.primary,
                                                 )
                                             }
-                                            if (hasModels) {
-                                                val selectedIdx = selectedChoiceIndex(availableModels, currentModelName)
-                                                choiceRows(
-                                                    options = availableModels,
-                                                    selectedIndex = selectedIdx,
-                                                    motion = motion,
-                                                    keyOf = { "model_$it" },
-                                                    labelOf = { ModelLabels.label(it) },
-                                                    firstFrameIndex = 1,
-                                                    itemModifier = { _ ->
-                                                        Modifier.animateItem(
-                                                            fadeInSpec = itemFadeInSpec,
-                                                            placementSpec = itemPlacementSpec,
-                                                            fadeOutSpec = itemFadeOutSpec,
-                                                        )
-                                                    },
-                                                    onPick = { model ->
-                                                        onSelectModel?.invoke(model)
-                                                    }
-                                                )
-                                            }
                                         }
+                                        if (hasModels) {
+                                            val selectedIdx = selectedChoiceIndex(availableModels, currentModelName)
+                                            choiceRows(
+                                                options = availableModels,
+                                                selectedIndex = selectedIdx,
+                                                motion = motion,
+                                                keyOf = { "model_$it" },
+                                                labelOf = { ModelLabels.label(it) },
+                                                firstFrameIndex = 2,
+                                                itemModifier = { _ ->
+                                                    Modifier.animateItem(
+                                                        fadeInSpec = itemFadeInSpec,
+                                                        placementSpec = itemPlacementSpec,
+                                                        fadeOutSpec = itemFadeOutSpec,
+                                                    )
+                                                },
+                                                onPick = { model ->
+                                                    onSelectModel?.invoke(model)
+                                                }
+                                            )
+                                        }
+                                    }
 
-                                        menu.page == WingMenuPage.Session -> {
-                                            item(key = "session_compact") {
+                                    menu.page == WingMenuPage.Session -> {
+                                        item(key = "session_compact") {
+                                            SettingsRowFrame(index = 1, motion = motion, playEnter = false) {
                                                 SettingsNavRow(
                                                     title = stringResource(R.string.ui_drawer_compact_now),
                                                     value = "",
@@ -566,7 +531,9 @@ fun SessionDrawer(
                                                     },
                                                 )
                                             }
-                                            item(key = "session_new") {
+                                        }
+                                        item(key = "session_new") {
+                                            SettingsRowFrame(index = 2, motion = motion, playEnter = false) {
                                                 SettingsNavRow(
                                                     title = stringResource(R.string.ui_drawer_new_chat),
                                                     value = "",
@@ -576,11 +543,13 @@ fun SessionDrawer(
                                                     },
                                                 )
                                             }
-                                            items(
-                                                count = sessions.size,
-                                                key = { idx -> "session_${sessions[idx].id}" }
-                                            ) { idx ->
-                                                val session = sessions[idx]
+                                        }
+                                        items(
+                                            count = sessions.size,
+                                            key = { idx -> "session_${sessions[idx].id}" }
+                                        ) { idx ->
+                                            val session = sessions[idx]
+                                            SettingsRowFrame(index = idx + 3, motion = motion, playEnter = false) {
                                                 SessionRow(
                                                     session = session,
                                                     isSelected = session.id == activeSessionId,
@@ -588,7 +557,15 @@ fun SessionDrawer(
                                                     onDelete = { onDeleteSession(session.id) }
                                                 )
                                             }
-                                            item(key = "session_settings") {
+                                        }
+                                        // 与根页那颗「系统设置」并存：会话页尾也留一个出口（HEAD 的既有行为，
+                                        // QuickMenuAndInboxTest 从会话子页一路点到这里，删除等于让用户翻回根页）。
+                                        item(key = "session_settings") {
+                                            SettingsRowFrame(
+                                                index = sessions.size + 3,
+                                                motion = motion,
+                                                playEnter = false,
+                                            ) {
                                                 SettingsNavRow(
                                                     title = stringResource(R.string.ui_drawer_settings),
                                                     value = "",
@@ -599,23 +576,29 @@ fun SessionDrawer(
                                                 )
                                             }
                                         }
+                                    }
 
-                                        else -> {
-                                            // 根页瘦身：Agent 快捷的 7 行全部搬进二级页后，这里只剩 5 行。
-                                            // 行高由设置页行原语给出（56dp），不再为"一屏塞下"自降档位。
-                                            val rootRows = DrawerRootRow.entries.filter {
-                                                it != DrawerRootRow.AgentQuick || preferences != null
-                                            }
-                                            rootRows.forEachIndexed { index, row ->
-                                                item(key = "root_${row.name}") {
-                                                    val childProgress = WingMenuTransformMath.childProgress(
-                                                        progress = pageMorph.value,
-                                                        index = index,
-                                                        count = rootRows.size,
-                                                    )
-                                                    val rowModifier = Modifier.graphicsLayer {
-                                                        alpha = (1f - 0.15f * childProgress).coerceIn(0f, 1f)
-                                                    }
+                                    else -> {
+                                        // 根页瘦身：关闭交给底层常驻键，这里剩四个入口（三个二级页 + 系统设置）。
+                                        // 行高由设置页行原语给出。
+                                        val rootRows = DrawerRootRow.entries.filter {
+                                            it != DrawerRootRow.AgentQuick || preferences != null
+                                        }
+                                        rootRows.forEachIndexed { index, row ->
+                                            item(key = "root_${row.name}") {
+                                                val childProgress = WingMenuTransformMath.childProgress(
+                                                    progress = pageMorph.value,
+                                                    index = index,
+                                                    count = rootRows.size,
+                                                )
+                                                val rowModifier = Modifier.graphicsLayer {
+                                                    alpha = (1f - 0.15f * childProgress).coerceIn(0f, 1f)
+                                                }
+                                                SettingsRowFrame(
+                                                    index = index + 1,
+                                                    motion = motion,
+                                                    playEnter = false,
+                                                ) {
                                                     when (row) {
                                                         DrawerRootRow.Models -> SettingsNavRow(
                                                             title = stringResource(R.string.ui_drawer_section_models),
@@ -663,21 +646,45 @@ fun SessionDrawer(
                                                                 onOpenSettings()
                                                             },
                                                         )
-
-                                                        DrawerRootRow.Close -> SettingsNavRow(
-                                                            title = stringResource(R.string.ui_drawer_close),
-                                                            value = "",
-                                                            modifier = rowModifier,
-                                                            onClick = onClose,
-                                                        )
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                 }
+
+                                // 键位留白：常驻键住在底栏右翼的位置，列表滚到底时最后一行不许压在它上面
+                                item(key = "key_clearance") {
+                                    Spacer(modifier = Modifier.height(WingContainerTransformMath.BarHeightDp))
+                                }
                             }
                         }
+                    }
+
+                    // 底层常驻键：在变形容器之外、内容的透明度之外 —— 打开动画播完之后一直显示在原位，
+                    // 关闭时抽屉整页落位，真右翼在同一处接手。
+                    val keyModifier = Modifier.offset {
+                        IntOffset(
+                            (wingStartRect.center.x.dp - BottomBarVisualMetrics.WingVisualDiameter / 2).roundToPx(),
+                            (wingStartRect.center.y.dp - BottomBarVisualMetrics.WingVisualDiameter / 2).roundToPx(),
+                        )
+                    }
+                    if (atRoot) {
+                        CloseButton(
+                            onClick = {
+                                context.vibrateTick()
+                                onClose()
+                            },
+                            modifier = keyModifier,
+                        )
+                    } else {
+                        BackButton(
+                            onClick = {
+                                context.vibrateTick()
+                                goBackOneLevel()
+                            },
+                            modifier = keyModifier,
+                        )
                     }
                 }
             }
@@ -758,56 +765,53 @@ private fun SessionRow(
 }
 
 /**
- * 标题行：标题在整屏宽度内居中，两颗 44dp 键各占一头。
+ * 根页的常驻键：就是底栏那颗右翼，根页点它关抽屉。
  *
- * 旧实现在右关闭键左侧的剩余宽度里左对齐，192dp 真表上标题中心偏离屏心 31dp。
- * 现在标题的可排版区是"屏宽 − 左右各一颗触控键"，两段留白恒等 → 居中就是屏心居中。
+ * 热区只取可见圆（34dp）：再大一圈就会把旁边一行的尾部控件（会话的删除叉号）的点击抢走。
  */
 @Composable
-private fun SessionDrawerHeaderRow(
-    title: String,
-    titleFontSizeSp: Float,
-    titleLineHeightSp: Float,
-    keyInsetDp: Dp,
-    showBack: Boolean,
-    onBack: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun CloseButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val closeDescription = stringResource(R.string.ui_drawer_close)
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = SessionDrawerHeader.HeaderHeightDp),
+            .size(BottomBarVisualMetrics.WingVisualDiameter)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = closeDescription },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = title,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = SessionDrawerHeader.TitleSideInsetDp),
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = titleFontSizeSp.sp,
-                lineHeight = titleLineHeightSp.sp,
-                textAlign = TextAlign.Center
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (showBack) {
-            BackButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = keyInsetDp)
-            )
-        }
-        CloseButton(
-            onClick = onClose,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = keyInsetDp)
-        )
+        WingKeySurface()
+    }
+}
+
+/** 子页的常驻键：同一颗右翼，子页点它返回上一级。 */
+@Composable
+private fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val backDescription = stringResource(R.string.ui_drawer_back)
+    Box(
+        modifier = modifier
+            .size(BottomBarVisualMetrics.WingVisualDiameter)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = backDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        WingKeySurface()
+    }
+}
+
+/** 常驻键的表面：与底栏右翼落定态同一套颜色（深面 + 细描边 + 主题主色图标）。 */
+@Composable
+private fun WingKeySurface() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        MinimalistLayersIcon(tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -826,30 +830,6 @@ internal fun SessionDrawerModalHost(
             ModalPointerBlockerScrim()
         }
         content()
-    }
-}
-
-@Composable
-private fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val backDescription = stringResource(R.string.ui_drawer_back)
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        modifier = modifier
-            .size(Wear.Size.Touch)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = backDescription },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.size(12.dp)) {
-            val stroke = 1.6.dp.toPx()
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(size.width * 0.68f, size.height * 0.2f)
-                lineTo(size.width * 0.32f, size.height * 0.5f)
-                lineTo(size.width * 0.68f, size.height * 0.8f)
-            }
-            drawPath(path = path, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
-        }
     }
 }
 
@@ -884,22 +864,6 @@ private fun ConfirmDeleteButton(label: String, color: Color, onClick: () -> Unit
 }
 
 @Composable
-private fun CloseButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val closeDescription = stringResource(R.string.ui_drawer_close)
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        modifier = modifier
-            .size(Wear.Size.Touch)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = closeDescription },
-        contentAlignment = Alignment.Center
-    ) {
-        CrossMark(tint)
-    }
-}
-
-@Composable
 private fun CrossMark(color: Color) {
     Canvas(modifier = Modifier.size(10.dp)) {
         val stroke = 1.6.dp.toPx()
@@ -915,10 +879,10 @@ private fun CrossMark(color: Color) {
 /**
  * 根页条目，顺序即自上而下。
  *
- * 瘦身的判据就写在这里：根页只留 5 行，Agent 快捷的 7 行开关整体搬进 DrawerQuickRow。
- * 根页条目数从 12 降到 5 是"滚 5 屏才找得到系统设置"的唯一解，行高仍由设置页行原语给 56dp。
+ * 瘦身的判据就写在这里：根页只留四个入口。「关闭」不占行（底层常驻键就是关闭）；
+ * 「系统设置」留在根页 —— 它是离开抽屉的入口，藏进二级页等于让用户多翻一层。行高仍由设置页行原语给 56dp。
  */
-internal enum class DrawerRootRow { Models, Sessions, AgentQuick, Settings, Close }
+internal enum class DrawerRootRow { Models, Sessions, AgentQuick, Settings }
 
 /** Agent 快捷二级页的条目，顺序即自上而下（与设置页同义的项复用 settings_* 文案）。 */
 internal enum class DrawerQuickRow { Thinking, ReasoningEffort, SubAgent, Mcp, Sandbox, Approval, AutoSpeak }

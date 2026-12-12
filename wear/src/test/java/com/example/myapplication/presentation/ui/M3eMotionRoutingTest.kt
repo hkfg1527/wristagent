@@ -2,6 +2,7 @@ package com.example.myapplication.presentation.ui
 
 import com.example.myapplication.readProjectFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -94,13 +95,20 @@ class M3eMotionRoutingTest {
         )
     }
 
+    /**
+     * 两翼/融球进度驱动的是球距与颈部几何（几何分量），不是纯位移。
+     *
+     * 用户点名"快断开的边缘弹三下"是缺陷、收尾必须丝滑，所以这条路由从 ElasticDisplacement
+     * 改成 DimensionalScale（阻尼 1.0，必不过冲）。这个文件里原本只有两翼在用 ElasticDisplacement，
+     * 于是"整份文件不再出现 ElasticDisplacement"就是这条路由的落点守护。
+     */
     @Test
-    fun theWingsRideTheElasticDisplacementSpring() {
+    fun theWingsNoLongerRideTheElasticDisplacementSpring() {
         val bottom = readProjectFile(
             "src/main/java/com/example/myapplication/presentation/ui/BottomInteractiveBlock.kt"
         )
-        assertTrue(
-            "两翼滑入是位移不是 scale，必须吃 ElasticDisplacement（expressive 弹性）",
+        assertFalse(
+            "融球断开/收尾不许再吃 ElasticDisplacement（0.75/350 会过冲 = 真机弹三下）",
             bottom.contains("M3eMotionRole.ElasticDisplacement")
         )
     }

@@ -23,6 +23,11 @@ import org.junit.Test
  *
  * 四档强调色一起验：回退紫 #D0BCFF、默认蓝 #4FC3F7、玫瑰、薄荷 —— 配色只取 MaterialTheme.colorScheme，
  * 强调色换了也必须成立（差异化数据，防伪实现）。
+ *
+ * 强调色事实（取证自 WearMaterialTheme.kt / MonetAccent.kt）：`scheme.primary` 就是动态强调色本身
+ * （monetSchemeOf 把 accent 写进 primary）。用户看到的「加了个框、加深一点」来自另一件事：
+ * 弹窗打开时草稿为空 → 发送键处于禁用态，而禁用态与取消键的取色里**没有任何一个角色碰 primary**
+ * （全是 onSurface / onSurfaceVariant 叠卡面）。所以契约是：两颗按钮的每个状态都必须落在强调色家族里。
  */
 class MultimodalDialogStyleTest {
 
@@ -44,6 +49,7 @@ class MultimodalDialogStyleTest {
             val scheme = schemeFor(accent)
             val palette = MultimodalDialogButtonColors.submit(scheme)
 
+            assertEquals("scheme.primary 必须就是动态强调色本身（monetSchemeOf：primary = accent）", accent, scheme.primary)
             assertEquals("发送键底色必须是主强调色 primary", scheme.primary, palette.container)
             assertEquals("发送键文字必须吃 onPrimary", scheme.onPrimary, palette.content)
             assertTrue(
@@ -60,6 +66,17 @@ class MultimodalDialogStyleTest {
             val scheme = schemeFor(accent)
             val palette = MultimodalDialogButtonColors.submit(scheme)
 
+            assertEquals(
+                "禁用态底色必须是强调色配套面 primaryDim（同一强调色家族），不许退回 onSurface@12% 中性灰",
+                scheme.primaryDim,
+                palette.disabledContainer
+            )
+            assertEquals(
+                "禁用态描边必须由强调色 primary 推导（EdgeAlpha 叠在禁用底上），不许用中性灰描边",
+                scheme.primary.copy(alpha = MultimodalDialogButtonColors.EdgeAlpha)
+                    .compositeOver(palette.disabledContainer),
+                palette.disabledBorder
+            )
             assertTrue(
                 "发送键禁用态文字对比度 ${colorContrastRatio(palette.disabledContent, palette.disabledContainer)}:1 " +
                     "必须 ≥ 3:1（改动前 2.93:1，强调色 $accent）",
@@ -71,7 +88,7 @@ class MultimodalDialogStyleTest {
                 colorContrastRatio(palette.disabledContainer, palette.container) >= 3f
             )
             assertNotNull(
-                "禁用态必须有可见描边：填充色对卡面只有 1.16:1，没有边就读不出按钮边界",
+                "禁用态必须有可见描边：tonal 底对卡面不足 3:1，没有边就读不出按钮边界",
                 palette.disabledBorder
             )
             val disabledBorder = palette.disabledBorder!!
@@ -84,23 +101,59 @@ class MultimodalDialogStyleTest {
     }
 
     @Test
-    fun cancelButtonGetsAVisibleNeutralEdgeInsteadOfAHairline() {
+    fun cancelButtonIsTonalAccentWithAnAccentEdgeInsteadOfACardAndGreyHairline() {
         for (accent in accents) {
             val scheme = schemeFor(accent)
             val palette = MultimodalDialogButtonColors.cancel(scheme)
 
-            assertEquals("取消键底色必须是卡面（不抢发送键的填充）", scheme.surfaceContainer, palette.container)
-            assertEquals("取消键文字用 onSurface", scheme.onSurface, palette.content)
+            assertEquals(
+                "取消键底色必须是强调色的 tonal 容器 primaryContainer（同一强调色家族），不许只是卡面",
+                scheme.primaryContainer,
+                palette.container
+            )
+            assertEquals(
+                "取消键文字必须吃 onPrimaryContainer（= 强调色）",
+                scheme.onPrimaryContainer,
+                palette.content
+            )
             assertTrue(
                 "取消键文字对比度 ${colorContrastRatio(palette.content, palette.container)}:1 必须 ≥ 4.5:1",
                 colorContrastRatio(palette.content, palette.container) >= 4.5f
             )
             assertNotNull("取消键必须有可见描边", palette.border)
             val border = palette.border!!
+            assertEquals(
+                "取消键描边必须由强调色 primary 推导（EdgeAlpha 叠在 tonal 底上），不许用中性灰描边",
+                scheme.primary.copy(alpha = MultimodalDialogButtonColors.EdgeAlpha).compositeOver(palette.container),
+                border
+            )
             assertTrue(
                 "取消键描边对卡面对比度 ${colorContrastRatio(border, scheme.surfaceContainer)}:1 必须 ≥ 3:1" +
                     "（改动前 outline 1.32:1，等于没画）",
                 colorContrastRatio(border, scheme.surfaceContainer) >= 3f
+            )
+        }
+    }
+
+    @Test
+    fun bothButtonsFollowTheAccentInsteadOfAFixedColor() {
+        val cancelContainers = accents.map { MultimodalDialogButtonColors.cancel(schemeFor(it)).container }
+        val cancelEdges = accents.map { MultimodalDialogButtonColors.cancel(schemeFor(it)).border }
+        val disabledFills = accents.map { MultimodalDialogButtonColors.submit(schemeFor(it)).disabledContainer }
+        val disabledEdges = accents.map { MultimodalDialogButtonColors.submit(schemeFor(it)).disabledBorder }
+
+        assertEquals("四档强调色必须得到四个不同的取消键底色（硬编码颜色会在这里露馅）", 4, cancelContainers.distinct().size)
+        assertEquals("四档强调色必须得到四条不同的取消键描边", 4, cancelEdges.distinct().size)
+        assertEquals("四档强调色必须得到四个不同的禁用发送键底色", 4, disabledFills.distinct().size)
+        assertEquals("四档强调色必须得到四条不同的禁用发送键描边", 4, disabledEdges.distinct().size)
+
+        for (accent in accents) {
+            val scheme = schemeFor(accent)
+            val cancel = MultimodalDialogButtonColors.cancel(scheme)
+            val submit = MultimodalDialogButtonColors.submit(scheme)
+            assertTrue(
+                "取消键底色与禁用发送键底色必须是两个角色，否则分不出哪颗是哪颗（强调色 $accent）",
+                cancel.container != submit.disabledContainer
             )
         }
     }
