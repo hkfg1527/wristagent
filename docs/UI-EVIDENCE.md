@@ -983,6 +983,12 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
 - **空闲出帧实测（C9 复核）**：Pixel Watch 2 / Release 0.0.0.327 / 屏幕 ON / 无操作 12 秒，
   `dumpsys gfxinfo` 的 `Total frames rendered` 133 → 241 = **9.0 fps**；区间 p50 19ms、90% 25ms、GPU p50 9~10ms。
   与 `IDLE_BREATH_STEPS = 24` + 2800ms 往返推出的 8.57 步/秒吻合 —— 空闲重绘是点阵呼吸的量化台阶，不是缺陷。
+- **两翼 + 抽屉（真机复验）**：横滑主键后两翼落定在 y≈289px 一条基线上（`s10_wings.png`）：
+  左翼键盘图标、右翼菜单图标，都是深面 + 强调色图标；点右翼打开整页抽屉（`s11_drawer.png`）：
+  标题「模型与会话管理」左起 x≈48px（24dp，已离开圆屏黑边），行是同一枚整宽胶囊
+  （模型管理 / V4.1 Flash、会话管理 / 共 1 个会话、Agent 快捷）；常驻关闭键是 34dp 圆、贴在屏幕右侧弦上。
+  表冠/拖动滚一格后（`s12_drawer_scrolled.png`）：标题作为列表第一项一起滚走（整页菜单口径），
+  行内容被裁在自己的容器里、没有压到任何东西；右侧滚动指示器出现。
 - **底栏三段式让位接线**：装机后连续拖动列表想拍"变淡 0.55"，两次尝试都**没有触发**（`s9_faded.png` 主键仍是纯白）。
   原因不是接线错，而是这台表的会话里只有一张错误卡、列表滚不动 —— `isScrollInProgress` 根本没翻真，
   状态机收不到 Scroll。代码层已由 `BottomBarPresenceWiringGuardTest` 8 条 + `BottomBarPresenceTest` 14 条钉住。
