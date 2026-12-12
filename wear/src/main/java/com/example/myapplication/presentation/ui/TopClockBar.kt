@@ -35,6 +35,48 @@ private const val CLOCK_ANCHOR_DEGREES = 270f
 /** 时钟可用弧长上限：正上方 ±64°（合计 128°），留足顶部字形余量绝不被圆边裁切。 */
 private const val CLOCK_MAX_SWEEP_DEGREES = 128f
 
+/**
+ * 顶部时钟渐变遮罩（纯数据 + 纯函数，JVM 可单测）。
+ *
+ * 背景：正文从时钟底下滚过时会和时刻叠字；旧实现 28dp 的遮罩在 0.55 处就衰减到 0.42，
+ * 等于没盖住。现在是 36dp、四个停靠点 0.94 / 0.72 / 0.25 / 0 的线性渐变 —— 顶端够实、
+ * 边缘全透明渐出，**不是**一块硬切黑带（主人明确否过那种样式）。
+ *
+ * 高度与停靠点只在这里定义，[TopClockBar] 只消费；停靠点之间线性插值。
+ */
+internal object TopClockMask {
+
+    /** 遮罩高度（dp）：覆盖时钟字形的 y 区间并留出渐出余量。 */
+    const val HeightDp: Float = 36f
+
+    /** 一个停靠点：[fraction] 是 0..1 的纵向位置，[alpha] 是 [Wear.Palette.Bg] 的不透明度。 */
+    data class Stop(val fraction: Float, val alpha: Float)
+
+    /** 四个停靠点：顶端最实、边缘全透明。 */
+    val Stops: List<Stop> = listOf(
+        Stop(0f, 0.94f),
+        Stop(0.52f, 0.72f),
+        Stop(0.78f, 0.25f),
+        Stop(1f, 0f),
+    )
+
+    /** 某一纵向位置（0..1）的遮罩不透明度：停靠点之间线性插值，超界夹到两端。 */
+    fun alphaAt(fraction: Float): Float {
+        val f = fraction.coerceIn(0f, 1f)
+        for (index in 0 until Stops.lastIndex) {
+            val left = Stops[index]
+            val right = Stops[index + 1]
+            if (f <= right.fraction) {
+                val span = right.fraction - left.fraction
+                if (span <= 0f) return right.alpha
+                val t = (f - left.fraction) / span
+                return left.alpha + (right.alpha - left.alpha) * t
+            }
+        }
+        return Stops.last().alpha
+    }
+}
+
 /** 时钟走官方弧形字阶 arcMedium，不再对某个字号做乘法缩放。 */
 
 /**
@@ -81,14 +123,13 @@ fun TopClockBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .height(TopClockMask.HeightDp.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0f to Wear.Palette.Bg.copy(alpha = 0.94f),
-                        0.52f to Wear.Palette.Bg.copy(alpha = 0.72f),
-                        0.78f to Wear.Palette.Bg.copy(alpha = 0.25f),
-                        1f to Color.Transparent
+                        *TopClockMask.Stops
+                            .map { it.fraction to Wear.Palette.Bg.copy(alpha = it.alpha) }
+                            .toTypedArray()
                     )
                 )
         )

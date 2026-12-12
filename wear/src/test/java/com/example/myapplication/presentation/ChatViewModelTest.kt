@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -127,7 +128,10 @@ class ChatViewModelTest {
     private fun TestScope.viewModel(
         gateway: FakeAgentGateway,
         clock: () -> Long = { 0L },
-        store: SessionStore? = null
+        store: SessionStore? = null,
+        // 0 = 不设上限：多数用例手动驱动审批，虚拟时钟的 advanceUntilIdle 会立刻烧掉 90s 定时器；
+        // 只有审批超时那一条显式给一个有限的虚拟时限
+        approvalTimeoutMs: Long = 0L
     ): ChatViewModel = ChatViewModel(
         application = Application(),
         gateway = gateway,
@@ -135,8 +139,7 @@ class ChatViewModelTest {
         // 显式测试调度器：与 runTest 同一个 scheduler，advanceUntilIdle/advanceTimeBy 能推进 ViewModel 内的协程
         scope = CoroutineScope(StandardTestDispatcher(testScheduler)),
         uptimeMs = clock,
-        // 0 = 不设上限：这些用例手动驱动审批，虚拟时钟的 advanceUntilIdle 会立刻烧掉 90s 定时器
-        approvalWaitTimeoutMs = 0L
+        approvalWaitTimeoutMs = approvalTimeoutMs
     )
 
     private fun finishedState(
@@ -383,6 +386,65 @@ class ChatViewModelTest {
         approval.join()
     }
 
+    @Test
+    fun `审批等待超时按拒绝处理，界面不许停在审批态`() = runTest {
+        val gateway = FakeAgentGateway()
+        val vm = viewModel(gateway, approvalTimeoutMs = 1_000L)
+        var answer: Boolean? = null
+
+        val approval = launch { answer = gateway.requestApproval("run_shell", matrixDensityRisk) }
+        // runCurrent 只跑已到期任务：不能用 advanceUntilIdle，那会把 1s 的审批定时器一起烧掉
+        runCurrent()
+        assertEquals(BottomBlockMode.ACTION_ALLOW, vm.uiState.value.bottomBlockMode)
+        assertEquals("run_shell", vm.uiState.value.pendingApproval?.toolName)
+        assertNull(answer)
+
+        advanceTimeBy(999)
+        runCurrent()
+        assertEquals("时限内必须继续等", BottomBlockMode.ACTION_ALLOW, vm.uiState.value.bottomBlockMode)
+        assertNull(answer)
+
+        advanceTimeBy(2)
+        runCurrent()
+
+        assertEquals("超时必须按拒绝交回", false, answer)
+        assertNull("超时后审批挂起项必须清掉", vm.uiState.value.pendingApproval)
+        assertEquals(BottomBlockMode.IDLE, vm.uiState.value.bottomBlockMode)
+        assertEquals("审批焦点必须退出（否则之后每次发送都在入口静默返回）", false, vm.uiState.value.isApprovalFocus)
+        assertTrue("超时必须给主人一条错误提示", vm.uiState.value.notice?.isError == true)
+        approval.join()
+    }
+
+    @Test
+    fun `两条审批同时挂起时旧那条按拒绝交回，屏幕只留最新一条`() = runTest {
+        val gateway = FakeAgentGateway()
+        val vm = viewModel(gateway)
+        var first: Boolean? = null
+        var second: Boolean? = null
+
+        val job1 = launch(Dispatchers.Unconfined) {
+            first = gateway.requestApproval("adjust_matrix_density", matrixDensityRisk)
+        }
+        runCurrent()
+        assertEquals("adjust_matrix_density", vm.uiState.value.pendingApproval?.toolName)
+
+        // 引擎不该并发发起第二条，但真并发时必须有确定结论：旧续体按拒绝收口，绝不死等
+        val job2 = launch(Dispatchers.Unconfined) {
+            second = gateway.requestApproval("set_system_power_mode", matrixDensityRisk)
+        }
+        runCurrent()
+
+        assertEquals("旧的那条必须立刻按拒绝交回", false, first)
+        assertEquals("set_system_power_mode", vm.uiState.value.pendingApproval?.toolName)
+        assertEquals(BottomBlockMode.ACTION_ALLOW, vm.uiState.value.bottomBlockMode)
+
+        vm.rejectPending()
+        advanceUntilIdle()
+        assertEquals(false, second)
+        job1.join()
+        job2.join()
+    }
+
     // ============ 3. 会话 ============
 
     @Test
@@ -465,6 +527,30 @@ class ChatViewModelTest {
     }
 
     // ============ 4. 草稿、语音与提示 ============
+
+    @Test
+    fun `打一半字收起弹窗再打开，草稿仍在（IME 收起不丢字）`() = runTest {
+        val gateway = FakeAgentGateway()
+        val vm = viewModel(gateway)
+
+        vm.openTextInput()
+        vm.changeDraft("帮我看看电量")
+        advanceUntilIdle()
+        assertEquals("帮我看看电量", vm.uiState.value.draft.text)
+
+        // 收起弹窗（IME 跟着收起）：草稿是视图状态的所有者，不许被这次收起抹掉
+        vm.cancelTextInput()
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.draft.isOpen)
+        assertEquals("收起弹窗不许清草稿", "帮我看看电量", vm.uiState.value.draft.text)
+
+        // 再打开：字还在，光标位置与图片附件也仍在同一份状态里
+        vm.openTextInput()
+        advanceUntilIdle()
+        assertEquals(true, vm.uiState.value.draft.isOpen)
+        assertEquals("帮我看看电量", vm.uiState.value.draft.text)
+        assertEquals("重新打开不该偷偷发送", emptyList<String>(), gateway.sentPrompts)
+    }
 
     @Test
     fun `提交草稿会触发发送并清空草稿`() = runTest {

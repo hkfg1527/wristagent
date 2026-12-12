@@ -42,6 +42,35 @@ class IdleSpinStopTest {
     }
 
     @Test
+    fun theAggressiveStopHasNoNudgeTurnAndThatIsTheContract() {
+        // 设置项允许的最小值 = 2：第二次相同调用直接停手。提示轮 = stop − 2，在这里夹到 2，
+        // 而 STOP 分支先判 —— 所以最小档下 NUDGE 不可达。这是口径（第二次就是最后一次机会），
+        // 不是漏判：三条断言把这条口径钉死，改语义必须先红这里。
+        assertEquals(
+            "最小档下第一次重复必须仍在继续（不能拦住正常重试）",
+            IdleSpinDecision.CONTINUE,
+            AgentLoopPolicy.idleSpinDecision(1, stopAfter = 2),
+        )
+        assertEquals(
+            "最小档下第二次重复直接停手，没有提示轮",
+            IdleSpinDecision.STOP,
+            AgentLoopPolicy.idleSpinDecision(2, stopAfter = 2),
+        )
+        // 3..8 档提示必须可达，且永远早于停手
+        for (stop in 3..8) {
+            val turn = (2 until stop).firstOrNull {
+                AgentLoopPolicy.idleSpinDecision(it, stopAfter = stop) == IdleSpinDecision.NUDGE
+            }
+            assertTrue("stopAfter=" + stop + " 的提示轮不可达", turn != null)
+            assertTrue("提示轮必须早于停手轮：stopAfter=" + stop, (turn ?: 0) < stop)
+            assertEquals(
+                IdleSpinDecision.STOP,
+                AgentLoopPolicy.idleSpinDecision(stop, stopAfter = stop),
+            )
+        }
+    }
+
+    @Test
     fun theDetectorUsesTheConfiguredStop() {
         val detector = IdleSpinDetector(stopAfter = 2)
         assertEquals(IdleSpinDecision.CONTINUE, detector.observe("a#1"))

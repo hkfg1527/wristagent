@@ -25,9 +25,6 @@ object WingDialogCardMetrics {
     /** 垂直边距占屏高百分比（1.7.1 javap：PaddingDefaults.verticalContentPaddingPercentage）。 */
     const val VerticalMarginPercent = 10.0f
 
-    /** 输入行最小行高：行高 ≥ 48dp 硬约束（44dp 只留给 Brief 明示的按钮例外）。 */
-    val MinInputRowHeightDp: Dp = 48.dp
-
     /** 单侧水平边距：屏宽 × 5.2%。 */
     fun horizontalMarginDp(screenWidth: Dp): Dp = screenWidth * (HorizontalMarginPercent / 100f)
 

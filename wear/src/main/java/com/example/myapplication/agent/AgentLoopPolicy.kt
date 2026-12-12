@@ -32,6 +32,10 @@ object AgentLoopPolicy {
     /**
      * 空转判定。[stopAfter] 来自设置项 idle_spin_stop_after，夹在 2..8：
      * 小于 2 会在第二次相同调用就收口（正常重试也被打断），大于 8 等于放任死循环。
+     *
+     * 提示轮（NUDGE）永远落在停手前两轮；最小档 stopAfter = 2 时提示轮被夹到 2、与停手轮重合，
+     * 而 STOP 分支先判 —— 于是**最小档没有提示轮，第二次重复就是最后一次机会**。这是口径不是漏判，
+     * 由 IdleSpinStopTest.theAggressiveStopHasNoNudgeTurnAndThatIsTheContract 钉住。
      */
     fun idleSpinDecision(
         consecutiveSameCall: Int,
