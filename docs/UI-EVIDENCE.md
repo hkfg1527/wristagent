@@ -983,6 +983,9 @@ ffmpeg，`screenrecord` 的 mp4 抽不出帧。所以用 Compose 测试时钟按
 - **空闲出帧实测（C9 复核）**：Pixel Watch 2 / Release 0.0.0.327 / 屏幕 ON / 无操作 12 秒，
   `dumpsys gfxinfo` 的 `Total frames rendered` 133 → 241 = **9.0 fps**；区间 p50 19ms、90% 25ms、GPU p50 9~10ms。
   与 `IDLE_BREATH_STEPS = 24` + 2800ms 往返推出的 8.57 步/秒吻合 —— 空闲重绘是点阵呼吸的量化台阶，不是缺陷。
+- **语音页：本轮无法验（`s23_voice.png` / `s24_voice_overlay.png`）**：点主键后应用直接交棒给系统的
+  `WearRemoteInputActivity`，屏幕上就是「**未连接网络，无法识别语音**」——与手表 Wi-Fi 关闭一致。
+  所以 `VoiceListeningOverlay`（双层径向/线性渐变脉冲环 + 取消键改 OutlinedButton）这一整块本轮**没有真机证据**。
 - **输入弹窗按钮组（真机取色，`s13_input_dialog.png`）**：卡片 = `surfaceContainer` = rgb(58,61,45)？
   实测：卡片/动作面板 rgb(47,50,34)、文本框 rgb(58,61,45)、发送键禁用面 rgb(71,74,60)、取消键内部 rgb(47,50,34)（透明，只有描边）。
   → **取消（Outlined）与发送（禁用 OnSurface@0.12）都符合官方默认槽位；但「选图」这颗 FilledTonalButton 的面与卡片同为
